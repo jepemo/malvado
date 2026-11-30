@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import shutil
 import shlex
+import sys
 import tomllib
 
 
@@ -198,7 +199,10 @@ def exports(cli, work, game):
     (game / "src").mkdir()
     (game / "main.rs").rename(game / "src/custom.rs")
     manifest = game / "Cargo.toml"
-    manifest.write_text(manifest.read_text().replace('path = "main.rs"', 'path = "src/custom.rs"'))
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace('path = "main.rs"', 'path = "src/custom.rs"'),
+        encoding="utf-8",
+    )
     (game / "target").mkdir()
     (game / "target/not-an-asset").write_text("skip")
     (game / "assets/ignored.rs").write_text("source")
@@ -206,7 +210,10 @@ def exports(cli, work, game):
     (game / "assets/directory.rs/pixel.dat").write_text("asset")
     run(cli, "export", cwd=game)
     output = game / "dist/game"
-    for name in ("game", "game-bin", "assets/value.txt", "assets/directory.rs/pixel.dat"):
+    suffix = ".exe" if os.name == "nt" else ""
+    launcher = f"game{suffix}"
+    payload = f"game-bin{suffix}"
+    for name in (launcher, payload, "assets/value.txt", "assets/directory.rs/pixel.dat"):
         assert (output / name).is_file(), name
     for name in ("Cargo.toml", "Cargo.lock", "target", ".cargo", ".malvado", "assets/ignored.rs"):
         assert not (output / name).exists(), name
@@ -214,15 +221,16 @@ def exports(cli, work, game):
     assert (output / "src").is_dir() and not list((output / "src").iterdir())
     for notice in ("LICENSE", "Lua-readme.html", "raylib-LICENSE", "raylib-NOTICES.txt"):
         assert (output / "licenses" / notice).is_file(), notice
-    inspect = ["otool", "-L"] if os.uname().sysname == "Darwin" else ["ldd"]
-    dependencies = subprocess.check_output([*inspect, str(output / "game-bin")], text=True)
-    # otool includes the inspected filename on its first line.
-    if os.uname().sysname == "Darwin":
-        dependencies = "\n".join(dependencies.splitlines()[1:])
-    assert str(cli.parent.parent) not in dependencies and "not found" not in dependencies
-    original = (output / "game-bin").read_bytes()
+    if os.name == "posix":
+        inspect = ["otool", "-L"] if sys.platform == "darwin" else ["ldd"]
+        dependencies = subprocess.check_output([*inspect, str(output / payload)], text=True)
+        # otool includes the inspected filename on its first line.
+        if sys.platform == "darwin":
+            dependencies = "\n".join(dependencies.splitlines()[1:])
+        assert str(cli.parent.parent) not in dependencies and "not found" not in dependencies
+    original = (output / payload).read_bytes()
     run(cli, "export", cwd=game, code=1)
-    assert (output / "game-bin").read_bytes() == original
+    assert (output / payload).read_bytes() == original
     moved = work / "moved player"
     shutil.copytree(output, moved)
     # The player needs neither the SDK nor authoring tools on PATH.
@@ -230,24 +238,25 @@ def exports(cli, work, game):
     hidden = prefix.with_name(prefix.name + " hidden")
     prefix.rename(hidden)
     try:
-        player = run(moved / "game", cwd=work, env=dict(os.environ, PATH=""))
+        player = run(moved / launcher, cwd=work, env=dict(os.environ, PATH=""))
         assert "rust: first\nrust: second" in player
         assert (moved / "executed").read_text() == "yes"
     finally:
         hidden.rename(prefix)
-    if os.uname().sysname == "Darwin":
+    if sys.platform == "darwin":
         run(cli, "export", "--app", cwd=game)
         app = game / "dist/game.app/Contents/MacOS"
         assert "rust: first\nrust: second" in run(app / "game", cwd=work, env=dict(os.environ, PATH=""))
     else:
         run(cli, "export", "--app", cwd=game, code=1)
-    symlink = game / "assets/link.rs"
-    symlink.symlink_to(game / "assets/value.txt")
-    try:
-        run(cli, "export", work / "rejected link", cwd=game, code=1)
-        assert not (work / "rejected link").exists()
-    finally:
-        symlink.unlink()
+    if os.name == "posix":
+        symlink = game / "assets/link.rs"
+        symlink.symlink_to(game / "assets/value.txt")
+        try:
+            run(cli, "export", work / "rejected link", cwd=game, code=1)
+            assert not (work / "rejected link").exists()
+        finally:
+            symlink.unlink()
     (game / "game-bin").write_text("keep")
     run(cli, "export", work / "reserved", cwd=game, code=1)
     assert (game / "game-bin").read_text() == "keep" and not (work / "reserved").exists()

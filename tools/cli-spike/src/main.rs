@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cargo_project;
+mod desktop_export;
 mod doctor;
 mod native;
 mod project;
+mod publication;
 mod sdk;
 
 use std::env;
@@ -22,7 +24,7 @@ fn usage() -> String {
         ""
     };
     format!(
-        "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version"
+        "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version"
     )
 }
 
@@ -30,6 +32,7 @@ enum Request {
     Help,
     Version,
     Doctor,
+    Export(desktop_export::Export),
     Fpg {
         input: PathBuf,
         output: PathBuf,
@@ -53,6 +56,9 @@ impl Request {
             [flag] if flag == "help" || flag == "-h" || flag == "--help" => Some(Self::Help),
             [flag] if flag == "--version" => Some(Self::Version),
             [command] if command == "doctor" => Some(Self::Doctor),
+            [command, options @ ..] if command == "export" => {
+                desktop_export::Export::parse(options).map(Self::Export)
+            }
             [command, input, output] if HAS_ASSETS && command == "fpg-export" => {
                 Self::fpg(input, output, false)
             }
@@ -182,15 +188,19 @@ fn check(sdk: &Sdk, path: Option<PathBuf>) -> Result<i32, i32> {
         Language::C => return build_c(sdk, &directory),
         Language::Rust => return build_rust(sdk, &directory, cargo_project::Action::Check),
     }
+    check_lua_tree(sdk, &directory, false)
+}
+
+fn check_lua_tree(sdk: &Sdk, directory: &Path, for_export: bool) -> Result<i32, i32> {
     let mut found = false;
     let mut launch_error = None;
-    let ok = project::visit_lua_files(&directory, Path::new("."), 0, &mut |path| {
+    let ok = project::visit_lua_files(directory, Path::new("."), 0, for_export, &mut |path| {
         found = true;
         if launch_error.is_some() {
             return false;
         }
         let mut command = sdk.runner();
-        command.current_dir(&directory).arg("--check-lua").arg(path);
+        command.current_dir(directory).arg("--check-lua").arg(path);
         match command.status() {
             Ok(status) => status.success(),
             Err(error) => {
@@ -206,6 +216,32 @@ fn check(sdk: &Sdk, path: Option<PathBuf>) -> Result<i32, i32> {
         return Err(fail(1, "No Lua files found"));
     }
     Ok(i32::from(!ok))
+}
+
+fn export_desktop(export: desktop_export::Export) -> Result<i32, i32> {
+    export.validate_host().map_err(|error| fail(1, error))?;
+    let directory = sdk::canonical_path(Path::new(".")).map_err(|error| fail(1, error))?;
+    let language = detect(&directory)?;
+    let sdk = Sdk::load().map_err(|error| fail(1, error))?;
+    let binary = match language {
+        Language::Lua => {
+            if check_lua_tree(&sdk, &directory, true)? != 0 {
+                return Err(1);
+            }
+            None
+        }
+        Language::C => {
+            let built = native::build(&sdk, &directory).map_err(|error| fail(1, error))?;
+            Some(native::binary(&built))
+        }
+        Language::Rust => {
+            Some(cargo_project::binary(&sdk, &directory).map_err(|error| fail(1, error))?)
+        }
+    };
+    export
+        .publish(&sdk, &directory, language, binary.as_deref())
+        .map_err(|error| fail(1, error))?;
+    Ok(0)
 }
 
 fn launch_error_message(command: &Command, error: io::Error) -> String {
@@ -240,6 +276,7 @@ fn execute(request: Request) -> Result<i32, i32> {
         Request::Help => println!("{}", usage()),
         Request::Version => println!("malvado {VERSION}"),
         Request::Doctor => doctor::report(),
+        Request::Export(options) => return export_desktop(options),
         Request::Fpg {
             input,
             output,

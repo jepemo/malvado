@@ -58,11 +58,17 @@ pub(crate) fn build(sdk: &Sdk, directory: &Path, action: Action) -> Result<(), S
 
 pub(crate) fn run(sdk: &Sdk, directory: &Path) -> Result<i32, String> {
     let directory = project_directory(directory)?;
-    let executable = compile(sdk, &directory, Action::Build)?;
+    let executable = binary(sdk, &directory)?;
+    run_game(&directory, &executable)
+}
+
+// The caller supplies an absolute, already selected Rust project directory.
+pub(crate) fn binary(sdk: &Sdk, directory: &Path) -> Result<PathBuf, String> {
+    let executable = compile(sdk, directory, Action::Build)?;
     if !regular_entry(&executable) {
         return Err("Cargo did not produce the game executable".to_owned());
     }
-    run_game(&directory, &executable)
+    Ok(executable)
 }
 
 fn project_directory(directory: &Path) -> Result<PathBuf, String> {
