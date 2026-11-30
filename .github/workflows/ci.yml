@@ -140,6 +140,20 @@ jobs:
           "$RUNNER_TEMP/malvado-c-example"
           cc -I"$RUNNER_TEMP/malvado-sdk/include" examples/c/processes/main.c "$RUNNER_TEMP/malvado-sdk/lib/libmalvado_core.a" -lm -o "$RUNNER_TEMP/malvado-c-processes"
           "$RUNNER_TEMP/malvado-c-processes"
+  cli-spike:
+    name: Rust CLI spike (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - run: cmake -S . -B build-cli-spike -DCMAKE_BUILD_TYPE=Debug -DMALVADO_BUILD_CLI_SPIKE=ON -DMALVADO_BUILD_RAYLIB=OFF -DMALVADO_BUILD_ASSETS=OFF
+      - run: cmake --build build-cli-spike --config Debug --parallel
+      - run: ctest --test-dir build-cli-spike -C Debug -R "^(cli_project|cli_spike_installed)$" --no-tests=error --output-on-failure
   c-assets:
     name: C atlas without Lua or raylib
     if: github.event_name != 'pull_request'

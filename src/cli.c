@@ -35,7 +35,7 @@
 #define change_directory(path) chdir(path)
 #endif
 #include "lua.h"
-#include "lauxlib.h"
+#include "runner/check_lua.h"
 #include "runner/runtime.h"
 #include "build.h"
 #include "export.h"
@@ -94,23 +94,6 @@ tool_available(const char *tool)
 #endif
 }
 
-static int
-check_script(const char *path)
-{
-    lua_State *L = luaL_newstate();
-    if (!L) {
-        fprintf(stderr, "Cannot create Lua state\n");
-        return 1;
-    }
-    int result = luaL_loadfilex(L, path, "t");
-    if (result != LUA_OK)
-        fprintf(stderr, "%s\n", lua_tostring(L, -1));
-    else
-        printf("Syntax OK: %s\n", path);
-    lua_close(L);
-    return result == LUA_OK ? 0 : 1;
-}
-
 static int check_directory(const char *path, unsigned depth, unsigned *files, int for_export);
 
 static int
@@ -135,7 +118,7 @@ check_entry(const char *directory, const char *name, int is_directory,
         size_t name_length = strlen(name);
         if (name_length >= 4 && strcmp(name + name_length - 4, ".lua") == 0) {
             ++*files;
-            result = check_script(path);
+            result = malvado_check_lua_script(path);
         }
     }
     free(path);
@@ -588,7 +571,7 @@ main(int argc, char **argv)
                              malvado_export_default(native, app, bundle_id);
     }
     if (argc >= 2 && argc <= 3 && strcmp(argv[1], "check") == 0) {
-        if (argc == 3 && !is_directory(argv[2])) return check_script(argv[2]);
+        if (argc == 3 && !is_directory(argv[2])) return malvado_check_lua_script(argv[2]);
         if (argc == 3 && change_directory(argv[2]) != 0) { perror(argv[2]); return 1; }
         int language = project_language();
         if (language < 0) return 2;

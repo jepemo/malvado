@@ -18,3 +18,6 @@ Review these ideas when projects need them:
 
 Start with one real project. Test invalid configuration, project and asset
 paths, installed and relocated SDKs, and exports on the selected targets.
+
+The [Rust CLI feasibility spike](../development/cli-rust-spike.md) records
+the compatibility gate and proposed runtime boundary for the authoring CLI.
