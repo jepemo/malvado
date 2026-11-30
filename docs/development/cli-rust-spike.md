@@ -5,6 +5,23 @@ replacement of the C authoring CLI. The opt-in prototype exercises the
 installed SDK boundary. The production command is still `malvado`, built
 from C. The prototype has no public compatibility contract.
 
+## Lua authoring in the prototype
+
+The opt-in Rust command implements `new [--lang lua] PATH`,
+`run [--headless] [PATH]`, `check [PATH]` for Lua, help, and version.
+It bundles the same Lua starter as the C CLI. A graphical SDK with
+installed LuaLS definitions also generates `.luarc.json`. The JSON
+escaping preserves quotation marks or backslashes in SDK paths where
+the host filesystem permits them.
+
+File arguments bypass project detection. Directory operations check for
+conflicts between C, Lua, and Rust markers. The prototype reports when a
+project requires the C or Rust build flow. A recursive syntax check skips
+hidden entries, links, and Windows junctions, then calls the native checker
+for each regular Lua file. It checks the remaining files after a syntax
+failure. Measure the process cost on large trees before choosing whether
+the private checker needs batching.
+
 ## Compatibility baseline
 
 Inventory taken from the production CLI and packaging at `44dad76`.
@@ -79,9 +96,8 @@ the home for future tooling.
 - The companion accepts `[--headless] FILE` for launch and
   `--check-lua FILE` for syntax. Both C command paths use the same
   `luaL_loadfilex(..., "t")` implementation. This mode is private to
-  the opt-in build. Project detection and recursive traversal belong on
-  the Rust side. Test the cost of checking large trees before deciding
-  whether the helper needs a batch mode.
+  the opt-in build. The Rust CLI owns project detection and recursive
+  traversal.
 - Keep FPG conversion in C behind a private helper mode when migrating
   the command. Reuse the existing conversion entry point so palette
   handling, validation, and failure cleanup have one implementation.
@@ -100,8 +116,9 @@ the home for future tooling.
 
 With the repository's CMake, Rust, and Python tools available, configure and
 install an opt-in build. CTest installs and relocates the SDK in a temporary
-directory and runs the prototype with an empty PATH. The C CLI creates the
-Lua project. The prototype checks its syntax and runs bounded Lua fixtures.
+directory and runs the prototype with an empty PATH. The test compares C
+and Rust scaffolding and checks the prototype's project selection, recursive
+syntax checks, and launch of bounded Lua fixtures.
 
 ```sh
 cmake -S . -B build-cli-spike -DCMAKE_BUILD_TYPE=Release -DMALVADO_BUILD_CLI_SPIKE=ON
