@@ -29,6 +29,8 @@ file(RELATIVE_PATH spike_launchers_rel "/sdk/${CMAKE_INSTALL_BINDIR}"
   "/sdk/${CMAKE_INSTALL_LIBEXECDIR}/malvado")
 file(RELATIVE_PATH spike_notices_rel "/sdk/${CMAKE_INSTALL_BINDIR}"
   "/sdk/${CMAKE_INSTALL_DATADIR}/licenses/malvado")
+file(RELATIVE_PATH spike_android_export_rel "/sdk/${CMAKE_INSTALL_BINDIR}"
+  "/sdk/${CMAKE_INSTALL_DATADIR}/malvado/tools/android_export.py")
 set(spike_target_dir "${CMAKE_CURRENT_BINARY_DIR}/cli-spike-cargo")
 set(spike_binary "${spike_target_dir}/release/malvado-cli-spike${CMAKE_EXECUTABLE_SUFFIX}")
 add_custom_target(cli-spike ALL
@@ -46,6 +48,7 @@ add_custom_target(cli-spike ALL
     "MALVADO_SPIKE_CMAKE_PACKAGE_REL=${CMAKE_INSTALL_LIBDIR}/cmake/Malvado"
     "MALVADO_SPIKE_LAUNCHERS_REL=${spike_launchers_rel}"
     "MALVADO_SPIKE_NOTICES_REL=${spike_notices_rel}"
+    "MALVADO_SPIKE_ANDROID_EXPORT_REL=${spike_android_export_rel}"
     "${MALVADO_SPIKE_CARGO}" build --release --locked --offline
     --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/tools/cli-spike/Cargo.toml"
     --target-dir "${spike_target_dir}"

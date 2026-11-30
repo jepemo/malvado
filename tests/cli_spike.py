@@ -221,6 +221,67 @@ def check_desktop_exports(args, cli, work, env):
         raise RuntimeError("The winning export was not playable")
 
 
+def check_android_export(args, cli, work, env):
+    project = work / "Android project"
+    project.mkdir()
+    entry = project / "main.lua"
+    write(entry, "return {}")
+    target = ("export", "--target", "android-arm64")
+    run(cli, "export", "--target=android-arm64", cwd=project, env=env, code=2)
+    write(project / "Cargo.toml", "[package]")
+    result = run(cli, *target, cwd=project, env=env, code=2)
+    if "Ambiguous project" not in result.stderr:
+        raise RuntimeError("Android export did not check project language ambiguity")
+    (project / "Cargo.toml").unlink()
+    write(entry, "function invalid(")
+    result = run(cli, *target, cwd=project, env=env, code=1)
+    if "main.lua" not in result.stderr:
+        raise RuntimeError("Android export did not check Lua syntax before packaging")
+    write(entry, "return {}")
+    if not args.native_projects or os.name == "nt":
+        result = run(cli, *target, cwd=project, env=env, code=1)
+        expected = ("requires macOS or Linux" if args.native_projects
+                    else "requires an installed graphical SDK")
+        if expected not in result.stderr:
+            raise RuntimeError("Android export did not report its host or SDK limit")
+        return
+
+    write(project / "main.c", "invalid C source")
+    write(project / "CMakeLists.txt", "invalid CMake source")
+    tools = dict(env, PATH=os.environ["PATH"])
+    run(cli, *target, cwd=project, env=tools, code=2)
+    result = run(cli, *target, cwd=project, env=env, code=127)
+    if "Cannot launch python3" not in result.stderr:
+        raise RuntimeError("Android export did not report missing Python")
+    runtime = work / "wrong runtime SDK"
+    info = runtime / "share/malvado/malvado-sdk-info.txt"
+    info.parent.mkdir(parents=True)
+    write(info, "version=incompatible\nsystem=android\narchitecture=aarch64\n")
+    keystore = work / "test key.p12"
+    output = work / "not published" / "game.apk"
+    write(keystore, "not used")
+    options = (
+        *target, "--format", "apk", "--release", "--runtime-sdk", runtime,
+        "--android-sdk", work, "--output", output, "--title", "Game & café",
+        "--keystore", keystore, "--key-alias", "fixture",
+        "--store-password-env", "MALVADO_TEST_STORE", "--engine-version=incompatible",
+    )
+    # The real installed Python packager validates the forwarded options before any build tools run.
+    for language in ("Lua", "C", "Rust"):
+        if language == "C":
+            entry.unlink()
+        if language == "Rust":
+            (project / "main.c").unlink()
+            (project / "CMakeLists.txt").unlink()
+            write(project / "Cargo.toml", "[package]")
+        result = run(cli, *options, cwd=project,
+                     env=dict(tools, MALVADO_TEST_STORE="fixture-test-value"), code=1)
+        if "Android runtime SDK version/system mismatch" not in result.stderr:
+            raise RuntimeError(f"Android {language} export did not verify the installed engine version")
+        if "fixture-test-value" in result.stdout + result.stderr or output.parent.exists():
+            raise RuntimeError("Android export leaked a signing value or published invalid output")
+
+
 def check_directory_commands(args, cli, project, work, env):
     directory = work / "recursive checks"
     directory.mkdir()
@@ -416,6 +477,7 @@ def check_sdk(args, work):
     if not args.graphics:
         check_diagnostics(args, sdk, c_cli, cli, work, env)
         check_fpg(args, cli, work, env)
+        check_android_export(args, cli, work, env)
     run(cli, "check", project / "main.lua", cwd=work, env=env)
     write(project / "main.lua", 'return {init = function() print("declarative entry") end}')
     run(cli, "run", "--headless", project, cwd=work, env=env)
