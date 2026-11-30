@@ -15,9 +15,9 @@ def write(path, source):
     path.write_text(source, encoding="utf-8")
 
 
-def run(executable, *args, cwd, env, code=0):
+def run(executable, *args, cwd, env, code=0, timeout=20):
     result = subprocess.run(
-        [executable, *args], cwd=cwd, env=env, capture_output=True, timeout=20,
+        [executable, *args], cwd=cwd, env=env, capture_output=True, timeout=timeout,
         text=True, errors="replace",
     )
     if result.returncode != code:
@@ -84,7 +84,7 @@ def check_scaffolding(args, work, sdk, c_cli, cli, env):
         raise RuntimeError("The Rust and C CLI versions differ")
     for flag in ("--help", "-h", "help"):
         help_text = run(cli, flag, cwd=work, env=env).stdout
-        if "new [--lang lua] PATH" not in help_text or "check [PATH]" not in help_text:
+        if "new [--lang lua|c] PATH" not in help_text or "check [PATH]" not in help_text:
             raise RuntimeError("The CLI help omitted a supported command")
 
     if args.native_projects and os.name == "posix":
@@ -160,7 +160,121 @@ def check_directory_commands(args, cli, project, work, env):
     for file in ("main.c", "CMakeLists.txt"):
         write(native / file, "invalid source")
     write(native / "script.lua", "return true")
-    run(cli, "check", native, cwd=work, env=env, code=1 if args.native_projects else 0)
+    if not args.native_projects:
+        run(cli, "check", native, cwd=work, env=env)
+        output = run(cli, "build", native, cwd=work, env=env, code=1)
+        if "C builds require a graphical SDK" not in output.stderr or (native / ".malvado").exists():
+            raise RuntimeError("The headless SDK attempted a managed C build")
+
+
+def check_native_projects(args, sdk, c_cli, cli, work, env):
+    reference = work / "Reference C"
+    project = work / "Managed C"
+    run(c_cli, "new", "--lang", "c", reference, cwd=work, env=env)
+    run(cli, "new", "--lang", "c", project, cwd=work, env=env)
+    run(cli, "new", "--lang", "c", project, cwd=work, env=env, code=1)
+    for name in ("main.c", "CMakeLists.txt"):
+        if (project / name).read_bytes() != (reference / name).read_bytes():
+            raise RuntimeError(f"The C template differs for {name}")
+
+    write(project / "CMakeLists.txt", """
+cmake_minimum_required(VERSION 3.20)
+project(game C)
+find_package(Malvado CONFIG REQUIRED COMPONENTS core)
+add_executable(game main.c)
+target_link_libraries(game PRIVATE Malvado::core)
+add_custom_target(unrelated ALL COMMAND "${CMAKE_COMMAND}" -E false)
+""")
+    write(project / "main.c", """
+#include <malvado/malvado.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(void) {
+    MvContext *context = mv_context_create(60, 5);
+    if (!context) return 2;
+    char path[4096];
+    int result = mv_resolve_asset_path(context, "asset.txt", path, sizeof(path), NULL);
+    mv_context_destroy(context);
+    const char *root = getenv("MALVADO_GAME_DIR");
+    const char *auto_install = getenv("RUSTUP_AUTO_INSTALL");
+    if (result != MV_OK || !root || !*root || !auto_install || strcmp(auto_install, "0")) return 3;
+    FILE *asset = fopen("asset.txt", "rb");
+    if (!asset) return 4;
+    fclose(asset);
+    puts("native game ran");
+    return 29;
+}
+""")
+    write(project / "asset.txt", "project asset")
+    tools = dict(env, PATH=os.environ["PATH"])
+    suffix = ".exe" if os.name == "nt" else ""
+    marker = project / ".malvado" / "build" / ".malvado-owner"
+    marker.parent.mkdir(parents=True)
+    sentinel = marker.parent / "unmanaged.txt"
+    write(sentinel, "keep")
+    result = run(cli, "build", project, cwd=work, env=tools, code=1)
+    if "not managed" not in result.stderr or sentinel.read_text() != "keep":
+        raise RuntimeError("An unmanaged build was accepted or modified")
+    sentinel.unlink()
+    marker.parent.rmdir()
+    if os.name == "posix":
+        foreign = work / "Foreign build"
+        foreign.mkdir()
+        marker.parent.symlink_to(foreign, target_is_directory=True)
+        result = run(cli, "build", project, cwd=work, env=tools, code=1)
+        if "not a link or file" not in result.stderr or list(foreign.iterdir()):
+            raise RuntimeError("A linked build directory was modified")
+        marker.parent.unlink()
+        launcher = sdk / args.libexecdir / "malvado" / "malvado-native-game"
+        mode = launcher.stat().st_mode
+        launcher.chmod(mode & ~0o111)
+        try:
+            result = run(cli, "build", project, cwd=work, env=tools, code=1)
+            if "installed graphical SDK" not in result.stderr or marker.parent.exists():
+                raise RuntimeError("A non-executable SDK launcher was accepted")
+        finally:
+            launcher.chmod(mode)
+
+    package = sdk / args.libdir / "cmake" / "Malvado" / "MalvadoConfig.cmake"
+    saved_package = package.with_suffix(".saved")
+    package.rename(saved_package)
+    try:
+        result = run(cli, "build", project, cwd=work, env=tools, code=1)
+        if "MalvadoConfig.cmake is missing" not in result.stderr or marker.parent.exists():
+            raise RuntimeError("The CLI accepted an SDK without its CMake package")
+    finally:
+        saved_package.rename(package)
+
+    if os.name == "posix":
+        result = run(cli, "build", project, cwd=work, env=env, code=1)
+        if "Cannot launch cmake" not in result.stderr:
+            raise RuntimeError("The CLI did not detect missing CMake")
+    if not marker.exists():
+        # Reuse a build initialized by the C CLI.
+        run(c_cli, "build", project, cwd=work, env=tools, timeout=90)
+    if marker.read_bytes() != b"malvado-c-build-v1\n":
+        raise RuntimeError("The managed C marker differs from the C CLI format")
+    output = run(cli, "check", project, cwd=work, env=tools, timeout=90)
+    executable = marker.parent / f"game{suffix}"
+    if "native game ran" in output.stdout or not executable.is_file():
+        raise RuntimeError("C check did not compile without running")
+    run(cli, "build", cwd=project, env=tools, timeout=90)
+    output = run(cli, "run", project, cwd=work, env=tools, code=29, timeout=90)
+    if "native game ran" not in output.stdout:
+        raise RuntimeError("The native game did not execute")
+    run(cli, "run", "--headless", project, cwd=work, env=tools, code=2)
+
+    marker.write_bytes(b"wrong marker\n")
+    output = run(cli, "build", project, cwd=work, env=tools, code=1)
+    if "Invalid Malvado build marker" not in output.stderr:
+        raise RuntimeError("The CLI accepted a mismatched build marker")
+    marker.write_bytes(b"malvado-c-build-v1\n")
+    write(project / "main.c", "#error invalid C source")
+    output = run(cli, "run", project, cwd=work, env=tools, code=1, timeout=90)
+    if "native game ran" in output.stdout:
+        raise RuntimeError("A failed build launched an old executable")
 
 
 def check_sdk(args, work):
@@ -234,6 +348,8 @@ mv.start(function() end)
     (other_path / runner.name).rename(runner)
 
     check_directory_commands(args, cli, project, work, env)
+    if args.native_projects and not args.graphics:
+        check_native_projects(args, sdk, c_cli, cli, work, env)
     if os.name == "posix":
         check_interruption(cli, project, env)
     if args.graphics:
@@ -256,6 +372,7 @@ def main():
     parser.add_argument("--build", required=True, type=Path)
     parser.add_argument("--config", default="Release")
     parser.add_argument("--bindir", default="bin")
+    parser.add_argument("--libdir", default="lib")
     parser.add_argument("--libexecdir", default="libexec")
     parser.add_argument("--datadir", default="share")
     parser.add_argument("--native-projects", action="store_true")

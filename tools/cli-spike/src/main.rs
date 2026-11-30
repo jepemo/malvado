@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
+mod native;
 mod project;
+mod sdk;
 
 use std::env;
 use std::ffi::OsString;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
-const VERSION: &str = env!("MALVADO_SPIKE_VERSION");
-const USAGE: &str = "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua] PATH  Create a Lua project\n  run [--headless] [PATH]  Run a Lua game\n  check [PATH]  Check Lua syntax\n  --version  Show the version";
+use project::Language;
+use sdk::{NATIVE_PROJECTS, Sdk, VERSION};
+const USAGE: &str = "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c] PATH  Create a project\n  build [PATH]  Build a C project\n  run [--headless] [PATH]  Run a Lua or C game\n  check [PATH]  Check Lua syntax or build a C project\n  --version  Show the version";
 
 enum Request {
     Help,
     Version,
-    New(PathBuf),
+    New {
+        path: PathBuf,
+        language: Language,
+    },
+    Build(Option<PathBuf>),
     Run {
         path: Option<PathBuf>,
         headless: bool,
@@ -29,13 +35,24 @@ impl Request {
             [flag] if flag == "help" || flag == "-h" || flag == "--help" => Some(Self::Help),
             [flag] if flag == "--version" => Some(Self::Version),
             [command, path] if command == "new" && !path.as_encoded_bytes().starts_with(b"-") => {
-                Some(Self::New(path.into()))
+                Some(Self::New {
+                    path: path.into(),
+                    language: Language::Lua,
+                })
             }
-            [command, flag, language, path]
-                if command == "new" && flag == "--lang" && language == "lua" =>
-            {
-                Some(Self::New(path.into()))
+            [command, flag, language, path] if command == "new" && flag == "--lang" => {
+                let language = match language.to_str() {
+                    Some("lua") => Language::Lua,
+                    Some("c") => Language::C,
+                    _ => return None,
+                };
+                Some(Self::New {
+                    path: path.into(),
+                    language,
+                })
             }
+            [command] if command == "build" => Some(Self::Build(None)),
+            [command, path] if command == "build" => Some(Self::Build(Some(path.into()))),
             [command] if command == "check" => Some(Self::Check(None)),
             [command, path] if command == "check" => Some(Self::Check(Some(path.into()))),
             [command, flag, path] if command == "run" && flag == "--headless" => Some(Self::Run {
@@ -59,79 +76,48 @@ impl Request {
     }
 }
 
-struct Sdk {
-    directory: PathBuf,
+fn detect(directory: &Path) -> Result<Language, i32> {
+    project::detect(directory, NATIVE_PROJECTS).map_err(|error| fail(2, error))
 }
 
-impl Sdk {
-    fn load() -> Result<Self, String> {
-        let executable = env::current_exe().map_err(|error| error.to_string())?;
-        let directory = executable
-            .parent()
-            .ok_or_else(|| format!("Cannot locate the directory of {}", executable.display()))?;
-        let metadata_path = directory.join(env!("MALVADO_SPIKE_METADATA_REL"));
-        let metadata = fs::read_to_string(&metadata_path)
-            .map_err(|error| format!("Cannot read {}: {error}", metadata_path.display()))?;
-        let mut versions = metadata
-            .lines()
-            .filter_map(|line| line.strip_prefix("version="));
-        if versions.next() != Some(VERSION) || versions.next().is_some() {
-            return Err(format!(
-                "Incompatible SDK metadata in {} (expected version {VERSION})",
-                metadata_path.display()
-            ));
-        }
-        Ok(Self {
-            directory: directory.to_path_buf(),
-        })
-    }
-
-    fn runner(&self) -> Command {
-        Command::new(self.directory.join(env!("MALVADO_SPIKE_RUNNER_REL")))
-    }
-
-    fn lua_types(&self) -> Option<PathBuf> {
-        native_projects().then(|| self.directory.join(env!("MALVADO_SPIKE_TYPES_REL")))
-    }
-}
-
-fn native_projects() -> bool {
-    env!("MALVADO_SPIKE_NATIVE_PROJECTS") == "1"
-}
-
-fn require_lua(directory: &Path, headless: bool) -> Result<(), i32> {
-    let language = project::detect(directory, native_projects()).map_err(|error| fail(2, error))?;
-    match language {
-        project::Language::Lua => Ok(()),
-        project::Language::C if headless => {
-            Err(fail(2, "Headless mode is not available for C projects"))
-        }
-        project::Language::Rust if headless => Err(fail(
-            2,
-            "--headless is only available for Lua projects; Rust owns its host loop",
-        )),
-        project::Language::C | project::Language::Rust => {
-            Err(fail(1, "This prototype only runs or checks Lua projects"))
-        }
-    }
+fn build_c(sdk: &Sdk, directory: &Path) -> Result<i32, i32> {
+    native::build(sdk, directory)
+        .map(|_| 0)
+        .map_err(|error| fail(1, error))
 }
 
 fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool) -> Result<i32, i32> {
     let implicit = path.is_none();
     let path = path.unwrap_or_else(|| PathBuf::from("main.lua"));
+    let (directory, script) = if path.is_dir() {
+        (Some(path.as_path()), Path::new("main.lua"))
+    } else {
+        (None, path.as_path())
+    };
+    if let Some(root) = directory.or_else(|| implicit.then(|| Path::new("."))) {
+        match detect(root)? {
+            Language::Lua => {}
+            Language::C if headless => {
+                return Err(fail(2, "Headless mode is not available for C projects"));
+            }
+            Language::C => return native::run(sdk, root).map_err(|error| fail(1, error)),
+            Language::Rust if headless => {
+                return Err(fail(
+                    2,
+                    "--headless is only available for Lua projects; Rust owns its host loop",
+                ));
+            }
+            Language::Rust => return Err(fail(1, "This prototype cannot run Rust projects")),
+        }
+    }
     let mut command = sdk.runner();
     if headless {
         command.arg("--headless");
     }
-    if path.is_dir() {
-        require_lua(&path, headless)?;
-        command.current_dir(path).arg("main.lua");
-    } else {
-        if implicit {
-            require_lua(Path::new("."), headless)?;
-        }
-        command.arg(path);
+    if let Some(directory) = directory {
+        command.current_dir(directory);
     }
+    command.arg(script);
     launch(command)
 }
 
@@ -145,7 +131,11 @@ fn check(sdk: &Sdk, path: Option<PathBuf>) -> Result<i32, i32> {
         Some(path) => path,
         None => PathBuf::from("."),
     };
-    require_lua(&directory, false)?;
+    match detect(&directory)? {
+        Language::Lua => {}
+        Language::C => return build_c(sdk, &directory),
+        Language::Rust => return Err(fail(1, "This prototype cannot check Rust projects")),
+    }
     let mut found = false;
     let mut launch_error = None;
     let ok = project::visit_lua_files(&directory, Path::new("."), 0, &mut |path| {
@@ -203,12 +193,27 @@ fn execute(request: Request) -> Result<i32, i32> {
     match request {
         Request::Help => println!("{USAGE}"),
         Request::Version => println!("malvado {VERSION}"),
-        Request::New(path) => {
+        Request::New { path, language } => {
             if !project::project_path(&path) {
                 return Err(fail(2, "Invalid project path"));
             }
-            let types = Sdk::load().ok().and_then(|sdk| sdk.lua_types());
-            project::scaffold(&path, types.as_deref()).map_err(|error| fail(1, error))?;
+            match language {
+                Language::Lua => {
+                    let types = Sdk::load().ok().and_then(|sdk| sdk.lua_types());
+                    project::scaffold_lua(&path, types.as_deref())
+                }
+                Language::C => project::scaffold_c(&path),
+                Language::Rust => unreachable!("Rust scaffold is not part of this prototype"),
+            }
+            .map_err(|error| fail(1, error))?;
+        }
+        Request::Build(path) => {
+            let directory = path.as_deref().unwrap_or_else(|| Path::new("."));
+            if matches!(detect(directory)?, Language::Rust) {
+                return Err(fail(1, "This prototype cannot build Rust projects"));
+            }
+            let sdk = Sdk::load().map_err(|error| fail(1, error))?;
+            return build_c(&sdk, directory);
         }
         Request::Run { path, headless } => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;

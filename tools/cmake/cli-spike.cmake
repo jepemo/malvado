@@ -1,7 +1,7 @@
 # Malvado 2; project created by Jeremías Pérez and contributors.
 # SPDX-License-Identifier: Apache-2.0
 
-foreach(directory CMAKE_INSTALL_BINDIR CMAKE_INSTALL_LIBEXECDIR CMAKE_INSTALL_DATADIR)
+foreach(directory CMAKE_INSTALL_BINDIR CMAKE_INSTALL_LIBDIR CMAKE_INSTALL_LIBEXECDIR CMAKE_INSTALL_DATADIR)
   if(IS_ABSOLUTE "${${directory}}")
     message(FATAL_ERROR "The CLI spike requires a relative ${directory}")
   endif()
@@ -15,6 +15,11 @@ file(RELATIVE_PATH spike_metadata_rel "/sdk/${CMAKE_INSTALL_BINDIR}"
   "/sdk/${CMAKE_INSTALL_DATADIR}/malvado/malvado-sdk-info.txt")
 file(RELATIVE_PATH spike_types_rel "/sdk/${CMAKE_INSTALL_BINDIR}"
   "/sdk/${CMAKE_INSTALL_DATADIR}/malvado/types")
+file(RELATIVE_PATH spike_prefix_rel "/sdk/${CMAKE_INSTALL_BINDIR}" "/sdk")
+file(RELATIVE_PATH spike_launchers_rel "/sdk/${CMAKE_INSTALL_BINDIR}"
+  "/sdk/${CMAKE_INSTALL_LIBEXECDIR}/malvado")
+file(RELATIVE_PATH spike_notices_rel "/sdk/${CMAKE_INSTALL_BINDIR}"
+  "/sdk/${CMAKE_INSTALL_DATADIR}/licenses/malvado")
 set(spike_target_dir "${CMAKE_CURRENT_BINARY_DIR}/cli-spike-cargo")
 set(spike_binary "${spike_target_dir}/release/malvado-cli-spike${CMAKE_EXECUTABLE_SUFFIX}")
 add_custom_target(cli-spike ALL
@@ -24,6 +29,11 @@ add_custom_target(cli-spike ALL
     "MALVADO_SPIKE_METADATA_REL=${spike_metadata_rel}"
     "MALVADO_SPIKE_TYPES_REL=${spike_types_rel}"
     "MALVADO_SPIKE_NATIVE_PROJECTS=$<BOOL:${MALVADO_CAN_EXPORT}>"
+    "MALVADO_SPIKE_HAS_ASSETS=$<BOOL:${MALVADO_BUILD_ASSETS}>"
+    "MALVADO_SPIKE_PREFIX_REL=${spike_prefix_rel}"
+    "MALVADO_SPIKE_CMAKE_PACKAGE_REL=${CMAKE_INSTALL_LIBDIR}/cmake/Malvado"
+    "MALVADO_SPIKE_LAUNCHERS_REL=${spike_launchers_rel}"
+    "MALVADO_SPIKE_NOTICES_REL=${spike_notices_rel}"
     "${MALVADO_SPIKE_CARGO}" build --release --locked --offline
     --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/tools/cli-spike/Cargo.toml"
     --target-dir "${spike_target_dir}"

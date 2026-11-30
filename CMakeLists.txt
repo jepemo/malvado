@@ -1633,7 +1633,8 @@ endif()
 if(TARGET cli-spike AND Python3_Interpreter_FOUND)
   set(spike_test_args --cmake "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}"
     "--config=$<CONFIG>" --bindir "${CMAKE_INSTALL_BINDIR}"
-    --libexecdir "${CMAKE_INSTALL_LIBEXECDIR}" --datadir "${CMAKE_INSTALL_DATADIR}")
+    --libdir "${CMAKE_INSTALL_LIBDIR}" --libexecdir "${CMAKE_INSTALL_LIBEXECDIR}"
+    --datadir "${CMAKE_INSTALL_DATADIR}")
   if(MALVADO_CAN_EXPORT)
     list(APPEND spike_test_args --native-projects)
   endif()
