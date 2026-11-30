@@ -5,6 +5,8 @@ use std::fs::{self, Metadata, OpenOptions};
 use std::io::Write as _;
 use std::path::Path;
 
+use crate::sdk::canonical_path;
+
 pub(crate) enum Language {
     Lua,
     C,
@@ -13,9 +15,7 @@ pub(crate) enum Language {
 
 pub(crate) fn detect(directory: &Path, native_projects: bool) -> Result<Language, &'static str> {
     let lua = directory.join("main.lua").is_file();
-    let native = native_projects
-        && regular_entry(&directory.join("main.c"))
-        && regular_entry(&directory.join("CMakeLists.txt"));
+    let native = native_projects && native_project(directory);
     if directory.join("Cargo.toml").is_file() {
         if lua || native {
             return Err("Ambiguous project: Cargo.toml cannot coexist with a Lua or C entry");
@@ -28,11 +28,15 @@ pub(crate) fn detect(directory: &Path, native_projects: bool) -> Result<Language
     }
 }
 
-fn regular_entry(path: &Path) -> bool {
+pub(crate) fn native_project(directory: &Path) -> bool {
+    regular_entry(&directory.join("main.c")) && regular_entry(&directory.join("CMakeLists.txt"))
+}
+
+pub(crate) fn regular_entry(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file() && !is_link(&metadata))
 }
 
-fn is_link(metadata: &Metadata) -> bool {
+pub(crate) fn is_link(metadata: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -98,7 +102,27 @@ pub(crate) fn visit_lua_files(
     ok
 }
 
-pub(crate) fn scaffold(path: &Path, types: Option<&Path>) -> Result<(), String> {
+pub(crate) fn scaffold_c(path: &Path) -> Result<(), String> {
+    let main = path.join("main.c");
+    let cmake = path.join("CMakeLists.txt");
+    fs::create_dir(path).map_err(|error| format!("Cannot create project directory: {error}"))?;
+    if let Err(error) = write_new(&main, include_str!("../templates/main.c.in")) {
+        let _ = fs::remove_dir(path);
+        return Err(error);
+    }
+    if let Err(error) = write_new(&cmake, include_str!("../templates/CMakeLists.txt.in")) {
+        let _ = fs::remove_file(main);
+        let _ = fs::remove_dir(path);
+        return Err(error);
+    }
+    println!(
+        "Created {}. Configure with CMake and the Malvado SDK.",
+        path.display()
+    );
+    Ok(())
+}
+
+pub(crate) fn scaffold_lua(path: &Path, types: Option<&Path>) -> Result<(), String> {
     fs::create_dir(path).map_err(|error| format!("Cannot create project directory: {error}"))?;
     if let Err(error) = write_new(
         &path.join("main.lua"),
@@ -128,12 +152,16 @@ pub(crate) fn scaffold(path: &Path, types: Option<&Path>) -> Result<(), String> 
 fn write_new(path: &Path, content: &str) -> Result<(), String> {
     #[cfg(windows)]
     let content = content.replace('\n', "\r\n");
+    write_exclusive(path, content.as_bytes())
+}
+
+pub(crate) fn write_exclusive(path: &Path, content: &[u8]) -> Result<(), String> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    let result = file.write_all(content.as_bytes());
+    let result = file.write_all(content);
     drop(file);
     result.map_err(|error| {
         let _ = fs::remove_file(path);
@@ -142,20 +170,11 @@ fn write_new(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn lua_config(types: &Path) -> Option<String> {
-    let types = fs::canonicalize(types).ok()?;
+    let types = canonical_path(types).ok()?;
     if !types.is_dir() {
         return None;
     }
     let path = types.to_str()?;
-    #[cfg(windows)]
-    let path = {
-        let path = path.replace('\\', "/");
-        if let Some(unc) = path.strip_prefix("//?/UNC/") {
-            format!("//{unc}")
-        } else {
-            path.strip_prefix("//?/").unwrap_or(&path).to_owned()
-        }
-    };
     let library = json_string(&format!("{path}/lib"));
     let globals = json_string(&format!("{path}/globals"));
     Some(format!(

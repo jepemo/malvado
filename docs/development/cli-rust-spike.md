@@ -15,12 +15,27 @@ escaping preserves quotation marks or backslashes in SDK paths where
 the host filesystem permits them.
 
 File arguments bypass project detection. Directory operations check for
-conflicts between C, Lua, and Rust markers. The prototype reports when a
-project requires the C or Rust build flow. A recursive syntax check skips
+conflicts between C, Lua, and Rust markers. A recursive syntax check skips
 hidden entries, links, and Windows junctions, then calls the native checker
 for each regular Lua file. It checks the remaining files after a syntax
 failure. Measure the process cost on large trees before choosing whether
 the private checker needs batching.
+
+## Managed C projects in the prototype
+
+`new --lang c PATH` builds the same starter tree as the C CLI, including
+the Android branch of its generated CMake project. On an installed
+graphical SDK, `build [PATH]` and `check [PATH]` compile the Debug
+`game` target from the project's working directory.
+`run [PATH]` builds and starts that executable with the project working
+directory and `MALVADO_GAME_DIR`. It forwards the game's exit status.
+
+The Rust CLI checks SDK metadata, launchers, notices, and the installed
+CMake package before building. It passes the package directory explicitly
+so the managed build selects the SDK beside the authoring CLI. It reuses
+the C CLI's `.malvado/build/.malvado-owner` marker and rejects unmanaged
+or linked build directories. It starts the executable only after CMake
+configures and builds successfully.
 
 ## Compatibility baseline
 
@@ -148,7 +163,9 @@ on the parity candidate with the same profiles and capabilities.
 ## Gate before replacement
 
 The proof of concept establishes the runner boundary on the verified host.
-CI runs the installed headless probe on Linux and Windows.
+CI runs the installed probe with a headless SDK on Linux and graphical
+SDKs on Linux and Windows. The graphical SDK tests exercise installed
+C builds and the Lua commands without requiring a window.
 Complete the following checks before switching production:
 
 1. Run the installed spike on Linux and Windows, including Windows console

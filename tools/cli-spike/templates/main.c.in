@@ -1,0 +1,13 @@
+#include <malvado/platform.h>
+
+int main(void)
+{
+    if (!mv_window_open(800, 600, "Hello world")) return 1;
+    while (!mv_window_should_close() && !mv_window_escape_down()) {
+        mv_window_begin((MvColor){25, 30, 45, 255});
+        mv_window_draw_text("Hello, Malvado!", 40, 40, 30, (MvColor){255, 255, 255, 255});
+        mv_window_end();
+    }
+    mv_window_close();
+    return 0;
+}
