@@ -103,18 +103,16 @@ pub(crate) fn visit_lua_files(
 }
 
 pub(crate) fn scaffold_c(path: &Path) -> Result<(), String> {
-    let main = path.join("main.c");
-    let cmake = path.join("CMakeLists.txt");
-    fs::create_dir(path).map_err(|error| format!("Cannot create project directory: {error}"))?;
-    if let Err(error) = write_new(&main, include_str!("../templates/main.c.in")) {
-        let _ = fs::remove_dir(path);
-        return Err(error);
-    }
-    if let Err(error) = write_new(&cmake, include_str!("../templates/CMakeLists.txt.in")) {
-        let _ = fs::remove_file(main);
-        let _ = fs::remove_dir(path);
-        return Err(error);
-    }
+    scaffold_files(
+        path,
+        &[
+            ("main.c", include_str!("../templates/main.c.in")),
+            (
+                "CMakeLists.txt",
+                include_str!("../templates/CMakeLists.txt.in"),
+            ),
+        ],
+    )?;
     println!(
         "Created {}. Configure with CMake and the Malvado SDK.",
         path.display()
@@ -123,14 +121,7 @@ pub(crate) fn scaffold_c(path: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn scaffold_lua(path: &Path, types: Option<&Path>) -> Result<(), String> {
-    fs::create_dir(path).map_err(|error| format!("Cannot create project directory: {error}"))?;
-    if let Err(error) = write_new(
-        &path.join("main.lua"),
-        include_str!("../templates/main.lua"),
-    ) {
-        let _ = fs::remove_dir(path);
-        return Err(error);
-    }
+    scaffold_files(path, &[("main.lua", include_str!("../templates/main.lua"))])?;
     let config = types.and_then(lua_config);
     let config_path = path.join(".luarc.json");
     match config {
@@ -149,9 +140,24 @@ pub(crate) fn scaffold_lua(path: &Path, types: Option<&Path>) -> Result<(), Stri
     Ok(())
 }
 
+pub(crate) fn scaffold_files(path: &Path, files: &[(&str, &str)]) -> Result<(), String> {
+    fs::create_dir(path).map_err(|error| format!("Cannot create project directory: {error}"))?;
+    for (index, &(name, content)) in files.iter().enumerate() {
+        if let Err(error) = write_new(&path.join(name), content) {
+            for &(created, _) in &files[..index] {
+                let _ = fs::remove_file(path.join(created));
+            }
+            let _ = fs::remove_dir(path);
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 fn write_new(path: &Path, content: &str) -> Result<(), String> {
+    // Match native text output even if Git checked out the template with CRLF.
     #[cfg(windows)]
-    let content = content.replace('\n', "\r\n");
+    let content = content.replace("\r\n", "\n").replace('\n', "\r\n");
     write_exclusive(path, content.as_bytes())
 }
 

@@ -1640,7 +1640,7 @@ if(TARGET cli-spike AND Python3_Interpreter_FOUND)
   endif()
   add_test(NAME cli_spike_installed COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_spike.py" ${spike_test_args})
-  set_tests_properties(cli_spike_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+  set_tests_properties(cli_spike_installed PROPERTIES TIMEOUT 360 RUN_SERIAL TRUE)
   if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
     add_test(NAME visual_cli_spike_installed COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_spike.py" ${spike_test_args} --graphics)

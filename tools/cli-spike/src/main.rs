@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+mod cargo_project;
 mod native;
 mod project;
 mod sdk;
@@ -12,7 +13,7 @@ use std::process::{self, Command};
 
 use project::Language;
 use sdk::{NATIVE_PROJECTS, Sdk, VERSION};
-const USAGE: &str = "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c] PATH  Create a project\n  build [PATH]  Build a C project\n  run [--headless] [PATH]  Run a Lua or C game\n  check [PATH]  Check Lua syntax or build a C project\n  --version  Show the version";
+const USAGE: &str = "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  --version  Show the version";
 
 enum Request {
     Help,
@@ -44,6 +45,7 @@ impl Request {
                 let language = match language.to_str() {
                     Some("lua") => Language::Lua,
                     Some("c") => Language::C,
+                    Some("rust") => Language::Rust,
                     _ => return None,
                 };
                 Some(Self::New {
@@ -86,6 +88,12 @@ fn build_c(sdk: &Sdk, directory: &Path) -> Result<i32, i32> {
         .map_err(|error| fail(1, error))
 }
 
+fn build_rust(sdk: &Sdk, directory: &Path, action: cargo_project::Action) -> Result<i32, i32> {
+    cargo_project::build(sdk, directory, action)
+        .map(|_| 0)
+        .map_err(|error| fail(1, error))
+}
+
 fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool) -> Result<i32, i32> {
     let implicit = path.is_none();
     let path = path.unwrap_or_else(|| PathBuf::from("main.lua"));
@@ -107,7 +115,7 @@ fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool) -> Result<i32, i32> {
                     "--headless is only available for Lua projects; Rust owns its host loop",
                 ));
             }
-            Language::Rust => return Err(fail(1, "This prototype cannot run Rust projects")),
+            Language::Rust => return cargo_project::run(sdk, root).map_err(|error| fail(1, error)),
         }
     }
     let mut command = sdk.runner();
@@ -134,7 +142,7 @@ fn check(sdk: &Sdk, path: Option<PathBuf>) -> Result<i32, i32> {
     match detect(&directory)? {
         Language::Lua => {}
         Language::C => return build_c(sdk, &directory),
-        Language::Rust => return Err(fail(1, "This prototype cannot check Rust projects")),
+        Language::Rust => return build_rust(sdk, &directory, cargo_project::Action::Check),
     }
     let mut found = false;
     let mut launch_error = None;
@@ -203,17 +211,18 @@ fn execute(request: Request) -> Result<i32, i32> {
                     project::scaffold_lua(&path, types.as_deref())
                 }
                 Language::C => project::scaffold_c(&path),
-                Language::Rust => unreachable!("Rust scaffold is not part of this prototype"),
+                Language::Rust => Sdk::load().and_then(|sdk| cargo_project::scaffold(&sdk, &path)),
             }
             .map_err(|error| fail(1, error))?;
         }
         Request::Build(path) => {
             let directory = path.as_deref().unwrap_or_else(|| Path::new("."));
-            if matches!(detect(directory)?, Language::Rust) {
-                return Err(fail(1, "This prototype cannot build Rust projects"));
-            }
+            let language = detect(directory)?;
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
-            return build_c(&sdk, directory);
+            return match language {
+                Language::Rust => build_rust(&sdk, directory, cargo_project::Action::Build),
+                Language::C | Language::Lua => build_c(&sdk, directory),
+            };
         }
         Request::Run { path, headless } => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;

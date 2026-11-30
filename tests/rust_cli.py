@@ -12,17 +12,17 @@ import tomllib
 
 def run(cli, *args, cwd, env=None, code=0):
     result = subprocess.run([str(cli), *map(str, args)], cwd=cwd, env=env,
-                            text=True, capture_output=True, timeout=120)
+                            text=True, errors="replace", capture_output=True, timeout=120)
     if result.returncode != code:
         raise AssertionError(f"{args}: expected {code}, got {result.returncode}\n"
                              f"{result.stdout}\n{result.stderr}")
     return result.stdout + result.stderr
 
 
-def creation(cli, work, visual):
+def creation(cli, work, visual, reference_cli=None):
     game = work / "Rust game"
     run(cli, "new", "--lang", "rust", game, cwd=work)
-    manifest = tomllib.loads((game / "Cargo.toml").read_text())
+    manifest = tomllib.loads((game / "Cargo.toml").read_text(encoding="utf-8"))
     assert manifest["package"]["name"] == "game"
     assert manifest["bin"] == [{"name": "game", "path": "main.rs"}]
     assert manifest["lib"] == {"name": "game", "path": "android.rs", "crate-type": ["staticlib"]}
@@ -37,7 +37,14 @@ def creation(cli, work, visual):
     assert b"game.run()" in before and b"Window::open(" not in before
     run(cli, "new", "--lang", "rust", game, cwd=work, code=1)
     assert (game / "main.rs").read_bytes() == before
+    if reference_cli is not None:
+        reference = work / "Reference Rust"
+        run(reference_cli, "new", "--lang", "rust", reference, cwd=work)
+        for name in ("main.rs", "android.rs", "Cargo.toml"):
+            assert (game / name).read_bytes() == (reference / name).read_bytes(), name
+        run(reference_cli, "check", game, cwd=work)
     run(cli, "check", game, cwd=work)
+    assert (game / ".malvado/rust/.malvado-owner").read_bytes() == b"malvado-rust-build-v1\n"
     if visual:
         # Let the starter process finish after presenting three frames.
         bounded = before.decode().replace("    loop {", "    for _ in 0..3 {")
@@ -52,9 +59,10 @@ def creation(cli, work, visual):
 
 
 
-def commands(cli, work, game):
-    doctor = run(cli, "doctor", cwd=work)
-    assert "Cargo: found" in doctor and "Rust SDK: " in doctor
+def commands(cli, work, game, check_doctor=True):
+    if check_doctor:
+        doctor = run(cli, "doctor", cwd=work)
+        assert "Cargo: found" in doctor and "Rust SDK: " in doctor
     (game / "assets").mkdir()
     (game / "assets/value.txt").write_text("asset")
     (game / "main.rs").write_text('''use malvado::{Game, Error};
@@ -75,6 +83,9 @@ fn main() -> Result<(), Error> {
     game.tick()?;
     assert_eq!(game.process_count(), 0);
     if std::env::var_os("MALVADO_TEST_EXIT").is_some() { std::process::exit(7); }
+    if std::env::var_os("MALVADO_TEST_MANAGED").is_some() {
+        assert_eq!(std::env::var("RUSTUP_AUTO_INSTALL").as_deref(), Ok("0"));
+    }
     Ok(())
 }
 ''')
@@ -83,14 +94,18 @@ fn main() -> Result<(), Error> {
     # The native host target overrides ambient cross-target configuration.
     run(cli, "check", game, cwd=work)
     assert not (game / "executed").exists()
-    run(cli, "build", game, cwd=work)
-    host = subprocess.check_output(["rustc", "-vV"], text=True).split("host: ")[1].splitlines()[0]
-    binary = game / ".malvado/rust" / host / "debug/game"
+    ambient_target = work / "ambient cargo target"
+    run(cli, "build", game, cwd=work, env=dict(
+        os.environ, CARGO_TARGET_DIR=str(ambient_target), MALVADO_SDK_PREFIX=str(work / "wrong SDK"),
+    ))
+    assert not ambient_target.exists()
+    host = subprocess.check_output(["rustc", "-vV"], cwd=game, text=True).split("host: ")[1].splitlines()[0]
+    binary = game / ".malvado/rust" / host / "debug" / ("game.exe" if os.name == "nt" else "game")
     assert binary.is_file() and not (game / "executed").exists()
     timestamp = binary.stat().st_mtime_ns
     run(cli, "build", game, cwd=work)
     assert binary.stat().st_mtime_ns == timestamp
-    output = run(cli, "run", game, cwd=work)
+    output = run(cli, "run", game, cwd=work, env=dict(os.environ, MALVADO_TEST_MANAGED="yes"))
     assert "rust: first\nrust: second" in output
     assert (game / "executed").read_text() == "yes"
     run(cli, "run", game, cwd=work, env=dict(os.environ, MALVADO_TEST_EXIT="yes"), code=7)
@@ -111,35 +126,24 @@ fn main() -> Result<(), Error> {
         if entry == "main.c":
             (game / "CMakeLists.txt").unlink()
     empty_path = dict(os.environ, PATH="")
-    output = run(cli, "doctor", cwd=work, env=empty_path)
-    assert "Cargo: not found" in output and "Rust compiler: not found" in output
+    if check_doctor:
+        output = run(cli, "doctor", cwd=work, env=empty_path)
+        assert "Cargo: not found" in output and "Rust compiler: not found" in output
     run(cli, "build", game, cwd=work, env=empty_path, code=1)
-    tools = work / "rustc only"
-    tools.mkdir()
-    # A rustc proxy can itself need PATH (mise/rustup or an env shebang).
-    # Keep its original environment inside this wrapper, while the CLI still
-    # sees a PATH with no Cargo. A plain symlink does not isolate those cases.
-    compiler = shutil.which("rustc")
-    assert compiler is not None
-    wrapper = tools / "rustc"
-    wrapper.write_text("#!/bin/sh\nexport PATH=" + shlex.quote(os.environ["PATH"]) +
-                       "\nexec " + shlex.quote(compiler) + ' "$@"\n')
-    wrapper.chmod(0o755)
-    restricted = dict(os.environ, PATH=str(tools))
-    assert shutil.which("cargo", path=restricted["PATH"]) is None
-    subprocess.run([str(wrapper), "-vV"], env=restricted, check=True,
-                   stdout=subprocess.DEVNULL, timeout=30)
-    output = run(cli, "build", game, cwd=work, env=restricted, code=1)
-    assert "cargo" in output
-    manifest = (game / "Cargo.toml").read_text()
-    (game / "Cargo.toml").write_text("invalid manifest [")
+    if os.name == "posix":
+        check_missing_cargo(cli, work, game)
+    manifest_path = game / "Cargo.toml"
+    manifest = manifest_path.read_text(encoding="utf-8")
+    manifest_path.write_text("invalid manifest [", encoding="utf-8")
     run(cli, "check", game, cwd=work, code=1)
-    (game / "Cargo.toml").write_text(manifest.replace('name = "game"', 'name = "other"'))
+    manifest_path.write_text(manifest.replace('name = "game"', 'name = "other"'), encoding="utf-8")
     run(cli, "build", game, cwd=work, code=1)
-    (game / "Cargo.toml").write_text(manifest)
+    manifest_path.write_text(manifest, encoding="utf-8")
     source = (game / "main.rs").read_text()
     (game / "main.rs").write_text("compile_error!(\"invalid source\");")
     run(cli, "check", game, cwd=work, code=1)
+    run(cli, "run", game, cwd=work, code=1)
+    assert not (game / "executed").exists()
     (game / "main.rs").write_text(source)
     output = run(cli, "check", game, cwd=work,
                  env=dict(os.environ, CC="malvado-no-such-compiler"), code=1)
@@ -161,10 +165,29 @@ fn main() -> Result<(), Error> {
         run(cli, "new", "--lang", "rust", work / "missing SDK", cwd=work, code=1)
         assert not (work / "missing SDK").exists()
         run(cli, "build", game, cwd=work, code=1)
-        assert "Rust SDK: not found" in run(cli, "doctor", cwd=work)
+        if check_doctor:
+            assert "Rust SDK: not found" in run(cli, "doctor", cwd=work)
     finally:
         saved.rename(sdk_manifest)
     print("PASS: Rust CLI check/build/run, scheduler trace, incremental build and diagnostics", flush=True)
+
+
+def check_missing_cargo(cli, work, game):
+    tools = work / "rustc only"
+    tools.mkdir()
+    # Keep the compiler proxy's own PATH without exposing Cargo to the CLI.
+    compiler = shutil.which("rustc")
+    assert compiler is not None
+    wrapper = tools / "rustc"
+    wrapper.write_text("#!/bin/sh\nexport PATH=" + shlex.quote(os.environ["PATH"]) +
+                       "\nexec " + shlex.quote(compiler) + ' "$@"\n')
+    wrapper.chmod(0o755)
+    restricted = dict(os.environ, PATH=str(tools))
+    assert shutil.which("cargo", path=restricted["PATH"]) is None
+    subprocess.run([str(wrapper), "-vV"], env=restricted, check=True,
+                   stdout=subprocess.DEVNULL, timeout=30)
+    output = run(cli, "build", game, cwd=work, env=restricted, code=1)
+    assert "cargo" in output
 
 
 
