@@ -1634,6 +1634,9 @@ if(TARGET cli-spike AND Python3_Interpreter_FOUND)
   set(spike_test_args --cmake "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}"
     "--config=$<CONFIG>" --bindir "${CMAKE_INSTALL_BINDIR}"
     --libexecdir "${CMAKE_INSTALL_LIBEXECDIR}" --datadir "${CMAKE_INSTALL_DATADIR}")
+  if(MALVADO_CAN_EXPORT)
+    list(APPEND spike_test_args --native-projects)
+  endif()
   add_test(NAME cli_spike_installed COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_spike.py" ${spike_test_args})
   set_tests_properties(cli_spike_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)

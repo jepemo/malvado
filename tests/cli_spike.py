@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import argparse
+import json
 import os
 from pathlib import Path
 import signal
@@ -50,6 +51,118 @@ while true do end
                 child.kill()
 
 
+def check_scaffolding(args, work, sdk, c_cli, cli, env):
+    reference = work / "C starter"
+    project = work / "Jeu café"
+    explicit = work / "Explicit Lua"
+    run(c_cli, "new", reference, cwd=work, env=env)
+    run(cli, "new", project, cwd=work, env=env)
+    run(cli, "new", "--lang", "lua", explicit, cwd=work, env=env)
+    starter = (reference / "main.lua").read_bytes()
+    for target in (project, explicit):
+        if (target / "main.lua").read_bytes() != starter:
+            raise RuntimeError("Generated Lua starter differs from the C CLI")
+        config = target / ".luarc.json"
+        if args.native_projects:
+            expected = json.loads((reference / config.name).read_text(encoding="utf-8"))
+            if json.loads(config.read_text(encoding="utf-8")) != expected:
+                raise RuntimeError("Generated LuaLS configuration differs from the C CLI")
+        elif config.exists():
+            raise RuntimeError("The headless SDK generated LuaLS configuration")
+
+    for flags in (("--c",), ("--lang=lua",), ("--lang", "unknown"), ("--lang", "lua", "--")):
+        run(cli, "new", *flags, work / "invalid", cwd=work, env=env, code=2)
+    run(cli, "new", "invalid", "--lang", "lua", cwd=work, env=env, code=2)
+    if (work / "invalid").exists():
+        raise RuntimeError("An invalid command created a project")
+    run(cli, "new", project, cwd=work, env=env, code=1)
+    if (project / "main.lua").read_bytes() != starter:
+        raise RuntimeError("The CLI overwrote an existing project")
+    version = run(cli, "--version", cwd=work, env=env)
+    baseline = run(c_cli, "--version", cwd=work, env=env)
+    if version.stdout != baseline.stdout:
+        raise RuntimeError("The Rust and C CLI versions differ")
+    for flag in ("--help", "-h", "help"):
+        help_text = run(cli, flag, cwd=work, env=env).stdout
+        if "new [--lang lua] PATH" not in help_text or "check [PATH]" not in help_text:
+            raise RuntimeError("The CLI help omitted a supported command")
+
+    if args.native_projects and os.name == "posix":
+        quoted = sdk.with_name('SDK "quoted" \\ path')
+        sdk.rename(quoted)
+        try:
+            quoted_cli = quoted / cli.relative_to(sdk)
+            quoted_project = work / "Quoted SDK project"
+            run(quoted_cli, "new", quoted_project, cwd=work, env=env)
+            config = json.loads((quoted_project / ".luarc.json").read_text(encoding="utf-8"))
+            types = quoted / args.datadir / "malvado" / "types"
+            expected = [str(types / name) for name in ("lib", "globals")]
+            if config["workspace.library"] != expected:
+                raise RuntimeError("LuaLS configuration corrupted the SDK path")
+        finally:
+            quoted.rename(sdk)
+    return project
+
+
+def check_directory_commands(args, cli, project, work, env):
+    directory = work / "recursive checks"
+    directory.mkdir()
+    run(cli, "check", directory, cwd=work, env=env, code=1)
+    (directory / "nested").mkdir()
+    (directory / ".hidden").mkdir()
+    write(directory / ".hidden" / "invalid.lua", "function hidden(")
+    write(directory / ".hidden.lua", "function hidden(")
+    write(directory / "ignored.txt", "function ignored(")
+    write(directory / "nested" / "syntax.lua", 'assert(io.open("checked side effect", "w")):close()')
+    invalid_target = work / "invalid link target.lua"
+    write(invalid_target, "function linked(")
+    if os.name == "posix":
+        (directory / "linked.lua").symlink_to(invalid_target)
+        (directory / "loop").symlink_to(directory, target_is_directory=True)
+    elif os.name == "nt":
+        (work / "linked source").mkdir()
+        write(work / "linked source" / "invalid.lua", "function linked(")
+        subprocess.run(
+            [os.environ["COMSPEC"], "/d", "/c", "mklink", "/j", "junction", r"..\linked source"],
+            cwd=directory, check=True, timeout=20,
+        )
+    result = run(cli, "check", directory, cwd=work, env=env)
+    if "syntax.lua" not in result.stdout or (directory / "checked side effect").exists():
+        raise RuntimeError("Recursive check skipped Lua source or executed it")
+    write(directory / "nested" / "one.lua", "function one(")
+    write(directory / "two.lua", "function two(")
+    result = run(cli, "check", cwd=directory, env=env, code=1)
+    if any(name not in result.stderr for name in ("one.lua", "two.lua")):
+        raise RuntimeError("Recursive check stopped before reporting all syntax errors")
+    (directory / "nested" / "one.lua").unlink()
+    (directory / "two.lua").unlink()
+    deep = directory.joinpath(*(["d"] * 65))
+    deep.mkdir(parents=True)
+    result = run(cli, "check", cwd=directory, env=env, code=1)
+    if "Directory nesting exceeds 64" not in result.stderr:
+        raise RuntimeError("Recursive check exceeded the depth limit")
+
+    write(project / "Cargo.toml", "[package]")
+    for command in (("check",), ("run", "--headless")):
+        output = run(cli, *command, project, cwd=work, env=env, code=2)
+        if "Ambiguous project" not in output.stderr:
+            raise RuntimeError("Project language conflict was ignored")
+    run(cli, "check", project / "main.lua", cwd=work, env=env)
+    run(cli, "run", "--headless", project / "main.lua", cwd=project, env=env)
+    (project / "Cargo.toml").unlink()
+
+    write(project / "main.c", "invalid C source")
+    write(project / "CMakeLists.txt", "invalid CMake source")
+    run(cli, "check", cwd=project, env=env)
+    run(cli, "run", "--headless", cwd=project, env=env)
+    native = work / "native files"
+    native.mkdir()
+    for file in ("main.c", "CMakeLists.txt"):
+        write(native / file, "invalid source")
+    write(native / "script.lua", "return true")
+    run(cli, "check", native, cwd=work, env=env, code=1 if args.native_projects else 0)
+
+
 def check_sdk(args, work):
     staged = work / "stage"
     subprocess.run(
@@ -64,8 +177,7 @@ def check_sdk(args, work):
     metadata = sdk / args.datadir / "malvado" / "malvado-sdk-info.txt"
 
     env = dict(os.environ, PATH="", MALVADO_SPIKE_TEST="inherited")
-    project = work / "Jeu café"
-    run(c_cli, "new", project, cwd=work, env=env)
+    project = check_scaffolding(args, work, sdk, c_cli, cli, env)
     run(cli, "check", project / "main.lua", cwd=work, env=env)
     write(project / "main.lua", 'return {init = function() print("declarative entry") end}')
     run(cli, "run", "--headless", project, cwd=work, env=env)
@@ -100,7 +212,7 @@ mv.start(function() end)
     run(cli, "run", "--headless", script, cwd=work, env=env, code=37)
     write(script, "function invalid(")
     run(cli, "check", script, cwd=work, env=env, code=1)
-    run(cli, "check", cwd=work, env=env, code=2)
+    run(cli, "check", project, script, cwd=work, env=env, code=2)
 
     original = metadata.read_bytes()
     write(metadata, "version=wrong\n")
@@ -121,6 +233,7 @@ mv.start(function() end)
         raise RuntimeError(result.stderr)
     (other_path / runner.name).rename(runner)
 
+    check_directory_commands(args, cli, project, work, env)
     if os.name == "posix":
         check_interruption(cli, project, env)
     if args.graphics:
@@ -145,6 +258,7 @@ def main():
     parser.add_argument("--bindir", default="bin")
     parser.add_argument("--libexecdir", default="libexec")
     parser.add_argument("--datadir", default="share")
+    parser.add_argument("--native-projects", action="store_true")
     parser.add_argument("--graphics", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="malvado-cli-") as directory:
