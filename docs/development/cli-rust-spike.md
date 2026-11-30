@@ -52,6 +52,20 @@ directory. It recognizes the C CLI's Rust build ownership marker.
 The installed Rust binding still performs the SDK version and ABI checks.
 `run` starts the binary produced for that host only after Cargo succeeds.
 
+## Diagnostics and FPG conversion in the prototype
+
+`doctor` reports the embedded Lua release, development tools, Rust SDK
+sources, graphics support, and the installed launchers and notices.
+The Rust CLI checks these capabilities without executing development
+tools. The command succeeds when optional capabilities are missing,
+as in the C CLI.
+
+`fpg-export [--transparent-zero] INPUT OUTPUT` is available in builds
+with assets, including headless builds. The Rust CLI validates the public
+arguments and runs the SDK companion's private
+`--fpg-export 0|1 INPUT OUTPUT` mode. Both CLIs use the same native PNG and
+manifest converter, including its destination and cleanup behavior.
+
 ## Compatibility baseline
 
 Inventory taken from the production CLI and packaging at `44dad76`.
@@ -128,9 +142,8 @@ the home for future tooling.
   `luaL_loadfilex(..., "t")` implementation. This mode is private to
   the opt-in build. The Rust CLI owns project detection and recursive
   traversal.
-- Keep FPG conversion in C behind a private helper mode when migrating
-  the command. Reuse the existing conversion entry point so palette
-  handling, validation, and failure cleanup have one implementation.
+- Keep FPG conversion in C behind its private helper mode. Palette
+  handling, validation, and failure cleanup use the existing converter.
   Defer an FFI boundary unless a measured process boundary cost warrants
   it. The prototype tests the installed SDK metadata version. Before
   cutover, define how to identify a mismatched companion and verify its

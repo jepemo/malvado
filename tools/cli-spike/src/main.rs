@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cargo_project;
+mod doctor;
 mod native;
 mod project;
 mod sdk;
@@ -12,12 +13,28 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
 use project::Language;
-use sdk::{NATIVE_PROJECTS, Sdk, VERSION};
-const USAGE: &str = "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  --version  Show the version";
+use sdk::{HAS_ASSETS, NATIVE_PROJECTS, Sdk, VERSION};
+
+fn usage() -> String {
+    let fpg = if HAS_ASSETS {
+        "  fpg-export [--transparent-zero] INPUT OUTPUT  Export FPG to PNG and JSON\n"
+    } else {
+        ""
+    };
+    format!(
+        "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version"
+    )
+}
 
 enum Request {
     Help,
     Version,
+    Doctor,
+    Fpg {
+        input: PathBuf,
+        output: PathBuf,
+        transparent: bool,
+    },
     New {
         path: PathBuf,
         language: Language,
@@ -35,6 +52,15 @@ impl Request {
         match args {
             [flag] if flag == "help" || flag == "-h" || flag == "--help" => Some(Self::Help),
             [flag] if flag == "--version" => Some(Self::Version),
+            [command] if command == "doctor" => Some(Self::Doctor),
+            [command, input, output] if HAS_ASSETS && command == "fpg-export" => {
+                Self::fpg(input, output, false)
+            }
+            [command, flag, input, output]
+                if HAS_ASSETS && command == "fpg-export" && flag == "--transparent-zero" =>
+            {
+                Self::fpg(input, output, true)
+            }
             [command, path] if command == "new" && !path.as_encoded_bytes().starts_with(b"-") => {
                 Some(Self::New {
                     path: path.into(),
@@ -75,6 +101,18 @@ impl Request {
             }),
             _ => None,
         }
+    }
+
+    fn fpg(input: &OsString, output: &OsString, transparent: bool) -> Option<Self> {
+        if input.as_encoded_bytes().starts_with(b"-") || output.as_encoded_bytes().starts_with(b"-")
+        {
+            return None;
+        }
+        Some(Self::Fpg {
+            input: input.into(),
+            output: output.into(),
+            transparent,
+        })
     }
 }
 
@@ -199,8 +237,23 @@ fn fail(status: i32, message: impl std::fmt::Display) -> i32 {
 
 fn execute(request: Request) -> Result<i32, i32> {
     match request {
-        Request::Help => println!("{USAGE}"),
+        Request::Help => println!("{}", usage()),
         Request::Version => println!("malvado {VERSION}"),
+        Request::Doctor => doctor::report(),
+        Request::Fpg {
+            input,
+            output,
+            transparent,
+        } => {
+            let sdk = Sdk::load().map_err(|error| fail(1, error))?;
+            let mut command = sdk.runner();
+            command
+                .arg("--fpg-export")
+                .arg(if transparent { "1" } else { "0" })
+                .arg(input)
+                .arg(output);
+            return launch(command);
+        }
         Request::New { path, language } => {
             if !project::project_path(&path) {
                 return Err(fail(2, "Invalid project path"));
@@ -239,7 +292,7 @@ fn execute(request: Request) -> Result<i32, i32> {
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let Some(request) = Request::parse(&args) else {
-        process::exit(fail(2, USAGE));
+        process::exit(fail(2, usage()));
     };
     match execute(request) {
         Ok(code) | Err(code) => process::exit(code),
