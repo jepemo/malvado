@@ -143,9 +143,14 @@ fn main() -> Result<(), Error> {
     run(cli, "run", game, cwd=work, code=1)
     assert not (game / "executed").exists()
     (game / "main.rs").write_text(source)
-    output = run(cli, "check", game, cwd=work,
-                 env=dict(os.environ, CC="malvado-no-such-compiler"), code=1)
-    assert "malvado-no-such-compiler" in output
+    # The Visual Studio generator chooses its compiler from the toolset.
+    setting, value = (
+        ("CMAKE_GENERATOR", "malvado-no-such-generator") if os.name == "nt"
+        else ("CC", "malvado-no-such-compiler")
+    )
+    output = run(cli, "check", game, cwd=work, env=dict(os.environ, **{setting: value}), code=1)
+    expected = "specified generator doesn't exist" if os.name == "nt" else value
+    assert expected in output
     # A corrected environment must recover without deleting Cargo outputs.
     run(cli, "check", game, cwd=work)
     protected = work / "unmanaged"
