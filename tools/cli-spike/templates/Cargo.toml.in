@@ -1,0 +1,16 @@
+[package]
+name = "game"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "game"
+path = "main.rs"
+
+[lib]
+name = "game"
+path = "android.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+malvado = { path = "@MALVADO_PATH@", features = ["graphics"] }

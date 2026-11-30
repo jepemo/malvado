@@ -6,6 +6,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::project::regular_entry;
+
 pub(crate) const VERSION: &str = env!("MALVADO_SPIKE_VERSION");
 pub(crate) const NATIVE_PROJECTS: bool =
     matches!(env!("MALVADO_SPIKE_NATIVE_PROJECTS").as_bytes(), b"1");
@@ -45,9 +47,20 @@ impl Sdk {
         NATIVE_PROJECTS.then(|| self.directory.join(env!("MALVADO_SPIKE_TYPES_REL")))
     }
 
+    pub(crate) fn rust_sources(&self) -> Option<PathBuf> {
+        if !NATIVE_PROJECTS {
+            return None;
+        }
+        let dependency = self
+            .prefix()
+            .ok()?
+            .join(env!("MALVADO_SPIKE_RUST_CRATE_REL"));
+        regular_entry(&dependency.join("Cargo.toml")).then_some(dependency)
+    }
+
     pub(crate) fn graphical_prefix(&self) -> Result<PathBuf, String> {
         if !NATIVE_PROJECTS {
-            return Err("C builds require a graphical SDK".to_owned());
+            return Err("graphical support is unavailable in this build".to_owned());
         }
         let launchers = self.directory.join(env!("MALVADO_SPIKE_LAUNCHERS_REL"));
         for name in ["malvado-game", "malvado-native-game"] {
@@ -68,6 +81,10 @@ impl Sdk {
             verify_file_access(&notices.join("cJSON-LICENSE"), false)?;
         }
 
+        self.prefix()
+    }
+
+    fn prefix(&self) -> Result<PathBuf, String> {
         let prefix = self.directory.join(env!("MALVADO_SPIKE_PREFIX_REL"));
         canonical_path(&prefix).map_err(|error| format!("{}: {error}", prefix.display()))
     }
@@ -97,10 +114,7 @@ fn verify_file_access(path: &Path, executable: bool) -> Result<(), String> {
     if path.is_file() && can_access(path, executable) {
         return Ok(());
     }
-    Err(format!(
-        "C builds require an installed graphical SDK: cannot access {}",
-        path.display()
-    ))
+    Err(format!("cannot access {}", path.display()))
 }
 
 #[cfg(unix)]

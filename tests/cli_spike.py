@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import time
 
+import rust_cli
+
 
 def write(path, source):
     path.write_text(source, encoding="utf-8")
@@ -84,7 +86,7 @@ def check_scaffolding(args, work, sdk, c_cli, cli, env):
         raise RuntimeError("The Rust and C CLI versions differ")
     for flag in ("--help", "-h", "help"):
         help_text = run(cli, flag, cwd=work, env=env).stdout
-        if "new [--lang lua|c] PATH" not in help_text or "check [PATH]" not in help_text:
+        if "new [--lang lua|c|rust] PATH" not in help_text or "check [PATH]" not in help_text:
             raise RuntimeError("The CLI help omitted a supported command")
 
     if args.native_projects and os.name == "posix":
@@ -99,6 +101,10 @@ def check_scaffolding(args, work, sdk, c_cli, cli, env):
             expected = [str(types / name) for name in ("lib", "globals")]
             if config["workspace.library"] != expected:
                 raise RuntimeError("LuaLS configuration corrupted the SDK path")
+            rust_project = work / "Rust with unsupported SDK path"
+            result = run(quoted_cli, "new", "--lang", "rust", rust_project, cwd=work, env=env, code=1)
+            if "Unsupported character in SDK path" not in result.stderr or rust_project.exists():
+                raise RuntimeError("Rust scaffolding accepted a path unsupported by its CMake probe")
         finally:
             quoted.rename(sdk)
     return project
@@ -271,10 +277,14 @@ int main(void) {
     if "Invalid Malvado build marker" not in output.stderr:
         raise RuntimeError("The CLI accepted a mismatched build marker")
     marker.write_bytes(b"malvado-c-build-v1\n")
-    write(project / "main.c", "#error invalid C source")
+    source = project / "main.c"
+    write(source, "#error invalid C source")
+    # Ensure generators with second-resolution dependency checks rebuild this file.
+    mtime = max(source.stat().st_mtime_ns, executable.stat().st_mtime_ns) + 1_000_000_000
+    os.utime(source, ns=(mtime, mtime))
     output = run(cli, "run", project, cwd=work, env=tools, code=1, timeout=90)
-    if "native game ran" in output.stdout:
-        raise RuntimeError("A failed build launched an old executable")
+    if "invalid C source" not in output.stdout + output.stderr or "native game ran" in output.stdout:
+        raise RuntimeError("The CLI did not report the failed build without running the old game")
 
 
 def check_sdk(args, work):
@@ -350,6 +360,15 @@ mv.start(function() end)
     check_directory_commands(args, cli, project, work, env)
     if args.native_projects and not args.graphics:
         check_native_projects(args, sdk, c_cli, cli, work, env)
+        rust_work = work / "Cargo projects"
+        rust_work.mkdir()
+        game = rust_cli.creation(cli, rust_work, visual=False, reference_cli=c_cli)
+        rust_cli.commands(cli, rust_work, game, check_doctor=False)
+    elif not args.native_projects:
+        rust_project = work / "Unavailable Rust project"
+        run(cli, "new", "--lang", "rust", rust_project, cwd=work, env=env, code=1)
+        if rust_project.exists():
+            raise RuntimeError("The headless SDK scaffolded a managed Rust project")
     if os.name == "posix":
         check_interruption(cli, project, env)
     if args.graphics:

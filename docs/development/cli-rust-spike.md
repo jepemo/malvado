@@ -37,6 +37,21 @@ the C CLI's `.malvado/build/.malvado-owner` marker and rejects unmanaged
 or linked build directories. It starts the executable only after CMake
 configures and builds successfully.
 
+## Managed Rust projects in the prototype
+
+`new --lang rust PATH` generates the Cargo project, starter, and Android
+bridge with the installed SDK crate as a path dependency. It preserves the
+existing SDK path constraints and escapes backslashes in the Cargo manifest.
+
+For Rust projects, `check` calls `cargo check` and `build` and `run` call
+`cargo build`. The CLI selects the native host reported by `rustc -vV`
+and the `game` binary target. It supplies the relocated
+`MALVADO_SDK_PREFIX` and keeps artifacts under `.malvado/rust`, even if
+the environment or Cargo configuration selects a different target
+directory. It recognizes the C CLI's Rust build ownership marker.
+The installed Rust binding still performs the SDK version and ABI checks.
+`run` starts the binary produced for that host only after Cargo succeeds.
+
 ## Compatibility baseline
 
 Inventory taken from the production CLI and packaging at `44dad76`.
@@ -138,7 +153,7 @@ syntax checks, and launch of bounded Lua fixtures.
 ```sh
 cmake -S . -B build-cli-spike -DCMAKE_BUILD_TYPE=Release -DMALVADO_BUILD_CLI_SPIKE=ON
 cmake --build build-cli-spike --config Release --parallel
-ctest --test-dir build-cli-spike -C Release -R '^(cli_project|cli_spike_installed)$' --output-on-failure
+mise exec -- ctest --test-dir build-cli-spike -C Release -R '^(cli_project|cli_spike_installed)$' --output-on-failure
 mise run clean-builds
 ```
 
@@ -165,7 +180,7 @@ on the parity candidate with the same profiles and capabilities.
 The proof of concept establishes the runner boundary on the verified host.
 CI runs the installed probe with a headless SDK on Linux and graphical
 SDKs on Linux and Windows. The graphical SDK tests exercise installed
-C builds and the Lua commands without requiring a window.
+C and Rust builds and the Lua commands without requiring a window.
 Complete the following checks before switching production:
 
 1. Run the installed spike on Linux and Windows, including Windows console

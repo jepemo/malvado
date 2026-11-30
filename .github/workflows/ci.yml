@@ -165,7 +165,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
       - run: cmake -S . -B build-cli-spike -DCMAKE_BUILD_TYPE=Debug -DMALVADO_BUILD_CLI_SPIKE=ON -DMALVADO_BUILD_RAYLIB=${{ matrix.graphics }} -DMALVADO_BUILD_ASSETS=${{ matrix.graphics }}
       - run: cmake --build build-cli-spike --config Debug --parallel
-      - run: ctest --test-dir build-cli-spike -C Debug -R "^(cli_project|cli_spike_installed)$" --no-tests=error --output-on-failure
+      - run: mise exec -- ctest --test-dir build-cli-spike -C Debug -R "^(cli_project|cli_spike_installed)$" --no-tests=error --output-on-failure
   c-assets:
     name: C atlas without Lua or raylib
     if: github.event_name != 'pull_request'
