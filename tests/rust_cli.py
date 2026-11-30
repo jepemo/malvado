@@ -59,10 +59,9 @@ def creation(cli, work, visual, reference_cli=None):
 
 
 
-def commands(cli, work, game, check_doctor=True):
-    if check_doctor:
-        doctor = run(cli, "doctor", cwd=work)
-        assert "Cargo: found" in doctor and "Rust SDK: " in doctor
+def commands(cli, work, game):
+    doctor = run(cli, "doctor", cwd=work)
+    assert "Cargo: found" in doctor and "Rust SDK: " in doctor
     (game / "assets").mkdir()
     (game / "assets/value.txt").write_text("asset")
     (game / "main.rs").write_text('''use malvado::{Game, Error};
@@ -126,9 +125,8 @@ fn main() -> Result<(), Error> {
         if entry == "main.c":
             (game / "CMakeLists.txt").unlink()
     empty_path = dict(os.environ, PATH="")
-    if check_doctor:
-        output = run(cli, "doctor", cwd=work, env=empty_path)
-        assert "Cargo: not found" in output and "Rust compiler: not found" in output
+    output = run(cli, "doctor", cwd=work, env=empty_path)
+    assert "Cargo: not found" in output and "Rust compiler: not found" in output
     run(cli, "build", game, cwd=work, env=empty_path, code=1)
     if os.name == "posix":
         check_missing_cargo(cli, work, game)
@@ -145,9 +143,14 @@ fn main() -> Result<(), Error> {
     run(cli, "run", game, cwd=work, code=1)
     assert not (game / "executed").exists()
     (game / "main.rs").write_text(source)
-    output = run(cli, "check", game, cwd=work,
-                 env=dict(os.environ, CC="malvado-no-such-compiler"), code=1)
-    assert "malvado-no-such-compiler" in output
+    # The Visual Studio generator chooses its compiler from the toolset.
+    setting, value = (
+        ("CMAKE_GENERATOR", "malvado-no-such-generator") if os.name == "nt"
+        else ("CC", "malvado-no-such-compiler")
+    )
+    output = run(cli, "check", game, cwd=work, env=dict(os.environ, **{setting: value}), code=1)
+    expected = "specified generator doesn't exist" if os.name == "nt" else value
+    assert expected in output
     # A corrected environment must recover without deleting Cargo outputs.
     run(cli, "check", game, cwd=work)
     protected = work / "unmanaged"
@@ -165,8 +168,7 @@ fn main() -> Result<(), Error> {
         run(cli, "new", "--lang", "rust", work / "missing SDK", cwd=work, code=1)
         assert not (work / "missing SDK").exists()
         run(cli, "build", game, cwd=work, code=1)
-        if check_doctor:
-            assert "Rust SDK: not found" in run(cli, "doctor", cwd=work)
+        assert "Rust SDK: not found" in run(cli, "doctor", cwd=work)
     finally:
         saved.rename(sdk_manifest)
     print("PASS: Rust CLI check/build/run, scheduler trace, incremental build and diagnostics", flush=True)

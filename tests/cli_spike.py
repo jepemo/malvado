@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -108,6 +109,60 @@ def check_scaffolding(args, work, sdk, c_cli, cli, env):
         finally:
             quoted.rename(sdk)
     return project
+
+
+def check_diagnostics(args, sdk, c_cli, cli, work, env):
+    def report(environment):
+        result = run(cli, "doctor", cwd=work, env=environment).stdout
+        expected = run(c_cli, "doctor", cwd=work, env=environment).stdout
+        if result != expected:
+            raise RuntimeError(f"Doctor results differ.\nRust CLI:\n{result}\nC CLI:\n{expected}")
+        return result
+
+    report(dict(env, PATH=os.environ["PATH"]))
+    report(env)
+    run(cli, "doctor", "extra", cwd=work, env=env, code=2)
+    tools = work / "diagnostic tools"
+    tools.mkdir()
+    tool = tools / ("cargo.exe" if os.name == "nt" else "cargo")
+    write(tool, "#!/bin/sh\nprintf ran > doctor-ran-cargo\n")
+    tool.chmod(0o755)
+    result = report(dict(env, PATH=str(tools)))
+    if "Cargo: found" not in result or (work / "doctor-ran-cargo").exists():
+        raise RuntimeError("Doctor did not discover Cargo without running it")
+
+    if args.native_projects:
+        suffix = ".exe" if os.name == "nt" else ""
+        launcher = sdk / args.libexecdir / "malvado" / f"malvado-native-game{suffix}"
+        manifest = sdk / args.datadir / "malvado" / "rust" / "malvado" / "Cargo.toml"
+        for file, message in (
+            (launcher, "Export: launchers or required licenses missing"),
+            (manifest, "Rust SDK: not found"),
+        ):
+            saved = file.rename(file.with_suffix(".saved"))
+            try:
+                if message not in report(env):
+                    raise RuntimeError(f"Doctor missed a missing SDK file: {file}")
+            finally:
+                saved.rename(file)
+
+
+def check_fpg(args, cli, work, env):
+    help_text = run(cli, "--help", cwd=work, env=env).stdout
+    if bool(args.fpg_fixture) != ("fpg-export" in help_text):
+        raise RuntimeError("Help reported an incorrect FPG capability")
+    if args.fpg_fixture is None:
+        run(cli, "fpg-export", "input", "output", cwd=work, env=env, code=2)
+        if (work / "output").exists():
+            raise RuntimeError("An assets-free build created FPG output")
+        return
+
+    source = work / "FPG café.fpg"
+    source.write_bytes(args.fpg_fixture.read_bytes())
+    subprocess.run(
+        [sys.executable, Path(__file__).with_name("fpg_cli.py").resolve(), cli, source],
+        cwd=work, env=env, check=True, timeout=45,
+    )
 
 
 def check_directory_commands(args, cli, project, work, env):
@@ -302,6 +357,9 @@ def check_sdk(args, work):
 
     env = dict(os.environ, PATH="", MALVADO_SPIKE_TEST="inherited")
     project = check_scaffolding(args, work, sdk, c_cli, cli, env)
+    if not args.graphics:
+        check_diagnostics(args, sdk, c_cli, cli, work, env)
+        check_fpg(args, cli, work, env)
     run(cli, "check", project / "main.lua", cwd=work, env=env)
     write(project / "main.lua", 'return {init = function() print("declarative entry") end}')
     run(cli, "run", "--headless", project, cwd=work, env=env)
@@ -363,7 +421,7 @@ mv.start(function() end)
         rust_work = work / "Cargo projects"
         rust_work.mkdir()
         game = rust_cli.creation(cli, rust_work, visual=False, reference_cli=c_cli)
-        rust_cli.commands(cli, rust_work, game, check_doctor=False)
+        rust_cli.commands(cli, rust_work, game)
     elif not args.native_projects:
         rust_project = work / "Unavailable Rust project"
         run(cli, "new", "--lang", "rust", rust_project, cwd=work, env=env, code=1)
@@ -395,6 +453,7 @@ def main():
     parser.add_argument("--libexecdir", default="libexec")
     parser.add_argument("--datadir", default="share")
     parser.add_argument("--native-projects", action="store_true")
+    parser.add_argument("--fpg-fixture", type=Path)
     parser.add_argument("--graphics", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="malvado-cli-") as directory:

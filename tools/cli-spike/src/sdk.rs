@@ -11,18 +11,26 @@ use crate::project::regular_entry;
 pub(crate) const VERSION: &str = env!("MALVADO_SPIKE_VERSION");
 pub(crate) const NATIVE_PROJECTS: bool =
     matches!(env!("MALVADO_SPIKE_NATIVE_PROJECTS").as_bytes(), b"1");
+pub(crate) const HAS_ASSETS: bool = matches!(env!("MALVADO_SPIKE_HAS_ASSETS").as_bytes(), b"1");
 
 pub(crate) struct Sdk {
     directory: PathBuf,
 }
 
 impl Sdk {
-    pub(crate) fn load() -> Result<Self, String> {
+    pub(crate) fn locate() -> Result<Self, String> {
         let executable = env::current_exe().map_err(|error| error.to_string())?;
         let directory = executable
             .parent()
             .ok_or_else(|| format!("Cannot locate the directory of {}", executable.display()))?;
-        let metadata_path = directory.join(env!("MALVADO_SPIKE_METADATA_REL"));
+        Ok(Self {
+            directory: directory.to_path_buf(),
+        })
+    }
+
+    pub(crate) fn load() -> Result<Self, String> {
+        let sdk = Self::locate()?;
+        let metadata_path = sdk.directory.join(env!("MALVADO_SPIKE_METADATA_REL"));
         let metadata = fs::read_to_string(&metadata_path)
             .map_err(|error| format!("Cannot read {}: {error}", metadata_path.display()))?;
         let mut versions = metadata
@@ -34,9 +42,7 @@ impl Sdk {
                 metadata_path.display()
             ));
         }
-        Ok(Self {
-            directory: directory.to_path_buf(),
-        })
+        Ok(sdk)
     }
 
     pub(crate) fn runner(&self) -> Command {
@@ -55,6 +61,8 @@ impl Sdk {
             .prefix()
             .ok()?
             .join(env!("MALVADO_SPIKE_RUST_CRATE_REL"));
+        #[cfg(windows)]
+        let dependency = PathBuf::from(dependency.to_str()?.replace('\\', "/"));
         regular_entry(&dependency.join("Cargo.toml")).then_some(dependency)
     }
 
@@ -77,7 +85,7 @@ impl Sdk {
         ] {
             verify_file_access(&notices.join(name), false)?;
         }
-        if env!("MALVADO_SPIKE_HAS_ASSETS") == "1" {
+        if HAS_ASSETS {
             verify_file_access(&notices.join("cJSON-LICENSE"), false)?;
         }
 
@@ -119,19 +127,31 @@ fn verify_file_access(path: &Path, executable: bool) -> Result<(), String> {
 
 #[cfg(unix)]
 fn can_access(path: &Path, executable: bool) -> bool {
+    const READ: std::ffi::c_int = 4;
+    unix_access(path, READ | if executable { EXECUTE } else { 0 })
+}
+
+#[cfg(unix)]
+const EXECUTE: std::ffi::c_int = 1;
+
+#[cfg(unix)]
+pub(crate) fn executable_file(path: &Path) -> bool {
+    path.is_file() && unix_access(path, EXECUTE)
+}
+
+#[cfg(unix)]
+fn unix_access(path: &Path, mode: std::ffi::c_int) -> bool {
     use std::ffi::{CString, c_char, c_int};
     use std::os::unix::ffi::OsStrExt;
 
     unsafe extern "C" {
         fn access(path: *const c_char, mode: c_int) -> c_int;
     }
-    const READ: c_int = 4;
-    const EXECUTE: c_int = 1;
     let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
         return false;
     };
-    // The C SDK checks the same read/execute permissions without launching the file.
-    unsafe { access(path.as_ptr(), READ | if executable { EXECUTE } else { 0 }) == 0 }
+    // The C SDK also checks access without launching the file.
+    unsafe { access(path.as_ptr(), mode) == 0 }
 }
 
 #[cfg(windows)]
