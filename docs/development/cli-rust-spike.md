@@ -83,6 +83,19 @@ already owns the destination. The CLI removes the staging directory on
 failure. The installed SDK fixture covers desktop packages, macOS
 bundles, and concurrent publishers.
 
+## Android export in the prototype
+
+On macOS and Linux, the opt-in Rust CLI accepts the existing
+`export --target android-arm64` options. It checks for conflicting
+project markers and checks Lua syntax before launching the installed
+Python packager. It supplies the configured engine version after the
+forwarded arguments so a caller cannot replace the SDK version check.
+
+The packager still handles target SDK and ABI validation, native C and
+Rust cross builds, debug and release APKs, release AABs, signing and
+exclusive publication. The Rust CLI forwards arguments and the caller's
+environment, including the variables referenced by signing options.
+
 ## Compatibility baseline
 
 Inventory taken from the production CLI and packaging at `44dad76`.

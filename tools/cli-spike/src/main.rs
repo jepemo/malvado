@@ -24,7 +24,7 @@ fn usage() -> String {
         ""
     };
     format!(
-        "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version"
+        "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --target android-arm64 --format apk|aab [--release] --runtime-sdk SDK --android-sdk SDK --output FILE\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version"
     )
 }
 
@@ -33,6 +33,7 @@ enum Request {
     Version,
     Doctor,
     Export(desktop_export::Export),
+    ExportAndroid(Vec<OsString>),
     Fpg {
         input: PathBuf,
         output: PathBuf,
@@ -56,6 +57,11 @@ impl Request {
             [flag] if flag == "help" || flag == "-h" || flag == "--help" => Some(Self::Help),
             [flag] if flag == "--version" => Some(Self::Version),
             [command] if command == "doctor" => Some(Self::Doctor),
+            [command, target, options @ ..] if command == "export" && target == "--target" => {
+                let mut arguments = vec![target.clone()];
+                arguments.extend_from_slice(options);
+                Some(Self::ExportAndroid(arguments))
+            }
             [command, options @ ..] if command == "export" => {
                 desktop_export::Export::parse(options).map(Self::Export)
             }
@@ -244,6 +250,36 @@ fn export_desktop(export: desktop_export::Export) -> Result<i32, i32> {
     Ok(0)
 }
 
+fn export_android(arguments: Vec<OsString>) -> Result<i32, i32> {
+    let directory = sdk::canonical_path(Path::new(".")).map_err(|error| fail(1, error))?;
+    let language = detect(&directory)?;
+    let sdk = Sdk::load().map_err(|error| fail(1, error))?;
+    if matches!(language, Language::Lua) && check_lua_tree(&sdk, &directory, true)? != 0 {
+        return Err(1);
+    }
+    if !NATIVE_PROJECTS {
+        return Err(fail(
+            1,
+            "Android export requires an installed graphical SDK",
+        ));
+    }
+    if cfg!(windows) {
+        return Err(fail(1, "Android export authoring requires macOS or Linux"));
+    }
+    let mut command = Command::new("python3");
+    command
+        .current_dir(directory)
+        .env("RUSTUP_AUTO_INSTALL", "0")
+        .arg(sdk.android_packager())
+        .args(arguments)
+        // The internal option must identify this CLI even if it was also supplied by a caller.
+        .args(["--engine-version", VERSION]);
+    command
+        .status()
+        .map(|status| status.code().unwrap_or(1))
+        .map_err(|error| fail(127, launch_error_message(&command, error)))
+}
+
 fn launch_error_message(command: &Command, error: io::Error) -> String {
     let runner = Path::new(command.get_program());
     format!("Cannot launch {}: {error}", runner.display())
@@ -277,6 +313,7 @@ fn execute(request: Request) -> Result<i32, i32> {
         Request::Version => println!("malvado {VERSION}"),
         Request::Doctor => doctor::report(),
         Request::Export(options) => return export_desktop(options),
+        Request::ExportAndroid(options) => return export_android(options),
         Request::Fpg {
             input,
             output,

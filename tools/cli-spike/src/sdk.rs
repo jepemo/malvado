@@ -105,6 +105,11 @@ impl Sdk {
         self.directory.join(env!("MALVADO_SPIKE_NOTICES_REL"))
     }
 
+    pub(crate) fn android_packager(&self) -> PathBuf {
+        self.directory
+            .join(env!("MALVADO_SPIKE_ANDROID_EXPORT_REL"))
+    }
+
     fn prefix(&self) -> Result<PathBuf, String> {
         let prefix = self.directory.join(env!("MALVADO_SPIKE_PREFIX_REL"));
         canonical_path(&prefix).map_err(|error| format!("{}: {error}", prefix.display()))
