@@ -1,6 +1,7 @@
 # CLI reference
 
-The CLI creates, checks, runs, builds and exports C, Lua and Rust projects.
+The Rust authoring CLI creates, checks, runs, builds and exports C, Lua and
+Rust projects. The engine and Lua runtime are native C components.
 See the [SDK guide](../site/sdk.md) for installation and the
 [platform matrix](platforms.md) for supported targets.
 
@@ -23,7 +24,7 @@ option before the project path. Invalid arguments return status 2 without
 creating a project. If you used `new --c` in an earlier build, use
 `new --lang c` now.
 
-For Lua projects, `new` creates a directory and `main.lua`. `run` executes `main.lua` in the current directory, a specified file, or `main.lua` in a specified project directory. When given a directory, `run` enters it before starting the game. When given a Lua file, `run` preserves the caller’s working directory. Both forms use the entry script’s directory for [asset paths](../api/asset-sources.md#game-asset-paths) and local Lua modules. `run --headless [PATH]` is available for scripts that terminate without a window. The `malvado-run` executable also runs Lua scripts.
+For Lua projects, `new` creates a directory and `main.lua`. `run` executes `main.lua` in the current directory, a specified file, or `main.lua` in a specified project directory. When given a directory, `run` enters it before starting the game. When given a Lua file, `run` preserves the caller’s working directory. Both forms use the entry script’s directory for [asset paths](../api/asset-sources.md#game-asset-paths) and local Lua modules. `run --headless [PATH]` is available for scripts that terminate without a window. The CLI uses a private SDK companion to run Lua scripts.
 
 Managed C and Rust games use the project root for assets. The CLI passes the absolute root to the child through `MALVADO_GAME_DIR`. Desktop launchers pass the packaged content directory, and Android uses its staged content directory. The export includes files inside the project. Absolute paths to external assets work at runtime when accessible. Place assets inside the project for portable exports.
 
@@ -49,7 +50,11 @@ asset support but no window. The destination must not exist. See the
 
 Use `malvado --help` to list commands and `malvado --version` to show the client version.
 
-After building with Lua enabled, `cmake --install build --prefix /path/to/sdk` installs `malvado` in the SDK `bin` directory. Add that directory to `PATH` to use the short command.
+A native desktop build with Lua and the authoring CLI enabled requires Cargo
+and rustc. Run `cmake --install build --prefix /path/to/sdk` to install the
+SDK, then add its `bin` directory to `PATH`. The installed CLI creates,
+checks and runs Lua games without the Rust toolchain. See the
+[authoring CLI architecture](authoring-cli.md) for runtime-only builds.
 
 On macOS, Linux and Windows x64 MSVC, an installed graphical SDK can export a native game folder:
 

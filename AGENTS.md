@@ -18,6 +18,9 @@ Preserve the process-based programming model that defines Malvado. Do not introd
 ## 2. Architecture and API design
 
 - Keep the core usable without Lua or a graphics backend.
+- Build the native host authoring CLI from `tools/cli/`. Keep the engine,
+  native companion and game launchers in C. C-only and cross-compiled
+  runtime builds must not require the host Rust CLI.
 - Keep platform-specific code separate from the core when this has a clear purpose.
 - Avoid duplicate implementations of the same behavior in C, Lua, and Rust.
 - Follow the existing architecture and documented contracts.

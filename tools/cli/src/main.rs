@@ -24,7 +24,7 @@ fn usage() -> String {
         ""
     };
     format!(
-        "Usage: malvado-cli-spike COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --target android-arm64 --format apk|aab [--release] --runtime-sdk SDK --android-sdk SDK --output FILE\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version"
+        "Usage: malvado COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --target android-arm64 --format apk|aab [--release] --runtime-sdk SDK --android-sdk SDK --output FILE\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version"
     )
 }
 
@@ -266,11 +266,14 @@ fn export_android(arguments: Vec<OsString>) -> Result<i32, i32> {
     if cfg!(windows) {
         return Err(fail(1, "Android export authoring requires macOS or Linux"));
     }
+    let packager = sdk
+        .android_packager()
+        .ok_or_else(|| fail(1, "Android export requires an installed graphical SDK"))?;
     let mut command = Command::new("python3");
     command
         .current_dir(directory)
         .env("RUSTUP_AUTO_INSTALL", "0")
-        .arg(sdk.android_packager())
+        .arg(packager)
         .args(arguments)
         // The internal option must identify this CLI even if it was also supplied by a caller.
         .args(["--engine-version", VERSION]);

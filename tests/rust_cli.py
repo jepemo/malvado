@@ -20,7 +20,7 @@ def run(cli, *args, cwd, env=None, code=0):
     return result.stdout + result.stderr
 
 
-def creation(cli, work, visual, reference_cli=None):
+def creation(cli, work, visual):
     game = work / "Rust game"
     run(cli, "new", "--lang", "rust", game, cwd=work)
     manifest = tomllib.loads((game / "Cargo.toml").read_text(encoding="utf-8"))
@@ -38,12 +38,6 @@ def creation(cli, work, visual, reference_cli=None):
     assert b"game.run()" in before and b"Window::open(" not in before
     run(cli, "new", "--lang", "rust", game, cwd=work, code=1)
     assert (game / "main.rs").read_bytes() == before
-    if reference_cli is not None:
-        reference = work / "Reference Rust"
-        run(reference_cli, "new", "--lang", "rust", reference, cwd=work)
-        for name in ("main.rs", "android.rs", "Cargo.toml"):
-            assert (game / name).read_bytes() == (reference / name).read_bytes(), name
-        run(reference_cli, "check", game, cwd=work)
     run(cli, "check", game, cwd=work)
     assert (game / ".malvado/rust/.malvado-owner").read_bytes() == b"malvado-rust-build-v1\n"
     if visual:

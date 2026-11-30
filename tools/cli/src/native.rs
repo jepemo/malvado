@@ -25,7 +25,7 @@ pub(crate) fn build(sdk: &Sdk, directory: &Path) -> Result<PathBuf, String> {
     let prefix = sdk
         .graphical_prefix()
         .map_err(|error| format!("C builds require an installed graphical SDK: {error}"))?;
-    let package = prefix.join(env!("MALVADO_SPIKE_CMAKE_PACKAGE_REL"));
+    let package = prefix.join(env!("MALVADO_CLI_CMAKE_PACKAGE_REL"));
     if !package.join("MalvadoConfig.cmake").is_file() {
         return Err(format!(
             "C builds require an installed graphical SDK: MalvadoConfig.cmake is missing from {}",

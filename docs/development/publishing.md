@@ -51,7 +51,9 @@ mise exec -- python3 ../tools/prepare_versioned_site.py \
    candidate in Unreleased. If development has moved ahead after the cut,
    merge the finalized notes and remove only entries included in that
    candidate. Do not clear Unreleased during publication.
-3. Leave the candidate out of the publication catalog. Preview the public
+3. Leave the candidate out of the publication catalog. Build the host SDKs
+   with the pinned Rust toolchain. Verify that each archive contains
+   the authoring CLI and its matching private Lua companion. Preview the public
    website with the [website build](../website/README.md), and preview the
    GitHub body with `python3 tools/release_notes.py candidate VERSION SHA`.
    Run the existing [platform gate](ci.md#draft-release-bundle) and review

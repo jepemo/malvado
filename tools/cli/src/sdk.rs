@@ -8,13 +8,14 @@ use std::process::Command;
 
 use crate::project::regular_entry;
 
-pub(crate) const VERSION: &str = env!("MALVADO_SPIKE_VERSION");
+pub(crate) const VERSION: &str = env!("MALVADO_CLI_VERSION");
 pub(crate) const NATIVE_PROJECTS: bool =
-    matches!(env!("MALVADO_SPIKE_NATIVE_PROJECTS").as_bytes(), b"1");
-pub(crate) const HAS_ASSETS: bool = matches!(env!("MALVADO_SPIKE_HAS_ASSETS").as_bytes(), b"1");
+    matches!(env!("MALVADO_CLI_NATIVE_PROJECTS").as_bytes(), b"1");
+pub(crate) const HAS_ASSETS: bool = matches!(env!("MALVADO_CLI_HAS_ASSETS").as_bytes(), b"1");
 
 pub(crate) struct Sdk {
     directory: PathBuf,
+    build_tree: bool,
 }
 
 impl Sdk {
@@ -23,14 +24,24 @@ impl Sdk {
         let directory = executable
             .parent()
             .ok_or_else(|| format!("Cannot locate the directory of {}", executable.display()))?;
+        let installed_metadata = directory.join(env!("MALVADO_CLI_METADATA_REL"));
+        let build_tree = matches!(
+            fs::symlink_metadata(installed_metadata),
+            Err(error) if error.kind() == io::ErrorKind::NotFound
+        ) && directory.join("malvado-build-info.txt").is_file();
         Ok(Self {
             directory: directory.to_path_buf(),
+            build_tree,
         })
     }
 
     pub(crate) fn load() -> Result<Self, String> {
         let sdk = Self::locate()?;
-        let metadata_path = sdk.directory.join(env!("MALVADO_SPIKE_METADATA_REL"));
+        let metadata_path = sdk.directory.join(if sdk.build_tree {
+            "malvado-build-info.txt"
+        } else {
+            env!("MALVADO_CLI_METADATA_REL")
+        });
         let metadata = fs::read_to_string(&metadata_path)
             .map_err(|error| format!("Cannot read {}: {error}", metadata_path.display()))?;
         let mut versions = metadata
@@ -46,21 +57,27 @@ impl Sdk {
     }
 
     pub(crate) fn runner(&self) -> Command {
-        Command::new(self.directory.join(env!("MALVADO_SPIKE_RUNNER_REL")))
+        let runner = if self.build_tree {
+            self.directory
+                .join(format!("malvado-run{}", env::consts::EXE_SUFFIX))
+        } else {
+            self.directory.join(env!("MALVADO_CLI_RUNNER_REL"))
+        };
+        let mut command = Command::new(runner);
+        command.args(["--sdk-version", VERSION]);
+        command
     }
 
     pub(crate) fn lua_types(&self) -> Option<PathBuf> {
-        NATIVE_PROJECTS.then(|| self.directory.join(env!("MALVADO_SPIKE_TYPES_REL")))
+        (NATIVE_PROJECTS && !self.build_tree)
+            .then(|| self.directory.join(env!("MALVADO_CLI_TYPES_REL")))
     }
 
     pub(crate) fn rust_sources(&self) -> Option<PathBuf> {
-        if !NATIVE_PROJECTS {
+        if !NATIVE_PROJECTS || self.build_tree {
             return None;
         }
-        let dependency = self
-            .prefix()
-            .ok()?
-            .join(env!("MALVADO_SPIKE_RUST_CRATE_REL"));
+        let dependency = self.prefix().ok()?.join(env!("MALVADO_CLI_RUST_CRATE_REL"));
         #[cfg(windows)]
         let dependency = PathBuf::from(dependency.to_str()?.replace('\\', "/"));
         regular_entry(&dependency.join("Cargo.toml")).then_some(dependency)
@@ -69,6 +86,11 @@ impl Sdk {
     pub(crate) fn graphical_prefix(&self) -> Result<PathBuf, String> {
         if !NATIVE_PROJECTS {
             return Err("graphical support is unavailable in this build".to_owned());
+        }
+        if self.build_tree {
+            return Err(
+                "install the SDK before building native projects or exporting games".to_owned(),
+            );
         }
         for native in [false, true] {
             verify_file_access(&self.game_launcher(native), true)?;
@@ -97,21 +119,20 @@ impl Sdk {
             "malvado-game"
         };
         self.directory
-            .join(env!("MALVADO_SPIKE_LAUNCHERS_REL"))
+            .join(env!("MALVADO_CLI_LAUNCHERS_REL"))
             .join(format!("{name}{}", env::consts::EXE_SUFFIX))
     }
 
     pub(crate) fn notices_directory(&self) -> PathBuf {
-        self.directory.join(env!("MALVADO_SPIKE_NOTICES_REL"))
+        self.directory.join(env!("MALVADO_CLI_NOTICES_REL"))
     }
 
-    pub(crate) fn android_packager(&self) -> PathBuf {
-        self.directory
-            .join(env!("MALVADO_SPIKE_ANDROID_EXPORT_REL"))
+    pub(crate) fn android_packager(&self) -> Option<PathBuf> {
+        (!self.build_tree).then(|| self.directory.join(env!("MALVADO_CLI_ANDROID_EXPORT_REL")))
     }
 
     fn prefix(&self) -> Result<PathBuf, String> {
-        let prefix = self.directory.join(env!("MALVADO_SPIKE_PREFIX_REL"));
+        let prefix = self.directory.join(env!("MALVADO_CLI_PREFIX_REL"));
         canonical_path(&prefix).map_err(|error| format!("{}: {error}", prefix.display()))
     }
 }

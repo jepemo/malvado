@@ -84,6 +84,14 @@ if(CLI_NAME)
   if(NOT EXISTS "${notices}/Lua-readme.html")
     message(FATAL_ERROR "Lua license is missing")
   endif()
+  if(CLI_NAME MATCHES "\\.exe$")
+    set(companion_name malvado-run.exe)
+  else()
+    set(companion_name malvado-run)
+  endif()
+  if(NOT EXISTS "${WORK}/moved sdk/${LIBEXECDIR}/malvado/${companion_name}")
+    message(FATAL_ERROR "The SDK did not install the private Lua companion")
+  endif()
   execute_process(COMMAND "${CMAKE_COMMAND}"
     "-DCLI=${WORK}/moved sdk/${BINDIR}/${CLI_NAME}" "-DWORK=${WORK}/cli"
     "-DREQUIRE_LUA_CONFIG=${CAN_EXPORT}"

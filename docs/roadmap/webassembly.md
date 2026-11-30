@@ -20,7 +20,7 @@ assessment, not a tested port. Rust needs a separate toolchain proof.
 | `src/platform/raylib.c` implements backend operations and resource cleanup | Reuse raylib's web backend. Keep browser glue at the platform/runner boundary and GPU resources on the owner thread. |
 | `bindings/lua/runtime.c` resumes Lua coroutines through the shared process runtime, but `start` runs a blocking loop with stack-local timing state | Retain scheduler semantics; make frame hosting browser-driven and keep callback state alive through shutdown. Lua state and resources cannot be destroyed when native `main` returns. |
 | `src/core/clock.c` and `src/core/process.c` provide timing and scheduling | Reuse bounded stepping, signals, messages and cleanup. Browser animation callbacks drive frames; they do not schedule game processes independently. |
-| `src/cli.c`, `src/build.c` and `src/export.c` separate project dispatch, builds and export | Extend these paths with target selection and a web toolchain, without a separate user tool. Current exports target the host. |
+| `tools/cli/` contains the Rust project, build and export commands | Extend these paths with target selection and a web toolchain, without a separate user tool. Current exports target the host. |
 | `bindings/rust/malvado-sys/build.rs` rejects cross-compilation and probes an installed native SDK; the safe adapter uses owned futures | A Rust target needs cross-SDK discovery and validation, not just a Cargo flag. Keep future polling inside the C scheduler. |
 
 See [architecture](../development/architecture.md), [CLI](../development/cli.md),

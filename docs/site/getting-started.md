@@ -10,7 +10,8 @@ C, or experimental Rust to write a game.
 
 Use the installer on macOS arm64 (Apple silicon) or Linux x86_64. You need
 an internet connection, Bash, curl, tar, and a SHA-256 tool such as
-`shasum` or `sha256sum`. The prebuilt SDK runs Lua games without a compiler.
+`shasum` or `sha256sum`. The prebuilt SDK creates, checks and runs Lua games
+without a compiler, Cargo or rustc.
 
 ```sh
 curl -fsSL https://malvado.dev/install.sh | bash
@@ -132,7 +133,9 @@ To build Malvado from source, install [Git](https://git-scm.com/),
 install the X11 and OpenGL development packages listed in the
 [CI workflow](https://github.com/jepemo/malvado/blob/main/.github/workflows/ci.yml).
 
-Clone the source and install the project tools:
+Clone the source and install the project tools. Mise installs the pinned Rust
+toolchain that builds the host authoring CLI. The engine and Lua runtime
+are built in C.
 
 ```sh
 git clone https://github.com/jepemo/malvado.git

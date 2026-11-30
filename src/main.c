@@ -13,21 +13,32 @@
  * See LICENSE for details.
  */
 
-#ifdef MALVADO_CLI_SPIKE
+#ifdef MALVADO_CLI_COMPANION
+#include <stdio.h>
 #include <string.h>
 #include "runner/check_lua.h"
 #endif
-#ifdef MALVADO_CLI_SPIKE_FPG
+#ifdef MALVADO_CLI_COMPANION_FPG
 #include "fpg_export.h"
 #endif
 #include "runner/runtime.h"
 
 int main(int argc, char **argv) {
-#ifdef MALVADO_CLI_SPIKE
+#ifdef MALVADO_CLI_COMPANION
+    if (argc >= 3 && strcmp(argv[1], "--sdk-version") == 0) {
+        if (strcmp(argv[2], MALVADO_VERSION_STRING) != 0) {
+            fprintf(stderr, "Incompatible Lua runner: expected %s, found %s\n",
+                    argv[2], MALVADO_VERSION_STRING);
+            return 1;
+        }
+        argv[2] = argv[0];
+        argv += 2;
+        argc -= 2;
+    }
     if (argc == 3 && strcmp(argv[1], "--check-lua") == 0)
         return malvado_check_lua_script(argv[2]);
 #endif
-#ifdef MALVADO_CLI_SPIKE_FPG
+#ifdef MALVADO_CLI_COMPANION_FPG
     if (argc == 5 && strcmp(argv[1], "--fpg-export") == 0) {
         int transparent = strcmp(argv[2], "1") == 0;
         if (!transparent && strcmp(argv[2], "0") != 0)

@@ -2,10 +2,10 @@
 
 use crate::sdk::{NATIVE_PROJECTS, Sdk};
 
-const GRAPHICS: bool = matches!(env!("MALVADO_SPIKE_GRAPHICS").as_bytes(), b"1");
+const GRAPHICS: bool = matches!(env!("MALVADO_CLI_GRAPHICS").as_bytes(), b"1");
 
 pub(crate) fn report() {
-    println!("Lua: Lua {}", env!("MALVADO_SPIKE_LUA_VERSION"));
+    println!("Lua: Lua {}", env!("MALVADO_CLI_LUA_VERSION"));
     for (label, tool) in [
         ("CMake", "cmake"),
         ("Cargo", "cargo"),

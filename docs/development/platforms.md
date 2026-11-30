@@ -29,7 +29,7 @@ Report failures with the SDK revision, OS, hardware and steps to reproduce.
 
 | Target | Current artifacts | Authoring and verification limits |
 | --- | --- | --- |
-| Native macOS / Linux | Installed C/Lua/Rust SDK and SDK archives; exported game folders; macOS also supports `.app` bundles | Native host builds. Rust development requires Cargo/rustc; exported players do not. Cross compilation is not established by native CI. |
+| Native macOS / Linux | Installed C/Lua/Rust SDK and SDK archives; exported game folders; macOS also supports `.app` bundles | Building the host CLI from source and developing Rust games require Cargo and rustc. Prebuilt Lua authoring and exported players run without them. Cross compilation is not established by native CI. |
 | Windows x64 MSVC | Installed C/Lua/Rust SDK and SDK archives; exported game folders with `.exe` players | Native VS 2022 x64 authoring. No Windows `--app`, GNU/ARM64 support or Unix managed SDK installer. Players require a WGL provider and release CRT. |
 | Android arm64 / x86_64 API 34 | Relocated C/Rust SDK trees, headless C/Lua/Rust executables and C/Lua/Rust NativeActivity fixture APKs | macOS arm64 or Ubuntu 24.04 x86_64 verification hosts only. C/Rust fixtures consume installed SDKs; Lua fixtures build the source runtime. Both profiles passed graphics/assets/error/input/audio/lifecycle fixtures on arm64 and pinned x86_64. Fixture APKs use test signing, including Release builds. |
 | Android arm64 API 34 | Installed-CLI C/Lua/Rust debug APKs and release APKs/AABs | Verified on macOS arm64 with a native image and on Ubuntu x86_64 with translated execution. Windows Android authoring is unavailable. |
