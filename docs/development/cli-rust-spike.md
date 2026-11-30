@@ -66,6 +66,23 @@ arguments and runs the SDK companion's private
 `--fpg-export 0|1 INPUT OUTPUT` mode. Both CLIs use the same native PNG and
 manifest converter, including its destination and cleanup behavior.
 
+## Desktop export in the prototype
+
+`export [PATH]` packages Lua, C, or Rust games for the host. The default
+destination is `dist/game`. On macOS, `export --app [--id ID] [PATH]`
+creates a bundle at `dist/game.app` by default. An explicit destination
+must have an existing parent directly at `dist` or outside the project.
+The launcher and dependency notices come from the installed SDK.
+
+The exporter preserves the existing exclusions and rejects reserved
+root names, links, and special files. It checks Lua syntax or builds
+the managed native target before copying the game. It assembles the
+export in a private directory beside the destination and publishes it
+with an exclusive host rename. The rename fails if another export
+already owns the destination. The CLI removes the staging directory on
+failure. The installed SDK fixture covers desktop packages, macOS
+bundles, and concurrent publishers.
+
 ## Compatibility baseline
 
 Inventory taken from the production CLI and packaging at `44dad76`.

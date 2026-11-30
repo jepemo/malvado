@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -163,6 +164,61 @@ def check_fpg(args, cli, work, env):
         [sys.executable, Path(__file__).with_name("fpg_cli.py").resolve(), cli, source],
         cwd=work, env=env, check=True, timeout=45,
     )
+
+
+def check_desktop_exports(args, cli, work, env):
+    fixtures = Path(__file__).resolve().parent
+    for name in ("export_game", "native_cli"):
+        subprocess.run(
+            [args.cmake, f"-DCLI={cli}", f"-DWORK={work / name}", "-DVISUAL=OFF",
+             "-P", fixtures / f"{name}.cmake"],
+            cwd=work, check=True, timeout=120,
+        )
+    project = work / "export race project"
+    project.mkdir()
+    write(project / "main.lua", "print('export race works')")
+    if os.name == "nt":
+        outside = work / "external assets"
+        outside.mkdir()
+        subprocess.run(
+            [os.environ["COMSPEC"], "/d", "/c", "mklink", "/j", "junction", outside],
+            cwd=project, check=True, timeout=20,
+        )
+        output = work / "with junction"
+        run(cli, "export", output, cwd=project, env=env, code=1)
+        if output.exists():
+            raise RuntimeError("Export copied a Windows junction")
+        (project / "junction").rmdir()
+        reserved = project / "GAME.EXE"
+        write(reserved, "reserved")
+        run(cli, "export", output, cwd=project, env=env, code=1)
+        if output.exists():
+            raise RuntimeError("Export accepted a case-insensitive reserved executable name")
+        reserved.unlink()
+
+    destination = work / "concurrent export"
+    destination.mkdir()
+    run(cli, "export", destination, cwd=project, env=env, code=1)
+    if list(destination.iterdir()):
+        raise RuntimeError("Export modified an existing empty destination")
+    destination.rmdir()
+
+    def attempt():
+        return subprocess.run(
+            [cli, "export", destination], cwd=project, env=env,
+            capture_output=True, timeout=30,
+        )
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = [workers.submit(attempt) for _ in range(2)]
+        results = [result.result() for result in results]
+    if sorted(result.returncode for result in results) != [0, 1]:
+        raise RuntimeError(f"Expected one publisher for the export destination: {results}")
+    if list(work.glob(".malvado-export-*")):
+        raise RuntimeError("The losing publisher left its staging directory")
+    suffix = ".exe" if os.name == "nt" else ""
+    result = run(destination / f"game{suffix}", "--headless", cwd=work, env=env)
+    if "export race works" not in result.stdout:
+        raise RuntimeError("The winning export was not playable")
 
 
 def check_directory_commands(args, cli, project, work, env):
@@ -422,11 +478,16 @@ mv.start(function() end)
         rust_work.mkdir()
         game = rust_cli.creation(cli, rust_work, visual=False, reference_cli=c_cli)
         rust_cli.commands(cli, rust_work, game)
+        rust_cli.exports(cli, rust_work, game)
+        check_desktop_exports(args, cli, work, env)
     elif not args.native_projects:
         rust_project = work / "Unavailable Rust project"
         run(cli, "new", "--lang", "rust", rust_project, cwd=work, env=env, code=1)
         if rust_project.exists():
             raise RuntimeError("The headless SDK scaffolded a managed Rust project")
+        run(cli, "export", cwd=project, env=env, code=1)
+        if (project / "dist").exists():
+            raise RuntimeError("The headless SDK created a desktop export")
     if os.name == "posix":
         check_interruption(cli, project, env)
     if args.graphics:

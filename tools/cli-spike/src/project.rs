@@ -7,6 +7,7 @@ use std::path::Path;
 
 use crate::sdk::canonical_path;
 
+#[derive(Clone, Copy)]
 pub(crate) enum Language {
     Lua,
     C,
@@ -53,6 +54,7 @@ pub(crate) fn visit_lua_files(
     directory: &Path,
     path: &Path,
     depth: u32,
+    for_export: bool,
     visit: &mut impl FnMut(&Path) -> bool,
 ) -> bool {
     if depth > 64 {
@@ -94,7 +96,11 @@ pub(crate) fn visit_lua_files(
             continue;
         }
         if metadata.is_dir() {
-            ok &= visit_lua_files(directory, &child, depth + 1, visit);
+            let name = name.as_encoded_bytes();
+            if for_export && (name == b"build" || name == b"dist") {
+                continue;
+            }
+            ok &= visit_lua_files(directory, &child, depth + 1, for_export, visit);
         } else if metadata.is_file() && name.as_encoded_bytes().ends_with(b".lua") {
             ok &= visit(&child);
         }

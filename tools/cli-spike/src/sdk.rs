@@ -70,13 +70,11 @@ impl Sdk {
         if !NATIVE_PROJECTS {
             return Err("graphical support is unavailable in this build".to_owned());
         }
-        let launchers = self.directory.join(env!("MALVADO_SPIKE_LAUNCHERS_REL"));
-        for name in ["malvado-game", "malvado-native-game"] {
-            let launcher = launchers.join(format!("{name}{}", env::consts::EXE_SUFFIX));
-            verify_file_access(&launcher, true)?;
+        for native in [false, true] {
+            verify_file_access(&self.game_launcher(native), true)?;
         }
 
-        let notices = self.directory.join(env!("MALVADO_SPIKE_NOTICES_REL"));
+        let notices = self.notices_directory();
         for name in [
             "LICENSE",
             "Lua-readme.html",
@@ -90,6 +88,21 @@ impl Sdk {
         }
 
         self.prefix()
+    }
+
+    pub(crate) fn game_launcher(&self, native: bool) -> PathBuf {
+        let name = if native {
+            "malvado-native-game"
+        } else {
+            "malvado-game"
+        };
+        self.directory
+            .join(env!("MALVADO_SPIKE_LAUNCHERS_REL"))
+            .join(format!("{name}{}", env::consts::EXE_SUFFIX))
+    }
+
+    pub(crate) fn notices_directory(&self) -> PathBuf {
+        self.directory.join(env!("MALVADO_SPIKE_NOTICES_REL"))
     }
 
     fn prefix(&self) -> Result<PathBuf, String> {

@@ -62,10 +62,13 @@ pub(crate) fn build(sdk: &Sdk, directory: &Path) -> Result<PathBuf, String> {
 
 pub(crate) fn run(sdk: &Sdk, directory: &Path) -> Result<i32, String> {
     let directory = build(sdk, directory)?;
-    let executable = directory
+    run_game(&directory, &binary(&directory))
+}
+
+pub(crate) fn binary(directory: &Path) -> PathBuf {
+    directory
         .join(BUILD_DIR)
-        .join(format!("game{}", env::consts::EXE_SUFFIX));
-    run_game(&directory, &executable)
+        .join(format!("game{}", env::consts::EXE_SUFFIX))
 }
 
 pub(crate) fn run_game(directory: &Path, executable: &Path) -> Result<i32, String> {
@@ -125,7 +128,7 @@ pub(crate) fn prepare_build(directory: &Path, build_dir: &str, owner: &[u8]) -> 
     Ok(())
 }
 
-fn ensure_directory(path: &Path) -> Result<bool, String> {
+pub(crate) fn ensure_directory(path: &Path) -> Result<bool, String> {
     let mut builder = DirBuilder::new();
     #[cfg(unix)]
     {
