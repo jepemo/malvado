@@ -1,7 +1,8 @@
 # SDK and projects
 
-The SDK includes the `malvado` command, the Lua runtime, the C libraries,
-and experimental Rust crate sources. See the [installation
+The SDK includes the Rust `malvado` authoring CLI, the native Lua runtime,
+the C libraries and experimental Rust crate sources. A prebuilt SDK
+can create, check and run Lua projects without Cargo or a compiler. See the [installation
 instructions](getting-started.md#install-the-sdk) for a released desktop SDK.
 
 ## Install a local development build
@@ -21,7 +22,8 @@ Set `MALVADO_DEV_PREFIX` to choose another installation directory. Add its `bin`
 ## Windows SDK prefix
 
 Install the VS 2022 C++ desktop workload and Windows SDK, plus CMake and the
-Rust toolchain when developing Rust games. From PowerShell in a source checkout:
+pinned Rust toolchain to build the authoring CLI from source. From PowerShell
+in a source checkout:
 
 ```powershell
 cmake -S . -B build -A x64
@@ -50,7 +52,9 @@ cd build/sdk-package
 
 This creates an archive and its `.sha256` file. The archive name includes the version, operating system, and architecture. The task will not overwrite an existing archive. Move or remove the old files before you run it again. The commands below assume that this directory contains only one SDK archive.
 
-The extracted SDK also records its version and target in `share/malvado/malvado-sdk-info.txt`.
+The extracted SDK records its version and target in `share/malvado/malvado-sdk-info.txt`.
+Keep the full SDK together when moving it. The CLI finds the native Lua
+companion in the same SDK.
 The SDK includes the Lua Language Server type definitions in
 `share/malvado/types`. `malvado new` writes a `.luarc.json` file into each
 generated Lua project so editors provide autocompletion and type checking for

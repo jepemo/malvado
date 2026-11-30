@@ -42,11 +42,7 @@ while true do end
         [cli, "run", "--headless", "wait.lua"], cwd=project, env=env,
     ) as child:
         try:
-            deadline = time.monotonic() + 10
-            while not (project / "ready").exists():
-                if child.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError("Lua runner did not reach the wait loop")
-                time.sleep(0.02)
+            wait_for_runner(child, project / "ready")
             child.send_signal(signal.SIGINT)
             if child.wait(timeout=10) != -signal.SIGINT:
                 raise RuntimeError("Interruption did not reach the Lua runner")
@@ -55,22 +51,77 @@ while true do end
                 child.kill()
 
 
-def check_scaffolding(args, work, sdk, c_cli, cli, env):
-    reference = work / "C starter"
+def wait_for_runner(child, marker):
+    deadline = time.monotonic() + 10
+    while not marker.exists():
+        if child.poll() is not None or time.monotonic() >= deadline:
+            raise RuntimeError("Lua runner did not reach the wait loop")
+        time.sleep(0.02)
+
+
+def check_windows_interruption(cli, project, env):
+    import ctypes
+
+    # Only the new CLI process group receives CTRL_BREAK_EVENT. Both
+    # the caller and the test processes must share a Windows console.
+    kernel = ctypes.windll.kernel32
+    own_console = kernel.GetConsoleCP() == 0
+    if own_console and not kernel.AllocConsole():
+        raise ctypes.WinError()
+    marker = project / "heartbeat"
+    write(project / "wait.lua", """
+local start = os.clock()
+local count = 0
+while os.clock() - start < 12 do
+    local heartbeat = assert(io.open("heartbeat", "w"))
+    heartbeat:write(tostring(count))
+    heartbeat:close()
+    count = count + 1
+end
+""")
+    try:
+        with subprocess.Popen(
+            [cli, "run", "--headless", "wait.lua"], cwd=project, env=env,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+        ) as child:
+            try:
+                wait_for_runner(child, marker)
+                child.send_signal(signal.CTRL_BREAK_EVENT)
+                if child.wait(timeout=10) & 0xFFFFFFFF != 0xC000013A:
+                    raise RuntimeError("The CLI did not exit on the console break event")
+                time.sleep(0.2)
+                previous = marker.read_bytes()
+                time.sleep(0.2)
+                if marker.read_bytes() != previous:
+                    raise RuntimeError("The Lua runner survived the console break event")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+    finally:
+        if own_console:
+            kernel.FreeConsole()
+
+
+def check_scaffolding(args, work, sdk, cli, env):
     project = work / "Jeu café"
     explicit = work / "Explicit Lua"
-    run(c_cli, "new", reference, cwd=work, env=env)
     run(cli, "new", project, cwd=work, env=env)
     run(cli, "new", "--lang", "lua", explicit, cwd=work, env=env)
-    starter = (reference / "main.lua").read_bytes()
+    templates = Path(__file__).resolve().parents[1] / "tools" / "cli" / "templates"
+    starter = (templates / "main.lua").read_text(encoding="utf-8")
     for target in (project, explicit):
-        if (target / "main.lua").read_bytes() != starter:
-            raise RuntimeError("Generated Lua starter differs from the C CLI")
+        if (target / "main.lua").read_text(encoding="utf-8") != starter:
+            raise RuntimeError("Generated Lua starter differs from the bundled template")
         config = target / ".luarc.json"
         if args.native_projects:
-            expected = json.loads((reference / config.name).read_text(encoding="utf-8"))
+            types = sdk / args.datadir / "malvado" / "types"
+            expected = {
+                "runtime.version": "Lua 5.4",
+                "workspace.library": [(types / name).as_posix() for name in ("lib", "globals")],
+                "workspace.checkThirdParty": False,
+            }
             if json.loads(config.read_text(encoding="utf-8")) != expected:
-                raise RuntimeError("Generated LuaLS configuration differs from the C CLI")
+                raise RuntimeError("Generated LuaLS configuration does not reference the relocated SDK")
         elif config.exists():
             raise RuntimeError("The headless SDK generated LuaLS configuration")
 
@@ -80,12 +131,15 @@ def check_scaffolding(args, work, sdk, c_cli, cli, env):
     if (work / "invalid").exists():
         raise RuntimeError("An invalid command created a project")
     run(cli, "new", project, cwd=work, env=env, code=1)
-    if (project / "main.lua").read_bytes() != starter:
+    if (project / "main.lua").read_text(encoding="utf-8") != starter:
         raise RuntimeError("The CLI overwrote an existing project")
     version = run(cli, "--version", cwd=work, env=env)
-    baseline = run(c_cli, "--version", cwd=work, env=env)
-    if version.stdout != baseline.stdout:
-        raise RuntimeError("The Rust and C CLI versions differ")
+    metadata = dict(
+        line.split("=", 1) for line in (sdk / args.datadir / "malvado" / "malvado-sdk-info.txt")
+        .read_text(encoding="utf-8").splitlines()
+    )
+    if version.stdout.strip() != f"malvado {metadata['version']}":
+        raise RuntimeError("The CLI did not report the SDK version")
     for flag in ("--help", "-h", "help"):
         help_text = run(cli, flag, cwd=work, env=env).stdout
         if "new [--lang lua|c|rust] PATH" not in help_text or "check [PATH]" not in help_text:
@@ -112,16 +166,21 @@ def check_scaffolding(args, work, sdk, c_cli, cli, env):
     return project
 
 
-def check_diagnostics(args, sdk, c_cli, cli, work, env):
+def check_diagnostics(args, sdk, cli, work, env):
     def report(environment):
-        result = run(cli, "doctor", cwd=work, env=environment).stdout
-        expected = run(c_cli, "doctor", cwd=work, env=environment).stdout
-        if result != expected:
-            raise RuntimeError(f"Doctor results differ.\nRust CLI:\n{result}\nC CLI:\n{expected}")
-        return result
+        return run(cli, "doctor", cwd=work, env=environment).stdout
 
-    report(dict(env, PATH=os.environ["PATH"]))
-    report(env)
+    result = report(dict(env, PATH=os.environ["PATH"]))
+    graphics = "enabled" if args.has_graphics else "headless"
+    if not all(label in result for label in (
+        "Lua: Lua 5.4", "CMake: found", "Cargo: ", "Rust compiler: ",
+        "Rust SDK: ", f"Graphics: {graphics}",
+    )):
+        raise RuntimeError(f"Doctor omitted a capability: {result}")
+    installed = ("launchers and required licenses found" if args.native_projects
+                 else "unavailable in this build")
+    if f"Export: {installed}" not in result or "CMake: not found" not in report(env):
+        raise RuntimeError("Doctor reported incorrect export readiness or tool availability")
     run(cli, "doctor", "extra", cwd=work, env=env, code=2)
     tools = work / "diagnostic tools"
     tools.mkdir()
@@ -345,14 +404,13 @@ def check_directory_commands(args, cli, project, work, env):
             raise RuntimeError("The headless SDK attempted a managed C build")
 
 
-def check_native_projects(args, sdk, c_cli, cli, work, env):
-    reference = work / "Reference C"
+def check_native_projects(args, sdk, cli, work, env):
     project = work / "Managed C"
-    run(c_cli, "new", "--lang", "c", reference, cwd=work, env=env)
     run(cli, "new", "--lang", "c", project, cwd=work, env=env)
     run(cli, "new", "--lang", "c", project, cwd=work, env=env, code=1)
+    templates = Path(__file__).resolve().parents[1] / "tools" / "cli" / "templates"
     for name in ("main.c", "CMakeLists.txt"):
-        if (project / name).read_bytes() != (reference / name).read_bytes():
+        if (project / name).read_text(encoding="utf-8") != (templates / (name + ".in")).read_text(encoding="utf-8"):
             raise RuntimeError(f"The C template differs for {name}")
 
     write(project / "CMakeLists.txt", """
@@ -430,8 +488,8 @@ int main(void) {
         if "Cannot launch cmake" not in result.stderr:
             raise RuntimeError("The CLI did not detect missing CMake")
     if not marker.exists():
-        # Reuse a build initialized by the C CLI.
-        run(c_cli, "build", project, cwd=work, env=tools, timeout=90)
+        marker.parent.mkdir(parents=True)
+        marker.write_bytes(b"malvado-c-build-v1\n")
     if marker.read_bytes() != b"malvado-c-build-v1\n":
         raise RuntimeError("The managed C marker differs from the C CLI format")
     output = run(cli, "check", project, cwd=work, env=tools, timeout=90)
@@ -467,15 +525,16 @@ def check_sdk(args, work):
     )
     sdk = staged.rename(work / "SDK déplacé")
     suffix = ".exe" if os.name == "nt" else ""
-    c_cli = sdk / args.bindir / f"malvado{suffix}"
-    cli = sdk / args.bindir / f"malvado-cli-spike{suffix}"
+    cli = sdk / args.bindir / f"malvado{suffix}"
+    if (cli.parent / "malvado-build-info.txt").exists():
+        raise RuntimeError("The SDK packaged a build-tree marker")
     runner = sdk / args.libexecdir / "malvado" / f"malvado-run{suffix}"
     metadata = sdk / args.datadir / "malvado" / "malvado-sdk-info.txt"
 
-    env = dict(os.environ, PATH="", MALVADO_SPIKE_TEST="inherited")
-    project = check_scaffolding(args, work, sdk, c_cli, cli, env)
+    env = dict(os.environ, PATH="", MALVADO_INSTALLED_CLI_TEST="inherited")
+    project = check_scaffolding(args, work, sdk, cli, env)
     if not args.graphics:
-        check_diagnostics(args, sdk, c_cli, cli, work, env)
+        check_diagnostics(args, sdk, cli, work, env)
         check_fpg(args, cli, work, env)
         check_android_export(args, cli, work, env)
     run(cli, "check", project / "main.lua", cwd=work, env=env)
@@ -487,7 +546,7 @@ def check_sdk(args, work):
     write(project / "caller.txt", "project")
     write(project / "main.lua", """
 assert(require("local_module") == "from the script directory")
-assert(os.getenv("MALVADO_SPIKE_TEST") == "inherited")
+assert(os.getenv("MALVADO_INSTALLED_CLI_TEST") == "inherited")
 local f = assert(io.open("caller.txt"))
 print(f:read("a"))
 f:close()
@@ -509,7 +568,14 @@ mv.start(function() end)
     run(cli, "check", script, cwd=work, env=env)
     if (work / "executed").exists():
         raise RuntimeError("Syntax checking executed a Lua script")
+    marker = cli.parent / "malvado-build-info.txt"
+    write(marker, "version=wrong\n")
+    run(cli, "check", script, cwd=work, env=env)
+    marker.unlink()
     run(cli, "run", "--headless", script, cwd=work, env=env, code=37)
+    result = run(runner, "--sdk-version", "wrong", "--check-lua", script, cwd=work, env=env, code=1)
+    if "Incompatible Lua runner" not in result.stderr:
+        raise RuntimeError("The native companion accepted a mismatched CLI version")
     write(script, "function invalid(")
     run(cli, "check", script, cwd=work, env=env, code=1)
     run(cli, "check", project, script, cwd=work, env=env, code=2)
@@ -535,10 +601,10 @@ mv.start(function() end)
 
     check_directory_commands(args, cli, project, work, env)
     if args.native_projects and not args.graphics:
-        check_native_projects(args, sdk, c_cli, cli, work, env)
+        check_native_projects(args, sdk, cli, work, env)
         rust_work = work / "Cargo projects"
         rust_work.mkdir()
-        game = rust_cli.creation(cli, rust_work, visual=False, reference_cli=c_cli)
+        game = rust_cli.creation(cli, rust_work, visual=False)
         rust_cli.commands(cli, rust_work, game)
         rust_cli.exports(cli, rust_work, game)
         check_desktop_exports(args, cli, work, env)
@@ -552,11 +618,13 @@ mv.start(function() end)
             raise RuntimeError("The headless SDK created a desktop export")
     if os.name == "posix":
         check_interruption(cli, project, env)
+    elif os.name == "nt":
+        check_windows_interruption(cli, project, env)
     if args.graphics:
         write(project / "main.lua", """
 local mv = require("malvado")
 local game = mv.process(function()
-    mv.draw_text {text = "CLI spike", x = 5, y = 5, size = 16}
+    mv.draw_text {text = "Installed CLI", x = 5, y = 5, size = 16}
     mv.frame()
 end)
 mv.start(function() game() end)
@@ -567,7 +635,7 @@ mv.start(function() game() end)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Verify a relocated CLI spike SDK")
+    parser = argparse.ArgumentParser(description="Verify a relocated Installed CLI SDK")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--build", required=True, type=Path)
     parser.add_argument("--config", default="Release")
@@ -576,6 +644,7 @@ def main():
     parser.add_argument("--libexecdir", default="libexec")
     parser.add_argument("--datadir", default="share")
     parser.add_argument("--native-projects", action="store_true")
+    parser.add_argument("--has-graphics", action="store_true")
     parser.add_argument("--fpg-fixture", type=Path)
     parser.add_argument("--graphics", action="store_true")
     args = parser.parse_args()

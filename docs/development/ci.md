@@ -9,7 +9,9 @@
 | `pages.yml` | Builds and publishes the documentation site. |
 
 Pull requests run the standard build and tests, installed Rust SDK tests,
-API catalog checks and documentation checks on Ubuntu. The documentation
+API catalog checks and documentation checks on Ubuntu. The authoring CLI
+matrix tests relocated headless and graphical SDKs on Linux and Windows.
+It also checks Rust formatting and Clippy. The documentation
 job checks reference coverage, guide links, the built site with published
 snapshots, and navigation and search in Chromium. It checks the current
 site downloads with an installed SDK and a software-rendered X11 session.

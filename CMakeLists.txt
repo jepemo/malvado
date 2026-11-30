@@ -33,7 +33,7 @@ option(MALVADO_BUILD_LUA "Build the Lua runtime" ON)
 option(MALVADO_BUILD_RAYLIB "Build the raylib backend" ON)
 option(MALVADO_TEST_NULL_AUDIO "Use paced silent audio for automated tests, not distribution" OFF)
 option(MALVADO_BUILD_GUI_G0 "Build the experimental raygui comparison prototype" OFF)
-option(MALVADO_BUILD_CLI_SPIKE "Build the experimental Rust authoring CLI feasibility probe" OFF)
+option(MALVADO_BUILD_CLI "Build the Rust authoring CLI for the native host SDK" ON)
 if(MALVADO_BUILD_GUI_G0 AND NOT MALVADO_BUILD_RAYLIB)
   message(FATAL_ERROR "The G0 prototype requires raylib")
 endif()
@@ -235,40 +235,6 @@ if(MALVADO_BUILD_LUA)
   add_executable(malvado-run src/main.c)
   target_include_directories(malvado-run PRIVATE src)
   target_link_libraries(malvado-run PRIVATE malvado_lua_binding)
-  add_executable(malvado src/cli.c src/export.c src/build.c src/runner/check_lua.c)
-  if(WIN32)
-    target_sources(malvado PRIVATE src/windows_process.c src/windows_files.c)
-  endif()
-  target_include_directories(malvado PRIVATE src)
-  target_link_libraries(malvado PRIVATE malvado_lua_binding)
-  target_compile_definitions(malvado PRIVATE MALVADO_VERSION_STRING="${MALVADO_VERSION_STRING}")
-  if(MALVADO_BUILD_ASSETS)
-    target_compile_definitions(malvado PRIVATE MALVADO_HAS_ASSET_NOTICES MALVADO_BUILD_ASSETS)
-    target_sources(malvado PRIVATE src/fpg_export.c)
-  endif()
-  if(MALVADO_BUILD_RAYLIB)
-    target_compile_definitions(malvado PRIVATE MALVADO_GRAPHICS_ENABLED)
-  endif()
-  if(MALVADO_BUILD_RAYLIB AND NOT BUILD_SHARED_LIBS AND
-     (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32) AND
-     NOT IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}" AND
-     NOT IS_ABSOLUTE "${CMAKE_INSTALL_LIBEXECDIR}" AND
-     NOT IS_ABSOLUTE "${CMAKE_INSTALL_DATADIR}")
-    file(RELATIVE_PATH MALVADO_LAUNCHER_REL "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
-      "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBEXECDIR}/malvado/malvado-game${CMAKE_EXECUTABLE_SUFFIX}")
-    file(RELATIVE_PATH MALVADO_NATIVE_LAUNCHER_REL "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
-      "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBEXECDIR}/malvado/malvado-native-game${CMAKE_EXECUTABLE_SUFFIX}")
-    file(RELATIVE_PATH MALVADO_NOTICES_REL "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
-      "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/licenses/malvado")
-    file(RELATIVE_PATH MALVADO_SDK_ROOT_REL "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}"
-      "${CMAKE_INSTALL_PREFIX}")
-    target_compile_definitions(malvado PRIVATE MALVADO_EXPORT_GRAPHICS
-      MALVADO_LAUNCHER_REL="${MALVADO_LAUNCHER_REL}" MALVADO_NOTICES_REL="${MALVADO_NOTICES_REL}"
-      MALVADO_RUST_CRATE_REL="${CMAKE_INSTALL_DATADIR}/malvado/rust/malvado"
-      MALVADO_TYPES_REL="${CMAKE_INSTALL_DATADIR}/malvado/types"
-      MALVADO_SDK_ROOT_REL="${MALVADO_SDK_ROOT_REL}" MALVADO_NATIVE_LAUNCHER_REL="${MALVADO_NATIVE_LAUNCHER_REL}")
-    set(MALVADO_CAN_EXPORT ON)
-  endif()
   add_executable(malvado-game src/game_main.c src/game_directory.c)
   target_include_directories(malvado-game PRIVATE src)
   target_link_libraries(malvado-game PRIVATE malvado_lua_binding)
@@ -277,21 +243,25 @@ if(MALVADO_BUILD_LUA)
     target_sources(malvado-native-game PRIVATE src/windows_process.c)
   endif()
   if(MSVC)
-    foreach(host malvado malvado-run malvado-game malvado-native-game)
+    foreach(host malvado-run malvado-game malvado-native-game)
       target_link_options(${host} PRIVATE "/MANIFEST:EMBED" "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/windows_utf8.manifest")
       set_property(TARGET ${host} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/windows_utf8.manifest")
     endforeach()
   endif()
-  target_compile_definitions(malvado PRIVATE MALVADO_ANDROID_EXPORT_REL="${CMAKE_INSTALL_DATADIR}/malvado/tools/android_export.py")
   install(FILES tools/android_export.py tools/android_bundle.py src/android/GameActivity.java DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/tools)
-  install(TARGETS malvado RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(TARGETS malvado-game malvado-native-game RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/malvado)
   install(DIRECTORY types/lib types/globals DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/types FILES_MATCHING PATTERN "*.d.lua")
   install(FILES ${lua_SOURCE_DIR}/doc/readme.html DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/malvado RENAME Lua-readme.html)
 endif()
-if(MALVADO_BUILD_CLI_SPIKE AND MALVADO_BUILD_LUA AND NOT CMAKE_CROSSCOMPILING AND NOT ANDROID
+if(MALVADO_BUILD_CLI AND MALVADO_BUILD_LUA AND NOT CMAKE_CROSSCOMPILING AND NOT ANDROID
    AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MSVC))
-  include(tools/cmake/cli-spike.cmake)
+  if(MALVADO_BUILD_RAYLIB AND NOT BUILD_SHARED_LIBS AND
+      NOT IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}" AND
+      NOT IS_ABSOLUTE "${CMAKE_INSTALL_LIBEXECDIR}" AND
+      NOT IS_ABSOLUTE "${CMAKE_INSTALL_DATADIR}")
+    set(MALVADO_CAN_EXPORT ON)
+  endif()
+  include(tools/cmake/cli.cmake)
 endif()
 if(MSVC)
   if(TARGET malvado-run)
@@ -511,12 +481,11 @@ if(Python3_Interpreter_FOUND)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/family_review.py)
   set_tests_properties(family_review family_review_test PROPERTIES TIMEOUT 15)
 endif()
-if(MALVADO_BUILD_LUA)
-  set(MALVADO_SDK_CLI_NAME $<TARGET_FILE_NAME:malvado>)
+if(TARGET malvado)
+  set(MALVADO_SDK_CLI_NAME "malvado${CMAKE_EXECUTABLE_SUFFIX}")
+endif()
+if(TARGET malvado-game)
   set(MALVADO_SDK_LAUNCHER_NAME $<TARGET_FILE_NAME:malvado-game>)
-else()
-  set(MALVADO_SDK_CLI_NAME "")
-  set(MALVADO_SDK_LAUNCHER_NAME "")
 endif()
 add_test(NAME installed_core_sdk COMMAND ${CMAKE_COMMAND}
   -DBUILD=${CMAKE_CURRENT_BINARY_DIR} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}
@@ -793,15 +762,17 @@ add_test(NAME sdk_archive COMMAND ${CMAKE_COMMAND}
   -DLAUNCHER_NAME=${MALVADO_SDK_LAUNCHER_NAME} -DLIBEXECDIR=${CMAKE_INSTALL_LIBEXECDIR}
   -DARCHIVE_TEST=ON -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_core_sdk.cmake)
 set_tests_properties(sdk_archive PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
-add_test(NAME cli_project COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:malvado>
-  -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_project.cmake)
-set_tests_properties(cli_project PROPERTIES TIMEOUT 15)
-if(MALVADO_CAN_EXPORT AND NOT WIN32)
-  find_package(Python3 QUIET COMPONENTS Interpreter)
-  if(Python3_Interpreter_FOUND)
-    add_test(NAME dev_sdk_install COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dev_sdk.py
-      --source ${CMAKE_CURRENT_SOURCE_DIR} --build ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(dev_sdk_install PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+if(TARGET malvado)
+  add_test(NAME cli_project COMMAND ${CMAKE_COMMAND} -DCLI=${MALVADO_CLI_FILE}
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_project.cmake)
+  set_tests_properties(cli_project PROPERTIES TIMEOUT 15)
+  if(MALVADO_CAN_EXPORT AND NOT WIN32)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+      add_test(NAME dev_sdk_install COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dev_sdk.py
+        --source ${CMAKE_CURRENT_SOURCE_DIR} --build ${CMAKE_CURRENT_BINARY_DIR})
+      set_tests_properties(dev_sdk_install PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+    endif()
   endif()
 endif()
 add_test(NAME alpha7_bound_collider_parity COMMAND ${CMAKE_COMMAND}
@@ -854,8 +825,11 @@ add_test(NAME c_lua_parity COMMAND ${CMAKE_COMMAND}
   -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_parity.cmake)
 set_tests_properties(c_lua_parity PROPERTIES TIMEOUT 25)
 add_test(NAME lua_process_example COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/examples/c/processes/main.lua)
-add_test(NAME cli_process_tree_example COMMAND malvado run --headless ${CMAKE_CURRENT_SOURCE_DIR}/examples/process-tree/main.lua)
-set_tests_properties(cli_process_tree_example PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+if(TARGET malvado)
+  add_test(NAME cli_process_tree_example COMMAND "${MALVADO_CLI_FILE}" run --headless
+    ${CMAKE_CURRENT_SOURCE_DIR}/examples/process-tree/main.lua)
+  set_tests_properties(cli_process_tree_example PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
 add_test(NAME lua_monotonic_time COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/time.lua)
 set_tests_properties(lua_monotonic_time PROPERTIES TIMEOUT 15)
 add_test(NAME lua_legacy_globals COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/legacy.lua)
@@ -1125,21 +1099,21 @@ if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
     add_test(NAME visual_fpg_example COMMAND fpg-example-visual-test ${CMAKE_CURRENT_SOURCE_DIR}/examples/fpg/main.lua)
     set_tests_properties(visual_fpg_example PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     find_package(Python3 QUIET COMPONENTS Interpreter)
-    if(Python3_Interpreter_FOUND)
+    if(TARGET malvado AND Python3_Interpreter_FOUND)
       add_executable(graph-selection-visual-test tests/graph_selection_visual.c)
       target_include_directories(graph-selection-visual-test PRIVATE src)
       target_link_libraries(graph-selection-visual-test PRIVATE malvado_lua_binding)
       add_test(NAME visual_graph_selection COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_loader_visual.py
-        $<TARGET_FILE:malvado> $<TARGET_FILE:graph-selection-visual-test> ${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_selection_visual.lua ${CMAKE_CURRENT_SOURCE_DIR})
+        ${MALVADO_CLI_FILE} $<TARGET_FILE:graph-selection-visual-test> ${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_selection_visual.lua ${CMAKE_CURRENT_SOURCE_DIR})
       set_tests_properties(visual_graph_selection PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
       add_executable(asset-loader-visual-test tests/asset_loader_visual.c)
       target_include_directories(asset-loader-visual-test PRIVATE src)
       target_link_libraries(asset-loader-visual-test PRIVATE malvado_lua_binding)
       add_test(NAME visual_asset_loader COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_loader_visual.py
-        $<TARGET_FILE:malvado> $<TARGET_FILE:asset-loader-visual-test> ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_loader_visual.lua ${CMAKE_CURRENT_SOURCE_DIR})
+        ${MALVADO_CLI_FILE} $<TARGET_FILE:asset-loader-visual-test> ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_loader_visual.lua ${CMAKE_CURRENT_SOURCE_DIR})
       set_tests_properties(visual_asset_loader PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
       add_test(NAME visual_fpg_conversion COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fpg_converted_visual.py
-        $<TARGET_FILE:malvado> $<TARGET_FILE:fpg-example-visual-test> ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fpg/bennugd-8.fpg ${CMAKE_CURRENT_SOURCE_DIR}/examples/fpg_converted/main.lua)
+        ${MALVADO_CLI_FILE} $<TARGET_FILE:fpg-example-visual-test> ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fpg/bennugd-8.fpg ${CMAKE_CURRENT_SOURCE_DIR}/examples/fpg_converted/main.lua)
       set_tests_properties(visual_fpg_conversion PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
     add_executable(fpg-image-visual-test tests/fpg_image_visual.c)
@@ -1231,10 +1205,12 @@ if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
   add_executable(example-visual-test tests/example_visual.c)
   target_include_directories(example-visual-test PRIVATE src)
   target_link_libraries(example-visual-test PRIVATE malvado_lua_binding)
-  add_test(NAME visual_cli_project COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:malvado>
-    -DHOST=$<TARGET_FILE:example-visual-test> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-visual-test
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_visual.cmake)
-  set_tests_properties(visual_cli_project PROPERTIES TIMEOUT 15)
+  if(TARGET malvado)
+    add_test(NAME visual_cli_project COMMAND ${CMAKE_COMMAND} -DCLI=${MALVADO_CLI_FILE}
+      -DHOST=$<TARGET_FILE:example-visual-test> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-visual-test
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_visual.cmake)
+    set_tests_properties(visual_cli_project PROPERTIES TIMEOUT 15)
+  endif()
   add_executable(key-edges-visual-test tests/key_edges_visual.c)
   target_include_directories(key-edges-visual-test PRIVATE src src/platform)
   target_link_libraries(key-edges-visual-test PRIVATE malvado_lua_binding)
@@ -1254,8 +1230,11 @@ if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
   set_tests_properties(visual_aseprite_example PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
   add_test(NAME visual_sprites_example COMMAND malvado-run ${CMAKE_CURRENT_SOURCE_DIR}/tests/sprites_example.lua)
   set_tests_properties(visual_sprites_example PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-  add_test(NAME visual_cli_sprites_example COMMAND malvado run ${CMAKE_CURRENT_SOURCE_DIR}/tests/sprites_example.lua)
-  set_tests_properties(visual_cli_sprites_example PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+  if(TARGET malvado)
+    add_test(NAME visual_cli_sprites_example COMMAND "${MALVADO_CLI_FILE}" run
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/sprites_example.lua)
+    set_tests_properties(visual_cli_sprites_example PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+  endif()
   add_executable(timing-capture-test tests/c_timing_example.c)
   target_link_libraries(timing-capture-test PRIVATE malvado_core malvado_platform_raylib)
   add_test(NAME visual_c_game COMMAND timing-capture-test)
@@ -1436,11 +1415,11 @@ endif()
 
 add_test(NAME lua_collision_example COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/collision_example.lua)
 set_tests_properties(lua_collision_example PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 15)
-if(Python3_Interpreter_FOUND)
+if(TARGET malvado AND Python3_Interpreter_FOUND)
   add_test(NAME lua_dodge_tutorial COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/dodge_tutorial.py $<TARGET_FILE:malvado>)
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/dodge_tutorial.py ${MALVADO_CLI_FILE})
   add_test(NAME lua_gameplay_recipes COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/gameplay_recipes.py $<TARGET_FILE:malvado>)
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/gameplay_recipes.py ${MALVADO_CLI_FILE})
   set_tests_properties(lua_dodge_tutorial lua_gameplay_recipes PROPERTIES TIMEOUT 15)
 endif()
 add_test(NAME lua_world_example COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/world_example.lua)
@@ -1451,12 +1430,14 @@ if(MALVADO_BUILD_ASSETS)
   add_test(NAME lua_graph_selection COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_selection.lua)
   add_test(NAME lua_graph_selection_start COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_selection_start.lua)
   set_tests_properties(lua_graph_selection lua_graph_selection_start PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-  add_test(NAME lua_game_asset_directories COMMAND ${CMAKE_COMMAND}
-    -DCLI=$<TARGET_FILE:malvado> -DRUNNER=$<TARGET_FILE:malvado-run>
-    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/game-asset-directories"
-    "-DSHEET=${CMAKE_CURRENT_SOURCE_DIR}/examples/aseprite/sheet.json"
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_asset_directories.cmake")
-  set_tests_properties(lua_game_asset_directories PROPERTIES TIMEOUT 15)
+  if(TARGET malvado)
+    add_test(NAME lua_game_asset_directories COMMAND ${CMAKE_COMMAND}
+      -DCLI=${MALVADO_CLI_FILE} -DRUNNER=$<TARGET_FILE:malvado-run>
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/game-asset-directories"
+      "-DSHEET=${CMAKE_CURRENT_SOURCE_DIR}/examples/aseprite/sheet.json"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_asset_directories.cmake")
+    set_tests_properties(lua_game_asset_directories PROPERTIES TIMEOUT 15)
+  endif()
   add_test(NAME lua_asset_loader COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_loader.lua)
   set_tests_properties(lua_asset_loader PROPERTIES TIMEOUT 15
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
@@ -1469,11 +1450,13 @@ if(MALVADO_BUILD_ASSETS)
   if(Python3_Interpreter_FOUND)
     add_test(NAME lua_fpg_export COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fpg_export.py
       $<TARGET_FILE:malvado-run> ${CMAKE_CURRENT_SOURCE_DIR}/tests/fpg_export.lua
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fpg/bennugd-8.fpg $<TARGET_FILE:malvado>)
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fpg/bennugd-8.fpg ${MALVADO_CLI_FILE})
     set_tests_properties(lua_fpg_export PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 15)
-    add_test(NAME cli_fpg_export COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fpg_cli.py
-      $<TARGET_FILE:malvado> ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fpg/bennugd-8.fpg)
-    set_tests_properties(cli_fpg_export PROPERTIES TIMEOUT 15)
+    if(TARGET malvado)
+      add_test(NAME cli_fpg_export COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fpg_cli.py
+        ${MALVADO_CLI_FILE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fpg/bennugd-8.fpg)
+      set_tests_properties(cli_fpg_export PROPERTIES TIMEOUT 15)
+    endif()
   endif()
 endif()
 add_test(NAME lua_graphics_process COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/graphics_process.lua)
@@ -1630,23 +1613,26 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(lua_download_retry PROPERTIES TIMEOUT 60)
 endif()
 
-if(TARGET cli-spike AND Python3_Interpreter_FOUND)
-  set(spike_test_args --cmake "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}"
+if(TARGET malvado AND Python3_Interpreter_FOUND)
+  set(cli_test_args --cmake "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}"
     "--config=$<CONFIG>" --bindir "${CMAKE_INSTALL_BINDIR}"
     --libdir "${CMAKE_INSTALL_LIBDIR}" --libexecdir "${CMAKE_INSTALL_LIBEXECDIR}"
     --datadir "${CMAKE_INSTALL_DATADIR}")
   if(MALVADO_CAN_EXPORT)
-    list(APPEND spike_test_args --native-projects)
+    list(APPEND cli_test_args --native-projects)
+  endif()
+  if(MALVADO_BUILD_RAYLIB)
+    list(APPEND cli_test_args --has-graphics)
   endif()
   if(MALVADO_BUILD_ASSETS)
-    list(APPEND spike_test_args --fpg-fixture "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fpg/bennugd-8.fpg")
+    list(APPEND cli_test_args --fpg-fixture "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/fpg/bennugd-8.fpg")
   endif()
-  add_test(NAME cli_spike_installed COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_spike.py" ${spike_test_args})
-  set_tests_properties(cli_spike_installed PROPERTIES TIMEOUT 360 RUN_SERIAL TRUE)
+  add_test(NAME cli_installed COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_installed.py" ${cli_test_args})
+  set_tests_properties(cli_installed PROPERTIES TIMEOUT 360 RUN_SERIAL TRUE)
   if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
-    add_test(NAME visual_cli_spike_installed COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_spike.py" ${spike_test_args} --graphics)
-    set_tests_properties(visual_cli_spike_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+    add_test(NAME visual_cli_installed COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_installed.py" ${cli_test_args} --graphics)
+    set_tests_properties(visual_cli_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
   endif()
 endif()

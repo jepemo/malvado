@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 [package]
-name = "malvado-cli-spike"
+name = "malvado"
 version = "0.0.0"
 edition = "2024"
 license = "Apache-2.0"

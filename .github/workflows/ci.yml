@@ -140,8 +140,8 @@ jobs:
           "$RUNNER_TEMP/malvado-c-example"
           cc -I"$RUNNER_TEMP/malvado-sdk/include" examples/c/processes/main.c "$RUNNER_TEMP/malvado-sdk/lib/libmalvado_core.a" -lm -o "$RUNNER_TEMP/malvado-c-processes"
           "$RUNNER_TEMP/malvado-c-processes"
-  cli-spike:
-    name: Rust CLI spike (${{ matrix.os }}, ${{ matrix.sdk }})
+  authoring-cli:
+    name: Rust authoring CLI (${{ matrix.os }}, ${{ matrix.sdk }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -163,9 +163,14 @@ jobs:
       - name: Install Linux graphics dependencies
         if: runner.os == 'Linux' && matrix.sdk == 'graphical'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
-      - run: cmake -S . -B build-cli-spike -DCMAKE_BUILD_TYPE=Debug -DMALVADO_BUILD_CLI_SPIKE=ON -DMALVADO_BUILD_RAYLIB=${{ matrix.graphics }} -DMALVADO_BUILD_ASSETS=${{ matrix.graphics }}
-      - run: cmake --build build-cli-spike --config Debug --parallel
-      - run: mise exec -- ctest --test-dir build-cli-spike -C Debug -R "^(cli_project|cli_spike_installed)$" --no-tests=error --output-on-failure
+      - run: cmake -S . -B build-authoring-cli -DCMAKE_BUILD_TYPE=Debug -DMALVADO_BUILD_RAYLIB=${{ matrix.graphics }} -DMALVADO_BUILD_ASSETS=${{ matrix.graphics }}
+      - run: cmake --build build-authoring-cli --config Debug --parallel
+      - name: Format and lint the authoring CLI
+        if: runner.os == 'Linux' && matrix.sdk == 'headless'
+        run: |
+          cargo fmt --manifest-path tools/cli/Cargo.toml --check
+          cmake --build build-authoring-cli --target malvado-cli-lint
+      - run: mise exec -- ctest --test-dir build-authoring-cli -C Debug -R "^(cli_project|cli_installed|sdk_archive)$" --no-tests=error --output-on-failure
   c-assets:
     name: C atlas without Lua or raylib
     if: github.event_name != 'pull_request'
@@ -196,17 +201,9 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Static analysis of project C sources
         run: |
-          for source in src/cli.c src/game_main.c src/native_game_main.c src/game_directory.c bindings/lua/runtime.c src/platform/raylib.c src/platform/headless.c src/platform/image.c src/platform/input.c src/platform/time.c src/platform/fade.c src/assets/atlas.c src/core/clock.c src/core/schedule.c src/core/context.c src/core/process.c; do
+          for source in src/main.c src/runner/check_lua.c src/game_main.c src/native_game_main.c src/game_directory.c bindings/lua/runtime.c src/platform/raylib.c src/platform/headless.c src/platform/image.c src/platform/input.c src/platform/time.c src/platform/fade.c src/assets/atlas.c src/core/clock.c src/core/schedule.c src/core/context.c src/core/process.c; do
             clang --analyze -Werror -Xanalyzer -analyzer-output=text -std=c11 -DMALVADO_BUILD_ASSETS -Isrc/include -Isrc -Ibuild/_deps/cjson-src -Ibuild/_deps/lua-src/src -Ibuild/_deps/raylib-src/src "$source"
           done
-          clang --analyze -Werror -Xanalyzer -analyzer-output=text -std=c11 -DMALVADO_EXPORT_GRAPHICS -DMALVADO_LAUNCHER_REL='"../libexec/malvado/malvado-game"' -DMALVADO_NATIVE_LAUNCHER_REL='"../libexec/malvado/malvado-native-game"' -DMALVADO_NOTICES_REL='"../share/licenses/malvado"' -DMALVADO_SDK_ROOT_REL='".."' -Isrc src/export.c
-          version=$(head -n 1 build/malvado-sdk-target.txt)
-          test -n "$version"
-          clang --analyze -Werror -Xanalyzer -analyzer-output=text -std=c11 \
-            -DMALVADO_EXPORT_GRAPHICS -DMALVADO_RUST_CRATE_REL='"share/malvado/rust/malvado"' \
-            -DMALVADO_TYPES_REL='"share/malvado/types"' \
-            -DMALVADO_ANDROID_EXPORT_REL='"share/malvado/tools/android_export.py"' \
-            "-DMALVADO_VERSION_STRING=\"$version\"" -Isrc src/build.c
   visual:
     name: Sleep and freeze rendering (Linux)
     if: github.event_name != 'pull_request'
@@ -318,7 +315,7 @@ jobs:
   sdk-candidate:
     name: Collect tested SDK candidates
     if: github.event_name != 'pull_request'
-    needs: [rust-sdk, sdk-package, sdk-consumer, build, c-core, c-assets, sanitizers, visual, docs, source-archive]
+    needs: [rust-sdk, sdk-package, sdk-consumer, build, authoring-cli, c-core, c-assets, sanitizers, visual, docs, source-archive]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

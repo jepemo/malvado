@@ -22,6 +22,7 @@ flowchart TD
 | `src/include/malvado/` | Public C interfaces. |
 | `src/platform/` | Window, drawing, input and audio implementations. |
 | `bindings/lua/` | Bundled Lua integration and coroutine adapter, built by CMake. |
+| `tools/cli/` | Rust authoring CLI, built by Cargo through CMake. |
 | `bindings/rust/` | Safe gameplay crate and raw FFI crate, built by Cargo. |
 | `examples/` | Runnable games and teaching examples. |
 | `tests/` | Engine, binding and exported-player verification. |
@@ -30,6 +31,9 @@ The C core builds and runs without Lua or raylib. The public headers keep
 Lua and raylib types out of the engine interface. The asset component can
 parse metadata without a graphics backend. The raylib adapter provides the
 graphics and audio services used by graphical games.
+
+The [authoring CLI](authoring-cli.md) invokes the native Lua runtime from
+the SDK. The gameplay bindings continue to share the C scheduler.
 
 ## Process adapters
 

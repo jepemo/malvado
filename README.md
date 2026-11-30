@@ -23,8 +23,8 @@ cd my-game
 malvado run
 ```
 
-The installer verifies the release checksum and needs no compiler or repository
-checkout. On Windows, download the SDK archive from the
+The installer verifies the release checksum. The prebuilt SDK lets you create,
+check and run Lua games without a compiler, Cargo or a repository checkout. On Windows, download the SDK archive from the
 [releases page](https://github.com/jepemo/malvado/releases). See
 [Get started](docs/site/getting-started.md) for the full instructions.
 
@@ -58,8 +58,9 @@ other processes run before the player continues.
 
 ## Build from source (contributors)
 
-To build Malvado from source, you need Git, mise and a C compiler. On Linux,
-install the X11 and OpenGL development packages listed in the documentation.
+To build Malvado from source, you need Git, mise and a C compiler. The project
+tools installed by mise include the Rust toolchain for the authoring CLI. On
+Linux, install the X11 and OpenGL development packages listed in the documentation.
 
 ```sh
 git clone https://github.com/jepemo/malvado.git
