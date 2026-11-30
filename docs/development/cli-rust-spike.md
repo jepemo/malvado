@@ -1,0 +1,155 @@
+# Rust authoring CLI feasibility spike
+
+[Issue #59](https://github.com/jepemo/malvado/issues/59) tracks the
+replacement of the C authoring CLI. The opt-in prototype exercises the
+installed SDK boundary. The production command is still `malvado`, built
+from C. The prototype has no public compatibility contract.
+
+## Compatibility baseline
+
+Inventory taken from the production CLI and packaging at `44dad76`.
+The [CLI reference](cli.md), [SDK guide](../site/sdk.md), and
+[platform matrix](platforms.md) describe supported workflows.
+
+| Command | Behavior the replacement must preserve |
+| --- | --- |
+| `new [--lang lua\|c\|rust] PATH` | Defaults to Lua. The language option precedes the path. `--c` and `--lang=…` are rejected. Project creation is exclusive and removes its own partial files on failure. Scaffolds include the current Lua entry and installed LuaLS paths when available, the C CMake target and Android branch, or the Rust Cargo manifest and Android bridge. |
+| `run [--headless] [PATH]` | A project directory becomes the working directory. An explicit script keeps the caller's working directory. The script directory supplies local Lua modules and default asset paths in both forms. Keep the embedded Lua version, both entry forms, and native C/Rust build-and-run with the project directory. Headless mode applies to Lua. |
+| `check [PATH]` | An explicit file uses Lua's text parser, reports `Syntax OK: PATH` on success, and never executes the chunk. Directory checks use language detection. Lua walks regular source files, skips hidden entries and links, limits nesting to 64, and fails when it finds no Lua files. C configures and builds `game`. Rust runs Cargo check. |
+| `build [PATH]` | Builds managed C/Rust projects in Debug. C requires a graphical SDK with launchers and notices, CMake, and a compiler. Rust also requires the installed crate sources, Cargo and rustc. Retain ownership markers for `.malvado/build` and `.malvado/rust`, and the configuration and artifact locations that existing callers use. |
+| `export [PATH]`, `export --app [--id ID] [PATH]` | Defaults to `dist/game` or `dist/game.app`. Bundles are macOS-only and use the existing bundle name and ID validation. The export launcher is chosen by project language. Preserve project, source, and build-tree exclusions per language, root reservations, required notices, and rejection of links and special files. Keep exclusive publication and cleanup of owned temporary files. An unsuccessful build cannot publish a stale binary. |
+| `export --target android-arm64 …` | The target selection comes first. On macOS and Linux, the CLI invokes the SDK's existing Python packager. Preserve APK and release AAB, target SDK and ELF/profile validation, Lua syntax checks, C/Rust builds, manifest options, staging rules, and unsigned, debug, or explicit signing as applicable. |
+| `doctor` | Reports Lua, CMake, Cargo, rustc, installed Rust sources, graphics, and the availability of export launchers and required notices. Missing optional capabilities still produce status 0. |
+| `fpg-export [--transparent-zero] INPUT OUTPUT` | Available when assets are built. Preserve indexed PNG and JSON output, transparency, and destination safety through the existing converter. Works without graphics. |
+| `help`, `-h`, `--help`, `--version` | Keep the aliases, status 0, the version sourced from CMake, and capability-aware help. |
+
+Ordinary success returns 0. Operation failures generally return 1 and
+command usage errors return 2. An ambiguous project returns 2. Managed
+native builds normalize compiler failures to 1. Lua can terminate with
+its own status, and C/Rust launch forwards the existing host process
+status. Keep command-specific errors in the parity fixtures, including
+diagnostics for invalid arguments, missing tools or SDK pieces,
+unmanaged directories, and unavailable export modes.
+
+Directory detection gives `main.lua` precedence over a complete C project
+(`main.c` and `CMakeLists.txt`). A `Cargo.toml` combined with either entry
+makes the project ambiguous. Explicit Lua file arguments bypass language
+detection. A build without installed graphical tooling has fewer discovery
+and build capabilities. Compare the graphical and headless variants.
+
+The authoring CLI resolves installed launchers, notices, Rust crates,
+LuaLS definitions, and Android tools from its executable and the SDK
+layout. On Windows it uses the UTF-8 application manifest and handles
+reparse points and command-line arguments through the existing native
+code. Preserve executable suffixes, path behavior, shell-free argument
+passing, and case-insensitive Windows reserved names. The Cargo child
+selects the rustc host and a separate target directory with
+`RUSTUP_AUTO_INSTALL=0` and `MALVADO_SDK_PREFIX`. Native game children receive
+`MALVADO_GAME_DIR`. Keep the caller's tool-discovery environment. The Rust
+Android packager also uses `MALVADO_ANDROID_NDK` and
+`MALVADO_ANDROID_RUNNER`; the installed wrapper forwards SDK paths, bundle
+tools, NDK and probe-runner options, manifest settings, and the names of
+signing password variables. Keep password values in the environment.
+The [Android reference](cli.md#android-apk-export-lua) and
+[packager parser](../../tools/android_export.py) detail the flags and constraints.
+
+[#27](https://github.com/jepemo/malvado/issues/27) and
+[#19](https://github.com/jepemo/malvado/issues/19) are closed and their language
+and asset-path contracts are included above.
+[#54](https://github.com/jepemo/malvado/issues/54) and
+[#55](https://github.com/jepemo/malvado/issues/55) were open at the spike.
+Check main again before cutover for doctor, IDE integration, and SDK update
+changes. The [project tools proposal](../roadmap/project-tools.md) remains
+the home for future tooling.
+
+## Prototype boundary
+
+- CMake invokes a separate, dependency-free Cargo crate when
+  `MALVADO_BUILD_CLI_SPIKE=ON` in a native desktop Lua build. It installs
+  `malvado-cli-spike` in the SDK binary directory and the existing
+  `malvado-run` in the SDK private executable directory. Paths use relative
+  GNUInstallDirs. C-only and cross builds skip the spike.
+- The Rust CLI locates the SDK metadata from its own executable and checks
+  the version. It invokes the companion by an absolute path derived from
+  that same executable. The companion owns the Lua VM, scheduler, graphics,
+  modules, and asset path resolution. On Unix the CLI replaces its process
+  with the runner. On Windows it starts a child and waits for its exit
+  code. Windows console control events and Unicode paths still need a
+  native verification run.
+- The companion accepts `[--headless] FILE` for launch and
+  `--check-lua FILE` for syntax. Both C command paths use the same
+  `luaL_loadfilex(..., "t")` implementation. This mode is private to
+  the opt-in build. Project detection and recursive traversal belong on
+  the Rust side. Test the cost of checking large trees before deciding
+  whether the helper needs a batch mode.
+- Keep FPG conversion in C behind a private helper mode when migrating
+  the command. Reuse the existing conversion entry point so palette
+  handling, validation, and failure cleanup have one implementation.
+  Defer an FFI boundary unless a measured process boundary cost warrants
+  it. The prototype tests the installed SDK metadata version. Before
+  cutover, define how to identify a mismatched companion and verify its
+  target and capabilities.
+- Continue using CMake for managed C builds, Cargo for Rust game builds,
+  and Python for Android packaging. Keep the host CLI crate independent
+  of the gameplay crates. The eventual host SDK build will require the
+  pinned Rust toolchain. Installed Lua authoring and launch must work
+  without build tools. Keep the private helper out of target runtimes
+  and exported games.
+
+## Reproduce and evaluate
+
+With the repository's CMake, Rust, and Python tools available, configure and
+install an opt-in build. CTest installs and relocates the SDK in a temporary
+directory and runs the prototype with an empty PATH. The C CLI creates the
+Lua project. The prototype checks its syntax and runs bounded Lua fixtures.
+
+```sh
+cmake -S . -B build-cli-spike -DCMAKE_BUILD_TYPE=Release -DMALVADO_BUILD_CLI_SPIKE=ON
+cmake --build build-cli-spike --config Release --parallel
+ctest --test-dir build-cli-spike -C Release -R '^(cli_project|cli_spike_installed)$' --output-on-failure
+mise run clean-builds
+```
+
+Use `-DMALVADO_VISUAL_TESTS=ON` with a display and run
+`ctest --test-dir build-cli-spike -C Release -R '^visual_cli_spike_installed$'`
+to check graphical launch. Use `-DMALVADO_BUILD_RAYLIB=OFF -DMALVADO_BUILD_ASSETS=OFF`
+for the minimal Lua SDK. The test covers spaces and Unicode in SDK and game
+paths, file and directory working directories, local modules, inherited
+environment, status 37, missing and incompatible metadata, no PATH
+fallback for the helper, and Unix SIGINT delivery. Syntax failure and
+lack of script side effects are tested separately.
+
+The macOS arm64 Release spike measured about 0.9 seconds for the first
+Cargo compilation. The prototype executable was 477,488 bytes and the
+Lua runner was 2,080,696 bytes. The existing C CLI was 2,099,864 bytes.
+Installing the two probe files alongside the C CLI added about 2.56 MB
+uncompressed. The prototype has about 110 lines of Rust and no external
+crate dependencies. The three main C authoring sources have about 1,500
+lines and cover the full command set. Repeat the build and size comparison
+on the parity candidate with the same profiles and capabilities.
+
+## Gate before replacement
+
+The proof of concept establishes the runner boundary on the verified host.
+CI runs the installed headless probe on Linux and Windows.
+Complete the following checks before switching production:
+
+1. Run the installed spike on Linux and Windows, including Windows console
+   interruption and UTF-8 paths. Verify a clean packaged SDK and the
+   installer with the helper layout. Confirm native C-only builds and
+   Android targets do not require host Cargo.
+2. Compare generated projects, language resolution, diagnostics, exit
+   statuses, build failures, and managed directories against the C CLI.
+   Run `cli_project`, `native_cli.cmake`, `rust_cli.py`, `windows_cli.py`,
+   `fpg_cli.py`, and installed SDK and installer checks. Add structured
+   template/configuration fixtures for escaping and cleanup.
+3. Compare actual native folders, macOS apps, and Android APK/AAB
+   workflows, including signatures, destination collisions, permissions,
+   link handling, and target SDK identity. Keep platform-specific
+   publication primitives where necessary. Use the existing emulator
+   checks and report physical-device limits.
+4. After parity, switch the public executable, remove superseded C
+   authoring code, and add the helper to the host SDK package gates.
+   Update source prerequisites, user documentation, the platform matrix,
+   installer and release instructions, and record full size, build, and
+   dependency comparisons.
