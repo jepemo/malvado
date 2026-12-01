@@ -16,7 +16,7 @@
 #include "malvado/malvado.h"
 #include "clock.h"
 #include "game_path.h"
-#include "process.h"
+#include "process_manager.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>

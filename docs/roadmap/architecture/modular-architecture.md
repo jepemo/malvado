@@ -489,7 +489,12 @@ per-process memory and scheduler cost before claiming benefit.
 **Promotion criteria:** no duplicate registry/scheduler; unchanged documented
 behavior; process-only consumer links without optional implementation objects;
 standard game works unchanged; reproducible measurements show the trade-off.
-Still open: which state family first and whether transform is intrinsic.
+**MOD1.1 evidence:** The [scheduler and retained-draw experiments](../research/mod1-scheduler-storage.md)
+show a process-only link with today's storage and compare three draw layouts.
+For MOD1.2, start with retained draw state in a lazy context-owned store keyed
+by process identity. Keep position, angle and scale shared for now. Follow the
+extraction order and check the dense-draw cost before promoting the seam to
+production. The experiment is not an optional SDK target or completion of MOD1.
 
 ### MOD2 — Optional native modules
 
