@@ -5,7 +5,7 @@ Status: proposal. No compatibility with a new runtime is certified.
 The first 2.0 release covers delivered capabilities with completed C/Lua/Rust
 alignment, CLI and platform verification. Historical profiles are comparison
 inputs, not a promise to implement their union. Further APIs are reviewed in the
-[future candidate catalog](../roadmap/api-candidates.md).
+[future candidate catalog](../roadmap/research/api-candidates.md).
 
 Breaking changes within 2.x remain possible until the owner explicitly requests
 a compatibility freeze. A candidate API review records that release's contracts;
@@ -60,7 +60,7 @@ The [alpha.6 family review](family-review.md) records the pinned inputs, deliver
 
 ## Formats and tools
 
-Classify FPG compatibility by variant and direction. Reading, conversion, and writing are separate capabilities. The [asset decision](../roadmap/asset-formats.md) preserves IDs, points, and palettes and proposes editable PNG+JSON without removing historical `file/graph` access. The [GUI](../roadmap/gui.md) presents only importers/exporters that exist in C services shared with the CLI. A viewer does not certify fidelity or support for every variant.
+Classify FPG compatibility by variant and direction. Reading, conversion, and writing are separate capabilities. The [asset decision](../roadmap/assets/asset-formats.md) preserves IDs, points, and palettes and proposes editable PNG+JSON without removing historical `file/graph` access. The [GUI](../roadmap/tools/gui.md) presents only importers/exporters that exist in C services shared with the CLI. A viewer does not certify fidelity or support for every variant.
 
 ## Per-symbol tracking record
 

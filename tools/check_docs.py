@@ -78,7 +78,8 @@ def documents():
     paths = [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "AGENTS.md", ROOT / "docs/README.md",
              ROOT / "bindings/rust/README.md", ROOT / "examples/README.md"]
     for directory in ("api", "site", "development", "roadmap", "versions", "changelog"):
-        paths.extend((ROOT / "docs" / directory).glob("*.md"))
+        paths.extend((ROOT / "docs" / directory).rglob("*.md") if directory == "roadmap" else
+                     (ROOT / "docs" / directory).glob("*.md"))
     paths.extend((ROOT / "examples/features").rglob("README.md"))
     return sorted(set(paths))
 

@@ -4,10 +4,10 @@
 
 The experimental Rust SDK supports named async processes, default spawning,
 direct self operations, process timing and a managed window loop. See
-[Rust processes](../api/rust-processes.md) and the
-[game migration guide](../development/rust-game-migration.md). The
-[C scheduler](../api/c-contract.md) still owns activation, process identity and
-safe-point cancellation. The [version plan](../versions/README.md) defines
+[Rust processes](../../api/rust-processes.md) and the
+[game migration guide](../../development/rust-game-migration.md). The
+[C scheduler](../../api/c-contract.md) still owns activation, process identity and
+safe-point cancellation. The [version plan](../../versions/README.md) defines
 release scope.
 
 ## Evaluate richer declarations

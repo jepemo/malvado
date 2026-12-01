@@ -2,7 +2,7 @@
 
 **Status:** architecture proposal, not an approved refactor or API contract.
 MOD0 evidence is pinned to [`dc29da8ea3834839774d5ed46b6121601d8115e2`](https://github.com/jepemo/malvado/tree/dc29da8ea3834839774d5ed46b6121601d8115e2).
-The [companion experiment report](modular-architecture-experiments.md)
+The [companion experiment report](../research/modular-architecture-experiments.md)
 contains commands, test results and measurements. This proposal does not claim
 that Malvado currently has a scheduler-only core or fully separable backend.
 
@@ -20,6 +20,33 @@ This is a recommendation for staged investigation, not a decision to implement
 these interfaces. A standard game should not need module setup. Selective
 builds, runtime availability, source namespaces and exported package contents
 are separate concerns and must be measured and described separately.
+
+## Provisional build profiles
+
+Use a small set of profiles to explain likely user needs, not a feature-key
+schema. Names and boundaries are illustrative; this proposal does not select
+configuration keys, ABI or capability storage.
+
+| Profile | Intended use | Candidate composition |
+| --- | --- | --- |
+| Default | The ordinary game path | Standard facade and the currently supported default services; no module setup by the game. |
+| Minimal | Process-only or headless tools and games | Core process behavior without a graphics backend; exact service closure needs implementation evidence. |
+| 2D | Ordinary graphical games | Default process behavior plus supported 2D graphics, input, assets and optional audio. |
+| 3D | Games using a future 3D runtime | 3D services and their declared dependencies; this is not a claim that Mode 9 is currently delivered. |
+| Headless | Tests, servers or batch tools | No window or renderer; retain only services that have a meaningful headless implementation. |
+
+These are not necessarily five separate binaries or mutually exclusive build
+targets. For each capability, record independently: whether it is available in
+the built SDK, whether it is initialized for this runtime, and whether the
+language facade exposes an import or API for it. CMake targets, Cargo features
+and Lua module tables can differ in syntax while describing the same available
+behavior. See issues [#92](https://github.com/jepemo/malvado/issues/92) and
+[#93](https://github.com/jepemo/malvado/issues/93) for related modular work.
+
+The MOD experiments are evidence about the current boundaries and candidate
+seams, not a mandate to adopt any particular profile, option name, ABI or
+storage mechanism. Keep the standard profile concise, prove a minimal consumer
+and test headless behavior before promising selective composition.
 
 ## Evidence and scope
 
@@ -81,7 +108,7 @@ installed SDK prefix, invokes CMake to build and probe native components, and
 checks that selected archives remain under that prefix. It is not simply a
 link to a Rust-bundled source tree. Its ABI/version checks are part of the SDK
 contract. Current Rust feature names are in
-[`Cargo.toml`](../../bindings/rust/malvado/Cargo.toml). The current CMake
+[`Cargo.toml`](../../../bindings/rust/malvado/Cargo.toml). The current CMake
 configuration has `MALVADO_BUILD_LUA`, `MALVADO_BUILD_RAYLIB` and
 `MALVADO_BUILD_ASSETS`; assets default on for Lua or raylib. The raylib target
 bundles window/drawing/input/audio integration, so its present target boundary
@@ -166,10 +193,10 @@ External dialogue, procedural-world, RPG, behavior-tree and similar gameplay
 frameworks should build on public process/capability APIs. They do not become
 scheduler responsibilities. Existing proposals should state their dependency
 on capability APIs, rather than importing new module dependencies into the
-scheduler: see [spatial attachments](spatial-attachments.md),
-[physics](physics.md), [graphics modes](graphics-modes.md),
-[live editing](live-editing.md), [project tools](project-tools.md),
-[distribution](../development/distribution.md), and
+scheduler: see [spatial attachments](../gameplay/spatial-attachments.md),
+[physics](../gameplay/physics.md), [graphics modes](../graphics/graphics-modes.md),
+[live editing](../tools/live-editing.md), [project tools](../tools/project-tools.md),
+[distribution](../../development/distribution.md), and
 [diagnostics #47](https://github.com/jepemo/malvado/issues/47).
 
 ### Target direction (provisional)
@@ -253,7 +280,7 @@ input when a window exists, calls `mv_process_tick`, invalidates dead Lua
 handles, services audio, advances fade and syncs process/camera views
 (`bindings/lua/runtime.c:5009–5041`). Its outer loop controls clock catch-up,
 frame drawing and wait (`runtime.c`, runner loop; see
-[runner timing](../api/runner-timing.md)). The C scheduler sorts by priority,
+[runner timing](../../api/runner-timing.md)). The C scheduler sorts by priority,
 skips killed and non-running processes, and stops dispatch on a process error.
 It retires handles and releases queued messages, animation, graphics and draw
 commands before each process destructor; it releases generic owner references
@@ -323,8 +350,8 @@ not an audio-only backend. Malvado currently calls audio functions from the
 same adapter as window and drawing functions; removing raylib audio would
 first require an adapter seam or explicit unavailable-service behavior.
 
-Current examples: [`examples/c/messages/main.c`](../../examples/c/messages/main.c)
-is a process-only consumer; [`examples/catch/c/main.c`](../../examples/catch/c/main.c)
+Current examples: [`examples/c/messages/main.c`](../../../examples/c/messages/main.c)
+is a process-only consumer; [`examples/catch/c/main.c`](../../../examples/catch/c/main.c)
 is a standard windowed game. A future target could preserve default composition
 and let advanced users select components:
 
@@ -351,9 +378,9 @@ errors and explain unavailable capability errors; do not make safe APIs
 silently disappear without useful diagnostics. Publication work (#81–83)
 must account for the installed-SDK path versus source-built native code.
 
-The current [process-only counter](../../bindings/rust/malvado/examples/counter.rs)
+The current [process-only counter](../../../bindings/rust/malvado/examples/counter.rs)
 uses `Game::new()`, `spawn` and manual `tick()` calls. The current [windowed
-Hello game](../../examples/rust/hello.rs) uses `Game::windowed()`, `spawn` and
+Hello game](../../../examples/rust/hello.rs) uses `Game::windowed()`, `spawn` and
 the managed `run()` loop with `graphics` enabled. Keep those authoring paths.
 A selective build could declare only collision (provisional):
 
@@ -362,7 +389,7 @@ malvado = { version = "...", default-features = false, features = ["collision"] 
 ```
 
 Runnable baselines and current ergonomics are in `bindings/rust/malvado/examples/`
-and [Rust process docs](../api/rust-processes.md). `graphics` currently also
+and [Rust process docs](../../api/rust-processes.md). `graphics` currently also
 gates backend-related services; untangling this is a measured follow-up, not
 assumed behavior.
 
@@ -376,11 +403,11 @@ load a second VM or scheduler because a submodule was required. Specify whether
 require exposes a linked capability or initializes it, and give a clear error
 when a function is unavailable. External Lua and a loadable Lua module need
 separate Lua ABI/version and ownership checks (see distribution's
-[external Lua module](../development/distribution.md#optional-external-lua-module)
+[external Lua module](../../development/distribution.md#optional-external-lua-module)
 and proposals #81–83). `require` semantics do not determine binary footprint.
 
-Current process-only example: [`examples/c/processes/main.lua`](../../examples/c/processes/main.lua);
-current standard game entry point: [`examples/c/timing-game/main.lua`](../../examples/c/timing-game/main.lua).
+Current process-only example: [`examples/c/processes/main.lua`](../../../examples/c/processes/main.lua);
+current standard game entry point: [`examples/c/timing-game/main.lua`](../../../examples/c/timing-game/main.lua).
 The standard require path is registered with `luaL_requiref(L, "malvado",
 open_module, 0)` in `bindings/lua/runtime.c:7573` and in host setup near 7658.
 `open_module` registers a broad set of process, graphics, input, audio and
@@ -426,8 +453,8 @@ Desktop export packages a selected player and assets; Android uses an
 architecture-specific native shared library/activity and platform packaging;
 Wasm has different toolchain and browser constraints. Do not assume one
 linking/export mechanism works on all three. Link the
-[distribution guide](../development/distribution.md),
-[project tools](project-tools.md) and [WebAssembly proposal](webassembly.md).
+[distribution guide](../../development/distribution.md),
+[project tools](../tools/project-tools.md) and [WebAssembly proposal](../platforms/webassembly.md).
 
 External Rust crates and Lua libraries can depend on the core or a selected
 capability if public headers, safe APIs, version policy, notices and runtime
@@ -514,7 +541,7 @@ export's required runtime closure, without scanning Lua source.
 **Boundary/dependency:** native build systems remain authoritative for C and
 Rust; CLI validates declared project requirements and packages an available
 profile. Depends on MOD2/MOD3 and current
-[distribution](../development/distribution.md) / [project tools](project-tools.md).
+[distribution](../../development/distribution.md) / [project tools](../tools/project-tools.md).
 
 **Migration/tests:** preserve the existing default author workflow; test clean
 offline and online resolution, ABI/version errors, license notices, export

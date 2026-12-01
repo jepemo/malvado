@@ -158,7 +158,7 @@ for physical device coverage.
 
 ## Future project tools
 
-The [project tools proposal](../roadmap/project-tools.md) covers project
+The [project tools proposal](../roadmap/tools/project-tools.md) covers project
 metadata, additional templates, SDK selection and integrations with the
 graphical workshop.
 

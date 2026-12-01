@@ -1,7 +1,7 @@
 # Visual properties, effects and shaders
 
 Status: future proposal. Nothing on this page is implemented or assigned a
-release. The [roadmap promotion rule](README.md#promotion-into-a-release) applies:
+release. The [roadmap promotion rule](../README.md#promotion-into-a-release) applies:
 reevaluate the API and technical design before implementation. Prefer a simpler,
 consistent solution when actual architecture and game needs justify it.
 
@@ -122,6 +122,81 @@ checks and graphics checks on their claimed platforms before promotion.
 ## Shared live workflow
 
 Coordinate shader/resource reload and editor parameter views with the
-[malvado-gui live workflow](live-editing.md). Asset and shader reload do not replace
+[malvado-gui live workflow](../tools/live-editing.md). Asset and shader reload do not replace
 process code or suspended execution state. Runtime parameter editing precedes
 code reload and does not require declarative scenes.
+
+## Related graphics candidates
+
+### Particles: process ownership and rendering route
+
+A process-owned emitter is a candidate for effects such as a debris burst when
+an actor dies. Candidate controls include spawn rate or burst count, lifetime,
+position/area, direction and speed ranges, acceleration, size/color/alpha over
+life, rotation, texture/graph, looping, seed, pause/stop, and local/world
+emission space. Define bounds, capacity limits, overflow behavior, deterministic
+seeding, and whether stopping emission lets existing particles finish. These
+are requirements to evaluate, not an API.
+
+Two routes remain open: represent particles as ordinary processes (simple
+process semantics and per-particle behavior, but potentially high scheduling
+and draw cost), or batch particles inside an emitter process (lower overhead,
+but less individual process identity and more renderer-specific limits). A
+2D route can use graph/image particles and ordered draws. A 3D route needs
+Mode 9 model/mesh, depth, camera, material and transparency contracts first;
+do not imply that 2D batch support provides 3D simulation. Decide whether
+emitters are attached to a process and cleaned up with it, or may be retained
+independently with explicit handles. Coordinate with [Mode 9](graphics-modes.md)
+and the [process lifecycle](../assets/scenes-and-prefabs.md#identity-lifecycle-and-ownership).
+
+### Render targets, chains, masks and cameras
+
+Render targets and effect chains are distinct from an individual process
+effect. A provisional split-screen use case renders each player view to a
+separate target, then composites both views. A minimap can render a world view
+to a smaller target while the main camera renders the play area. A HUD can be
+drawn after world composition so it remains crisp and is not included in the
+world post-process chain. The existing V4 experiment is the relevant staging
+point; do not jump to a general-purpose render graph.
+
+Define target ownership (camera-owned versus explicitly retained handle),
+resize/recreation behavior, format and dimensions, pass order, failure cleanup,
+and who releases intermediate targets. Camera masks can select visible process
+categories; they do not define depth testing, transparent sorting or draw order.
+Consider distinct mask use cases such as excluding HUD from the minimap or
+including a player marker only in the minimap. Keep visibility filtering
+separate from camera depth and composition. Lighting/material systems remain
+separate proposals and are not dependencies for the simplest 2D target.
+
+### Picking, viewports, gizmos and visual checks
+
+Picking maps a pointer position in a viewport to a candidate visible object.
+Define which viewport/camera owns the input, coordinate conversion, clipping,
+overlap/tie ordering, masks, and whether results are process references or
+copied identifiers. A split-screen click must identify the viewport first; a
+minimap click may map to world coordinates rather than select a process. Picking
+must not create a second object identity or alter gameplay collision rules.
+
+Editor gizmos (selection bounds, axes, handles) should be an optional tools
+consumer of camera/viewport and transform data. Specify draw order and cleanup
+without changing game state. Visual regression needs fixed assets, viewport,
+backend, color/output settings and tolerances; tests should distinguish expected
+pixel differences across backends. Headless checks can validate command/state
+behavior, but cannot claim rendered pixel verification without a renderer.
+Ownership of snapshots and temporary targets must be explicit.
+
+### Animation staging
+
+Stage 1 should build on current frame selection: named clips and playback
+controls, with bounded events such as `footstep` for a named `run` clip. Define
+clock source, event ordering (including skipped/looped frames), interruption,
+and who owns the clip/resource. Stage 2 can evaluate transitions and blending
+between clips. Stage 3 may consider state/animation graphs and skeleton/bone
+animation only after model import and transform contracts exist. Code-driven
+frame selection remains an alternative for small games; a clip-and-event
+catalog is simpler than a visual graph authoring system. External-tool import
+is optional; see [asset formats](../assets/asset-formats.md) and
+[external tool integration](../tools/external-tool-integration.md).
+
+These are candidates, not current behavior. Coordinate applicable graphics
+work with #35 (A2–A5); do not infer scope or acceptance from those labels alone.

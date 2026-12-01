@@ -1,29 +1,108 @@
 # Future feature roadmap
 
-Each proposal describes a possible feature or research topic. Its document
-holds the design, dependencies and verification ideas.
+This roadmap maps research, proposals, and open work by domain. A roadmap entry
+is not a promise or a delivered feature. Issues track requested work; version
+pages define approved delivery scope; research records evidence and options.
+Many topics linked below are pending coordination with their open issues and do
+not have a proposal document yet.
 
-## Proposal index
+## Domain map
 
-| Proposal | Goal | Current state and dependencies |
+| Domain | Topics | Status and issue coordination |
 | --- | --- | --- |
-| [WebAssembly / HTML5 export](webassembly.md) | Export games to static web hosting through the existing CLI | C runtime proof, then C/Lua export and browser reliability. Rust needs a separate toolchain proof. |
-| [Rust API Ergonomics and DIV-Style Processes](rust-ergonomics.md) | Managed gameplay and named async functions over the owned-future adapter | Baseline delivered in the current tree. Typed declarations remain research. |
-| [API candidate catalog](api-candidates.md) | Review historical calls and select useful modern capabilities | Existing pinned Bennu catalogs; DIV/Fénix coverage gaps are explicit. No blanket implementation selection. |
-| [Visual properties, effects and shaders](visual-effects.md) | Small process effects, reusable shaders, then camera effects | Proposal; requires completed shared process drawing and resource ownership. |
-| [Optional 2D and 3D process physics](physics.md) | Add simulation as a process capability while retaining lightweight collision APIs | Unassigned P1–P5; backend proof, integrated 2D, selected helpers, then scene-dependent 3D and optional tooling. [Library comparison](physics-libraries.md). |
-| [Spatial attachments](spatial-attachments.md) | Explicit relative transforms and named visual points | Proposal; separate from delivered creator/owner genealogy. |
-| [malvado-gui live editing, scenes and reload](live-editing.md) | Inspect/edit processes, reload assets, author/reconcile flat scenes and evaluate code reload | Dependency milestones E1–E7; native state remains authoritative. No version assigned. |
-| [Examples and minigames](examples.md) | Build a useful aligned C/Lua/Rust teaching catalog | Proposal; depends on delivered APIs and installed CLI workflows. |
-| [Modes 7, 8 and 9](graphics-modes.md) | Perspective floors, sectors and a bounded 3D renderer | Existing design proposal; no fixed release numbers or complete 3D-engine promise. |
-| [Graphical workshop](gui.md) | Projects, assets, process inspection and export | Existing proposal and experimental G0 tooling; production editor is not delivered. |
-| [Project tools](project-tools.md) | Project metadata, templates and SDK selection | Reuse the existing CLI and define one project workflow before adding commands. |
-| [MOD0–MOD5 modular architecture](modular-architecture.md) | Research an incremental path to a small shared process core and selectable capabilities | MOD0 evidence is pinned to `dc29da8`; proposal only. Keep the standard facade; no full scheduler/backend separation or public plugins are approved. |
-| [Asset extensions](asset-formats.md) | Additional Aseprite metadata, formats, FPG writing and runtime archives | Candidates; each format/direction requires a fidelity and ownership review. |
-| [Documentation](#documentation) | Teach Malvado through learning guides, tutorials, and runnable examples | The public site uses Astro and Starlight. See the [website guide](../website/README.md). |
-| [External Lua module and LuaRocks](../development/distribution.md#optional-external-lua-module) | Let projects use Malvado from an existing Lua interpreter | Requires a loadable C binding, Lua ABI checks and a tested rockspec. |
-| LuaJIT evaluation | Measure a possible alternative Lua runtime | Research only; compare scheduler, coroutine cleanup, language/C API, memory, assets, exports and real game workloads before any runtime decision. |
-| iOS feasibility | Evaluate another deployment target | Research only; toolchain, distribution, signing and device evidence are required before scheduling support. |
+| [Architecture](architecture/) | [Modular architecture](architecture/modular-architecture.md), [Property metadata](architecture/property-metadata.md), [Runtime concurrency](architecture/runtime-concurrency.md), [Rust ergonomics](architecture/rust-ergonomics.md) | Research/proposals only. Modular work #92/#93 and #110–112; concurrency and metadata need scoped evidence. |
+| [Research](research/) | [Research index and template](research/README.md), [BennuGD](research/bennugd.md), [Halley](research/halley.md), [Crown](research/crown.md), [Bevy](research/bevy.md), [Modular experiments](research/modular-architecture-experiments.md), [Physics libraries](research/physics-libraries.md), [API candidates](research/api-candidates.md) | Evidence and candidate review, not delivery commitments. API candidates coordinate #31–39, #43, #46; physics work #36/#38. |
+| [Graphics](graphics/) | [Visual effects](graphics/visual-effects.md), [Graphics modes](graphics/graphics-modes.md) | Proposals; #35 coordinates graphics candidates A2–A5. |
+| [Gameplay](gameplay/) | [Physics](gameplay/physics.md), [Spatial attachments](gameplay/spatial-attachments.md), [Input](gameplay/input.md), [Audio](gameplay/audio.md), [Timelines](gameplay/timelines.md), [Localization](gameplay/localization.md), [Observers](gameplay/observers.md) | Proposals; #36/#38 coordinate physics and attachments; #42 input, #40 audio and #41 timing remain pending. |
+| [Assets](assets/) | [Asset formats](assets/asset-formats.md), [Scenes and prefabs](assets/scenes-and-prefabs.md) | Proposals; #39, #44, #45 coordinate persistence, archives, dynamic libraries, and video. |
+| [Tools](tools/) | [External tool integration](tools/external-tool-integration.md), [GUI](tools/gui.md), [Live editing](tools/live-editing.md), [Runtime protocol](tools/runtime-protocol.md), [Diagnostics](tools/diagnostics.md), [Project tools](tools/project-tools.md) | Proposals/research; #47 coordinates instrumentation and diagnostics. #85 live editing; #93/#55/#54 project tools; #98 examples/GUI. |
+| [Platforms](platforms/) | [WebAssembly](platforms/webassembly.md) | Proposal; validate platform capability before scheduling. |
+| Examples | [Examples and minigames](examples.md) | Proposal; #98 coordinates with GUI. |
+
+## Cross-domain proposals and evaluations
+
+| Topic | Goal | Status and dependencies |
+| --- | --- | --- |
+| [Native process inspection](architecture/property-metadata.md) | Inspect process state through native, language-neutral data | Proposal; coordinate with [runtime protocol](tools/runtime-protocol.md); retain the C core and process scheduler. |
+| iOS feasibility | Establish whether a supported iOS target is practical | Research only; toolchain, signing, distribution and device evidence first. |
+| LuaJIT evaluation | Measure a possible alternate Lua runtime | Research only; scheduler, coroutine cleanup, ABI, memory and game workloads. |
+| [External Lua module and LuaRocks](../development/distribution.md#optional-external-lua-module) | Use Malvado from an existing Lua interpreter | Proposal; loadable C binding, Lua ABI checks and tested rockspec. |
+
+Other pending coordination includes #39 persistence, #40 advanced audio,
+#43 dynamic palettes, and #46 networking. Do not treat an issue reference as
+evidence that a topic is implemented or documented here. Historical issue
+references are retained in the mapping below for traceability.
+
+## Issue-to-topic migration map
+
+Flat roadmap paths were removed. The following table maps them to their new
+locations, relative to `docs/roadmap/`. Unchanged fragments belong to the new
+path (for example, [GUI process instrumentation](tools/gui.md#g2-process-instrumentation)).
+The former `live-editing.md#e1-live-built-in-property-editing` fragment was
+renamed to [E1: live inspection and built-in property editing](tools/live-editing.md#e1-live-inspection-and-built-in-property-editing).
+
+| Former file | Canonical file |
+| --- | --- |
+| `api-candidates.md` | [research/api-candidates.md](research/api-candidates.md) |
+| `asset-formats.md` | [assets/asset-formats.md](assets/asset-formats.md) |
+| `graphics-modes.md` | [graphics/graphics-modes.md](graphics/graphics-modes.md) |
+| `gui.md` | [tools/gui.md](tools/gui.md) |
+| `live-editing.md` | [tools/live-editing.md](tools/live-editing.md) |
+| `modular-architecture-experiments.md` | [research/modular-architecture-experiments.md](research/modular-architecture-experiments.md) |
+| `modular-architecture.md` | [architecture/modular-architecture.md](architecture/modular-architecture.md) |
+| `physics-libraries.md` | [research/physics-libraries.md](research/physics-libraries.md) |
+| `physics.md` | [gameplay/physics.md](gameplay/physics.md) |
+| `project-tools.md` | [tools/project-tools.md](tools/project-tools.md) |
+| `rust-ergonomics.md` | [architecture/rust-ergonomics.md](architecture/rust-ergonomics.md) |
+| `spatial-attachments.md` | [gameplay/spatial-attachments.md](gameplay/spatial-attachments.md) |
+| `visual-effects.md` | [graphics/visual-effects.md](graphics/visual-effects.md) |
+| `webassembly.md` | [platforms/webassembly.md](platforms/webassembly.md) |
+
+| Issue | Topic mapping |
+| --- | --- |
+| #110–112 | Modular architecture and modular experiments |
+| #98 | Examples and GUI |
+| #93, #55, #54 | Project tools |
+| #85 | Live editing |
+| #47 | GUI process instrumentation; live editing; diagnostics (pending coordination) |
+| #46 | Networking (pending); API candidates |
+| #45 | Asset formats: video (pending coordination) |
+| #44 | Asset formats: dynamic libraries (pending coordination) |
+| #43 | Dynamic palettes (pending); API candidates |
+| #42 | Advanced input (pending) |
+| #41 | Timing (pending) |
+| #40 | Advanced audio (pending) |
+| #39 | API candidates, asset formats, live editing, persistence (pending), project tools |
+| #38 | Advanced collision (pending), API candidates, navigation (pending), physics |
+| #37 | API candidates, navigation (pending) |
+| #36 | API candidates, physics, spatial attachments |
+| #35 | API candidates, graphics modes, live editing, visual effects |
+| #31–34 | API candidates and relevant domain topics; exact topic coordination remains pending |
+
+This mapping does not change issue status or scope. Coordinate pending topics
+with the relevant issue before creating new roadmap documents.
+
+## Proposal status and maintenance
+
+Mark each proposal as research, proposed, approved for a version, delivered, or
+superseded. Keep delivered behavior in the public API documentation; a roadmap
+proposal is not its source of truth. When status changes, record the evidence
+and update the domain map. Preserve historical upstream revision URLs when they
+identify the source of past research; update repository links to canonical
+domain paths.
+
+Keep the roadmap concise. Put detailed evidence in research notes and approved
+delivery scope in version plans. Do not mark the topics in linked open issues
+as delivered merely because an issue exists.
+
+### Proposal template
+
+- **Status:** Research, proposal, approved version, delivered, or superseded.
+- **Goal:** The user problem and intended outcome.
+- **Current boundary:** What the engine supports now and what remains unavailable.
+- **Options and trade-offs:** Evidence, dependencies, and alternatives.
+- **Acceptance:** Observable behavior and tests required before delivery.
+- **Coordination:** Related issues and version plan, if any.
 
 ## Documentation
 
@@ -38,9 +117,6 @@ for new and updated documentation.
   [runtime graphics libraries](https://github.com/jepemo/malvado/issues/44)
   as those APIs become available.
 - Build on the [Dodge! tutorial](../site/tutorials/dodge.md) with future tutorials.
-  Explore Asteroids for rotation and wraparound, a platformer for jumping
-  and terrain, a top-down adventure for rooms and interaction, and a
-  shoot 'em up for waves and projectiles.
 - Expand the [examples catalog](https://github.com/jepemo/malvado/issues/68).
 - Apply the function template across the Lua API reference in [#70](https://github.com/jepemo/malvado/issues/70).
 - Enforce reference coverage, runnable examples, and website checks in CI in [#71](https://github.com/jepemo/malvado/issues/71).
@@ -66,7 +142,7 @@ Add these lessons after their engine behavior and runnable examples can be verif
   those indices. Verify a palette API before presenting the effect as supported.
 - Easing curves and particles. Verify the APIs and choose an example that
   shows how each affects gameplay or drawing.
-- In-browser game execution. Follow the [WebAssembly roadmap](webassembly.md)
+- In-browser game execution. Follow the [WebAssembly roadmap](platforms/webassembly.md)
   for running Malvado games in a browser.
 
 ## Promotion into a release

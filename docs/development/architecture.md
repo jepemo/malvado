@@ -35,6 +35,41 @@ graphics and audio services used by graphical games.
 The [authoring CLI](authoring-cli.md) invokes the native Lua runtime from
 the SDK. The gameplay bindings continue to share the C scheduler.
 
+## Progressive disclosure and layers
+
+Keep the first game path direct: create processes, give them behavior, and use
+the standard runtime. Introduce optional capabilities and authoring layers only
+when a game needs them. A game must remain code-first; no compiler, GUI, scene
+format or editor is mandatory.
+
+The process is the primary identity and unit of behavior, scheduling, lifetime,
+ownership and messaging. Add properties or focused capabilities to processes
+without replacing that model with an ECS, a node hierarchy or another
+scheduler. Graphics, audio, physics, input, assets, diagnostics and future 2D
+or 3D services may be optional modules when their boundaries and platform
+support are clear. A module's presence in a build, runtime activation and
+language-level import are separate facts.
+
+Keep one native behavior and expose it through idiomatic C, Lua and Rust APIs.
+Their names and syntax can differ; ownership, lifecycle and observable behavior
+must be clear. Before creating a new project or asset format, editor or service,
+check whether an existing tool or format meets the need. Extend or integrate it
+when that is simpler than replacing it.
+
+Design boundaries so future concurrency can be safe: use explicit ownership,
+immutable snapshots and bounded work. Do not add parallel process execution or
+extra runtime threads until measured workloads justify them and ordering,
+resource access and shutdown are specified. Validate architecture with real
+arcade, Mode 9 and adventure game designs, including lifecycle and failure
+tests, rather than a framework diagram alone. These principles guide proposals;
+they do not claim that optional modules or parallel execution are implemented.
+
+See the proposals for [custom process property metadata](../roadmap/architecture/property-metadata.md),
+[runtime concurrency](../roadmap/architecture/runtime-concurrency.md),
+[scenes and prefabs](../roadmap/assets/scenes-and-prefabs.md),
+[runtime protocol](../roadmap/tools/runtime-protocol.md) and
+[diagnostics](../roadmap/tools/diagnostics.md).
+
 ## Process adapters
 
 C hosts drive the context and keep state in callbacks. The [C process

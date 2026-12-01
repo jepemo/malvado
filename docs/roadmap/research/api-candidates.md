@@ -2,20 +2,20 @@
 
 Status: evaluation backlog, not a Malvado API specification or a release gate.
 No row below selects an implementation or a version. Apply the
-[proposal reevaluation rule](README.md#promotion-into-a-release) before promotion.
+[proposal reevaluation rule](../README.md#promotion-into-a-release) before promotion.
 
 ## Catalog available now
 
-The [complete pinned call inventory](../api/inventory.md) contains **1,108
+The [complete pinned call inventory](../../api/inventory.md) contains **1,108
 function/overload declarations**: 492 BennuGD classic and 616 BennuGD2, with 629
-distinct names across the two snapshots. The [machine-readable catalog](../api/catalog.json)
+distinct names across the two snapshots. The [machine-readable catalog](../../api/catalog.json)
 also preserves constants, variable blocks, conditional branches, signatures and
 source links. Reuse those records instead of copying or renaming every overload
 into a speculative modern API. The module index below links every call-bearing
 module. Counts are declarations, not verified behavior or missing Malvado calls.
 
-The [delivered family selection](../api/family-review.md) and
-[current C inventory](../api/current-c-api.md) remain authoritative for today's
+The [delivered family selection](../../api/family-review.md) and
+[current C inventory](../../api/current-c-api.md) remain authoritative for today's
 scope. A historically familiar name does not establish C/Lua/Rust equivalence.
 
 ## Reference coverage and gaps
@@ -24,14 +24,14 @@ scope. A historically familiar name does not establish C/Lua/Rust equivalence.
 | --- | --- | --- |
 | BennuGD classic | All 45 export headers at `d49f71891f38db9bbf08c0f6f0002007f564a03c` | Per-overload semantics, fields, conditions and behavior examples. |
 | BennuGD2 | All 10 export headers at `baf8dc1b744d47dae58fc20c139dd44656907911` | Same; use as the main modern comparison, not a replacement for classic differences. |
-| DIV Games Studio | [Pinned research](../api/research.md) identifies revision `77556912335d0a1b0efea855d4eb2490cf382128` | Extract original help/runtime calls, process language operations and fields; map additions/differences by source. Not yet a complete DIV catalog. |
-| Fénix | [Research and source distributions](../api/research.md) identify historical material | Pin an actual source archive and hash before asserting coverage; audit calls and fields, including differences from Bennu. No complete Fénix snapshot is currently cataloged. |
+| DIV Games Studio | [Pinned research](../../api/research.md) identifies revision `77556912335d0a1b0efea855d4eb2490cf382128` | Extract original help/runtime calls, process language operations and fields; map additions/differences by source. Not yet a complete DIV catalog. |
+| Fénix | [Research and source distributions](../../api/research.md) identify historical material | Pin an actual source archive and hash before asserting coverage; audit calls and fields, including differences from Bennu. No complete Fénix snapshot is currently cataloged. |
 | PixTudio/extensions | Research candidates | Select a revision and use case before adding exports. They are not automatically part of the catalog. |
 
 The current inventory is complete for the cited Bennu export headers, **not** for
 the union of DIV/Fénix/Bennu runtimes, language constructs and third-party DLLs.
 Preserve this boundary until source-backed extraction closes the gaps. The
-[manifest](../api/upstream-manifest.json) and [reproduction guide](../api/upstream.md)
+[manifest](../../api/upstream-manifest.json) and [reproduction guide](../../api/upstream.md)
 record provenance; historical approximate lists are not semantic specifications.
 
 ## Capability review queue
@@ -58,7 +58,7 @@ The full overload lists and conditions remain in the linked inventory.
 | Network/debug/services | NET_*/socket operations, DEBUG, ads/IAP; FLIC/CD-ROM historical services | Low-priority research; portability, service ownership, obsolete formats and credentials need justification. |
 | Raw memory/cryptography | ALLOC/CALLOC/REALLOC/FREE, MEM_*, CRYPT_* | Usually language/established-library responsibilities; no unsafe pointer API selected for Lua/Rust. |
 
-Additional modern candidates include [live property editing, asset reload, flat scenes and reconciliation](live-editing.md), plus fundamental alpha/tint/blend properties,
+Additional modern candidates include [live property editing, asset reload, flat scenes and reconciliation](../tools/live-editing.md), plus fundamental alpha/tint/blend properties,
 process/camera effects, named point queries, explicit spatial links, bounded 3D
 resources and editor consumers. Their provisional APIs are in the linked feature
 proposals, not in the historical export inventory.
@@ -70,7 +70,7 @@ return type and conditional context. Classify it as already covered, adapted,
 standard-library alternative, candidate, declined or needing research. Record
 semantics, units, ranges/defaults, errors, ownership, side effects, platform
 availability, differences, a real game use case and C/Lua/Rust verification.
-Use the existing [per-symbol record](../api/compatibility.md#per-symbol-tracking-record)
+Use the existing [per-symbol record](../../api/compatibility.md#per-symbol-tracking-record)
 when a decision is made; do not change generated `not_assessed` records to imply
 approval. The alpha.6 exclusion remains valid for the first 2.0 release even when
 an excluded capability appears here as future research.
@@ -86,43 +86,43 @@ overloads. Constants and variable-only modules remain in catalog.json.
 
 | Reference/module | Declarations | Complete call list |
 | --- | --- | --- |
-| bennugd1/mod_blendop | 10 | [All calls](../api/inventory.md) |
-| bennugd1/mod_cd | 10 | [All calls](../api/inventory.md) |
-| bennugd1/mod_crypt | 6 | [All calls](../api/inventory.md) |
-| bennugd1/mod_debug | 1 | [All calls](../api/inventory.md) |
-| bennugd1/mod_dir | 10 | [All calls](../api/inventory.md) |
-| bennugd1/mod_draw | 17 | [All calls](../api/inventory.md) |
-| bennugd1/mod_effects | 4 | [All calls](../api/inventory.md) |
-| bennugd1/mod_file | 22 | [All calls](../api/inventory.md) |
-| bennugd1/mod_flic | 16 | [All calls](../api/inventory.md) |
-| bennugd1/mod_grproc | 8 | [All calls](../api/inventory.md) |
-| bennugd1/mod_joy | 34 | [All calls](../api/inventory.md) |
-| bennugd1/mod_key | 1 | [All calls](../api/inventory.md) |
-| bennugd1/mod_m7 | 6 | [All calls](../api/inventory.md) |
-| bennugd1/mod_map | 142 | [All calls](../api/inventory.md) |
-| bennugd1/mod_math | 18 | [All calls](../api/inventory.md) |
-| bennugd1/mod_mathi | 18 | [All calls](../api/inventory.md) |
-| bennugd1/mod_mem | 24 | [All calls](../api/inventory.md) |
-| bennugd1/mod_path | 3 | [All calls](../api/inventory.md) |
-| bennugd1/mod_proc | 10 | [All calls](../api/inventory.md) |
-| bennugd1/mod_rand | 2 | [All calls](../api/inventory.md) |
-| bennugd1/mod_regex | 4 | [All calls](../api/inventory.md) |
-| bennugd1/mod_say | 2 | [All calls](../api/inventory.md) |
-| bennugd1/mod_screen | 12 | [All calls](../api/inventory.md) |
-| bennugd1/mod_scroll | 8 | [All calls](../api/inventory.md) |
-| bennugd1/mod_sort | 5 | [All calls](../api/inventory.md) |
-| bennugd1/mod_sound | 32 | [All calls](../api/inventory.md) |
-| bennugd1/mod_string | 27 | [All calls](../api/inventory.md) |
-| bennugd1/mod_sys | 2 | [All calls](../api/inventory.md) |
-| bennugd1/mod_text | 20 | [All calls](../api/inventory.md) |
-| bennugd1/mod_time | 3 | [All calls](../api/inventory.md) |
-| bennugd1/mod_video | 7 | [All calls](../api/inventory.md) |
-| bennugd1/mod_wm | 8 | [All calls](../api/inventory.md) |
-| bennugd2/libmod_ads | 13 | [All calls](../api/inventory.md) |
-| bennugd2/libmod_debug | 1 | [All calls](../api/inventory.md) |
-| bennugd2/libmod_gfx | 241 | [All calls](../api/inventory.md) |
-| bennugd2/libmod_iap | 7 | [All calls](../api/inventory.md) |
-| bennugd2/libmod_input | 47 | [All calls](../api/inventory.md) |
-| bennugd2/libmod_misc | 209 | [All calls](../api/inventory.md) |
-| bennugd2/libmod_net | 10 | [All calls](../api/inventory.md) |
-| bennugd2/libmod_sound | 88 | [All calls](../api/inventory.md) |
+| bennugd1/mod_blendop | 10 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_cd | 10 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_crypt | 6 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_debug | 1 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_dir | 10 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_draw | 17 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_effects | 4 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_file | 22 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_flic | 16 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_grproc | 8 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_joy | 34 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_key | 1 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_m7 | 6 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_map | 142 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_math | 18 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_mathi | 18 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_mem | 24 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_path | 3 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_proc | 10 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_rand | 2 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_regex | 4 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_say | 2 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_screen | 12 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_scroll | 8 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_sort | 5 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_sound | 32 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_string | 27 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_sys | 2 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_text | 20 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_time | 3 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_video | 7 | [All calls](../../api/inventory.md) |
+| bennugd1/mod_wm | 8 | [All calls](../../api/inventory.md) |
+| bennugd2/libmod_ads | 13 | [All calls](../../api/inventory.md) |
+| bennugd2/libmod_debug | 1 | [All calls](../../api/inventory.md) |
+| bennugd2/libmod_gfx | 241 | [All calls](../../api/inventory.md) |
+| bennugd2/libmod_iap | 7 | [All calls](../../api/inventory.md) |
+| bennugd2/libmod_input | 47 | [All calls](../../api/inventory.md) |
+| bennugd2/libmod_misc | 209 | [All calls](../../api/inventory.md) |
+| bennugd2/libmod_net | 10 | [All calls](../../api/inventory.md) |
+| bennugd2/libmod_sound | 88 | [All calls](../../api/inventory.md) |

@@ -1,7 +1,7 @@
 # WebAssembly and HTML5 export
 
 Status: feasibility proposal, researched on 2026-11-16. See
-[selecting work](README.md#promotion-into-a-release) for how this proposal can enter
+[selecting work](../README.md#promotion-into-a-release) for how this proposal can enter
 a release.
 
 ## Outcome and feasibility
@@ -23,9 +23,9 @@ assessment, not a tested port. Rust needs a separate toolchain proof.
 | `tools/cli/` contains the Rust project, build and export commands | Extend these paths with target selection and a web toolchain, without a separate user tool. Current exports target the host. |
 | `bindings/rust/malvado-sys/build.rs` rejects cross-compilation and probes an installed native SDK; the safe adapter uses owned futures | A Rust target needs cross-SDK discovery and validation, not just a Cargo flag. Keep future polling inside the C scheduler. |
 
-See [architecture](../development/architecture.md), [CLI](../development/cli.md),
-[resource lifetime](../api/resource-lifetime.md) and
-[graphics modes](graphics-modes.md) for existing boundaries.
+See [architecture](../../development/architecture.md), [CLI](../../development/cli.md),
+[resource lifetime](../../api/resource-lifetime.md) and
+[graphics modes](../graphics/graphics-modes.md) for existing boundaries.
 
 ## Runtime and platform approach to evaluate
 

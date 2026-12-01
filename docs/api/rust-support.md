@@ -55,4 +55,4 @@ hosting. See [Rust processes](rust-processes.md) and the
 
 Owned state structs with an `async fn run(self, ProcessContext)` also work with
 the same spawn API. Macro declarations and typed collision queries remain
-[open design topics](../roadmap/rust-ergonomics.md).
+[open design topics](../roadmap/architecture/rust-ergonomics.md).

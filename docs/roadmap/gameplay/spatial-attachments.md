@@ -1,12 +1,12 @@
 # Process spatial attachments
 
 Status: future proposal, with no release assigned. Apply the explicit
-[reevaluation rule](README.md#promotion-into-a-release) before implementation.
+[reevaluation rule](../README.md#promotion-into-a-release) before implementation.
 The API sketches are provisional and are not delivered process fields.
 
 ## Existing process model
 
-The [process contract](../api/process-inventory.md) separates creator identity
+The [process contract](../../api/process-inventory.md) separates creator identity
 from lifecycle ownership. Native related spawn and genealogy operations already
 support attached/independent lifetimes. Rust attached/detached spawn and Lua
 process creation use the same scheduler. Current 2D position, angle and scale
@@ -119,7 +119,7 @@ scheduler, context identity, resource cleanup and platform acceptance practices.
 
 ## Physics boundary
 
-[Future process physics](physics.md#lifecycle-signals-and-events) treats lifecycle
+[Future process physics](../gameplay/physics.md#lifecycle-signals-and-events) treats lifecycle
 ownership, spatial following and joints as separate relationships. A visual
 attachment can follow a simulated process after transform writeback. A dynamic
 body must not also inherit a competing spatial transform without an explicit
