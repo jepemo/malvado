@@ -191,8 +191,10 @@ jobs:
       - name: Install Linux dependencies
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev clang
       - name: Configure
+        # The authoring CLI job tests installed SDKs with ordinary consumer link flags.
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DMALVADO_BUILD_CLI=OFF
           -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
       - name: Build

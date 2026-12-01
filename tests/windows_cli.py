@@ -164,7 +164,11 @@ def author_game(cli, sdk, work, players, host, language, source, filename, label
 
 def author(sdk, work, players):
     cli = sdk / "bin/malvado.exe"
-    deploy(cli.parent)
+    # The CLI delegates Lua execution to this companion, which opens the window.
+    runner = sdk / "libexec/malvado/malvado-run.exe"
+    if not runner.is_file():
+        raise RuntimeError(f"Missing installed Lua runner: {runner}")
+    deploy(runner.parent)
     assert "Export: launchers and required licenses found" in run(cli, "doctor", cwd=work)
     host = subprocess.check_output(["rustc", "-vV"], text=True).split("host: ")[1].splitlines()[0]
     manifest = []
