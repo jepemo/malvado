@@ -13,6 +13,7 @@
  * See LICENSE for details.
  */
 #include "process.h"
+#include "process_manager.h"
 #include "malvado/collision.h"
 #include "malvado/graphic.h"
 #include "animation_internal.h"
