@@ -1,23 +1,134 @@
+@import './tokens.css';
+
+/* Process Lab v2 identity for every Starlight surface.
+   Starlight ships its own `--sl-*` defaults inside `@layer starlight.*`.
+   This file is loaded unlayered, so these declarations win in both themes.
+   Starlight's ThemeProvider always writes `data-theme` on <html>, so the
+   values below follow the shared design tokens in `tokens.css`. */
+
 :root {
-  --sl-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --sl-font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
-  --sl-color-accent-low: #e6efe5;
-  --sl-color-accent: #2d6657;
-  --sl-color-accent-high: #173c35;
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
 }
-:root[data-theme='light'] {
-  --sl-color-bg: #faf7ee;
-  --sl-color-bg-nav: #faf7ee;
-  --sl-color-bg-sidebar: #f4f0e4;
-  --sl-color-text: #324c44;
-  --sl-color-text-accent: #245b4d;
-  --sl-color-white: #193c35;
-}
+
+/* Dark is the default. The light block re-declares the same roles because
+   Starlight defines light values with an attribute selector too. */
+:root,
 :root[data-theme='dark'] {
-  --sl-color-accent-low: #193c35;
-  --sl-color-accent: #8bc4a7;
-  --sl-color-accent-high: #d5ead8;
+  color-scheme: dark;
+
+  /* Surfaces */
+  --sl-color-bg: var(--bg);
+  --sl-color-bg-nav: var(--surface);
+  --sl-color-bg-sidebar: var(--surface);
+  --sl-color-bg-inline-code: var(--panel);
+  --sl-color-black: var(--bg);
+
+  /* Text */
+  --sl-color-text: var(--text);
+  --sl-color-text-accent: var(--accent);
+  --sl-color-text-invert: var(--accent-ink);
+  --sl-color-white: var(--text);
+
+  /* Accent tints, derived from the shared accent. */
+  --sl-color-accent: var(--accent);
+  --sl-color-accent-low: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  --sl-color-accent-high: var(--accent-hover);
+  --sl-color-bg-accent: var(--accent);
+
+  /* Gray scale (1 = strongest text, 6/7 = surface). */
+  --sl-color-gray-1: var(--text);
+  --sl-color-gray-2: var(--muted);
+  --sl-color-gray-3: var(--muted);
+  --sl-color-gray-4: var(--border);
+  --sl-color-gray-5: var(--border);
+  --sl-color-gray-6: var(--surface);
+  --sl-color-gray-7: var(--surface);
+
+  /* Borders */
+  --sl-color-hairline: var(--border);
+  --sl-color-hairline-light: var(--border);
+  --sl-color-hairline-shade: var(--border);
+
+  /* Overlay and shadows */
+  --sl-color-backdrop-overlay: rgb(8 9 13 / 0.66);
+  --sl-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+  --sl-shadow-md: 0 6px 16px rgb(0 0 0 / 0.45);
+  --sl-shadow-lg: 0 24px 48px rgb(0 0 0 / 0.55);
 }
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --sl-color-bg: var(--bg);
+  --sl-color-bg-nav: var(--surface);
+  --sl-color-bg-sidebar: var(--surface);
+  --sl-color-bg-inline-code: var(--panel);
+  --sl-color-black: var(--bg);
+
+  /* Text */
+  --sl-color-text: var(--text);
+  --sl-color-text-accent: var(--accent);
+  --sl-color-text-invert: var(--accent-ink);
+  --sl-color-white: var(--text);
+
+  /* Accent tints, derived from the shared accent. */
+  --sl-color-accent: var(--accent);
+  --sl-color-accent-low: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  --sl-color-accent-high: var(--accent-hover);
+  --sl-color-bg-accent: var(--accent);
+
+  /* Gray scale (1 = strongest text, 6/7 = surface). */
+  --sl-color-gray-1: var(--text);
+  --sl-color-gray-2: var(--muted);
+  --sl-color-gray-3: var(--muted);
+  --sl-color-gray-4: var(--border);
+  --sl-color-gray-5: var(--border);
+  --sl-color-gray-6: var(--surface);
+  --sl-color-gray-7: var(--surface);
+
+  /* Borders */
+  --sl-color-hairline: var(--border);
+  --sl-color-hairline-light: var(--border);
+  --sl-color-hairline-shade: var(--border);
+
+  /* Overlay and shadows */
+  --sl-color-backdrop-overlay: rgb(32 38 52 / 0.55);
+  --sl-shadow-sm: 0 1px 2px rgb(32 38 52 / 0.08);
+  --sl-shadow-md: 0 6px 16px rgb(32 38 52 / 0.12);
+  --sl-shadow-lg: 0 24px 48px rgb(32 38 52 / 0.18);
+}
+
+/* Selection and focus follow the landing's accent. */
+::selection {
+  background: rgb(var(--accent-rgb) / 0.32);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Align the Expressive Code frames with the identity. The code surface uses
+   the shared panel, the frame chrome uses the surface, and borders use the
+   shared border. The Shiki themes stay `github-light` / `github-dark`. */
+.expressive-code {
+  --ec-codeBg: var(--panel);
+  --ec-brdCol: var(--border);
+  --ec-codeFontFml: var(--font-mono);
+  --ec-uiFontFml: var(--font-sans);
+  --ec-frm-edBg: var(--panel);
+  --ec-frm-edActTabBg: var(--panel);
+  --ec-frm-edActTabBrdCol: var(--border);
+  --ec-frm-edActTabIndBtmCol: var(--panel);
+  --ec-frm-edTabBarBg: var(--surface);
+  --ec-frm-edTabBarBrdCol: var(--border);
+  --ec-frm-edTabBarBrdBtmCol: var(--border);
+  --ec-frm-trmBg: var(--panel);
+  --ec-frm-trmTtbBg: var(--surface);
+  --ec-frm-trmTtbBrdBtmCol: var(--border);
+}
+
 .site-title { font-weight: 850; letter-spacing: -.04em; }
 .sl-markdown-content { line-height: 1.75; }
 .expressive-code pre { overflow-x: auto; }

@@ -327,7 +327,7 @@ class VersionedDocsTests(unittest.TestCase):
             self.assertIn(f'https://github.com/jepemo/malvado/blob/{revision}/docs/api/fades.md',
                           Page(preview).links)
             self.assertIn(f'--version {VERSION}', re.sub(r'<[^>]+>', '', (site / 'index.html').read_text()))
-            self.assertIn('meteors / main.lua', (site / 'index.html').read_text())
+            self.assertIn('id="tab-processes"', (site / 'index.html').read_text())
             catch = (site / CATCH / 'index.html').read_text()
             rust_basics = (site / RUST_BASICS / 'index.html').read_text()
             samples = catch + rust_basics

@@ -1,0 +1,201 @@
+---
+// Decorative "process field": slow-drifting nodes connected by faint lines in
+// the theme accent color, drawn behind the hero copy. Purely ambient, hidden
+// from assistive technology. The hero element tracks the pointer because the
+// canvas itself is pointer-events: none.
+---
+<canvas class="process-field" aria-hidden="true"></canvas>
+<script>
+  {
+    const canvas = document.querySelector<HTMLCanvasElement>('.process-field');
+    if (canvas) {
+      const hero = canvas.closest('.hero') ?? canvas.parentElement;
+      const ctx = canvas.getContext('2d');
+      if (hero && ctx) {
+        // Golden-ratio style constants for deterministic, well-spread layout.
+        const GOLDEN = 0.61803398875;
+        const SILVER = 0.41421356237;
+        const LINK_DISTANCE = 155;
+        const POINTER_DISTANCE = 135;
+        // Prototype speeds were .17/.12 px per frame; run them time-based.
+        const SPEED_A = 0.17 * 60;
+        const SPEED_B = 0.12 * 60;
+
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+        let accent = [155, 174, 255];
+        let width = 0;
+        let height = 0;
+        let nodes: Array<{ x: number; y: number; vx: number; vy: number }> = [];
+        let pointer: { x: number; y: number } | null = null;
+        let raf = 0;
+        let running = false;
+        let last = 0;
+        let onScreen = true;
+        let pageHidden = document.hidden;
+
+        const readAccent = () => {
+          const raw = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb');
+          const parts = raw.trim().split(/[\s,]+/).map(Number);
+          if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) accent = parts;
+        };
+
+        const seed = () => {
+          const count = Math.min(110, Math.max(28, Math.round((width * height) / 18000)));
+          nodes = Array.from({ length: count }, (_, i) => {
+            const angle = (i * 2.399963229728653) % (Math.PI * 2);
+            // SPEED_* are already per second; per-frame .17/.12 px at 60 fps.
+            const speed = i % 2 ? SPEED_A : SPEED_B;
+            return {
+              x: ((i * (i % 2 ? GOLDEN : SILVER)) % 1) * width,
+              y: ((i * (i % 2 ? SILVER : GOLDEN)) % 1) * height,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+            };
+          });
+        };
+
+        const resize = () => {
+          width = hero.clientWidth;
+          height = hero.clientHeight;
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.round(width * dpr);
+          canvas.height = Math.round(height * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          seed();
+          if (!running) draw(0);
+        };
+
+        function draw(dtSeconds: number) {
+          ctx.clearRect(0, 0, width, height);
+          const [r, g, b] = accent;
+          for (const node of nodes) {
+            node.x += node.vx * dtSeconds;
+            node.y += node.vy * dtSeconds;
+            if (node.x < 0 || node.x > width) {
+              node.x = Math.min(Math.max(node.x, 0), width);
+              node.vx = -node.vx;
+            }
+            if (node.y < 0 || node.y > height) {
+              node.y = Math.min(Math.max(node.y, 0), height);
+              node.vy = -node.vy;
+            }
+          }
+          ctx.lineWidth = 1;
+          for (let i = 0; i < nodes.length; i++) {
+            for (let j = i + 1; j < nodes.length; j++) {
+              const dx = nodes[i].x - nodes[j].x;
+              const dy = nodes[i].y - nodes[j].y;
+              const distance = Math.hypot(dx, dy);
+              if (distance < LINK_DISTANCE) {
+                ctx.strokeStyle = `rgba(${r},${g},${b},${0.15 * (1 - distance / LINK_DISTANCE)})`;
+                ctx.beginPath();
+                ctx.moveTo(nodes[i].x, nodes[i].y);
+                ctx.lineTo(nodes[j].x, nodes[j].y);
+                ctx.stroke();
+              }
+            }
+          }
+          if (pointer) {
+            for (const node of nodes) {
+              const distance = Math.hypot(node.x - pointer.x, node.y - pointer.y);
+              if (distance < POINTER_DISTANCE) {
+                const proximity = 1 - distance / POINTER_DISTANCE;
+                ctx.strokeStyle = `rgba(${r},${g},${b},${0.23 * proximity})`;
+                ctx.beginPath();
+                ctx.moveTo(node.x, node.y);
+                ctx.lineTo(pointer.x, pointer.y);
+                ctx.stroke();
+              }
+            }
+          }
+          for (const node of nodes) {
+            let radius = 1.5;
+            let alpha = 0.21;
+            if (pointer) {
+              const distance = Math.hypot(node.x - pointer.x, node.y - pointer.y);
+              if (distance < POINTER_DISTANCE) {
+                const proximity = 1 - distance / POINTER_DISTANCE;
+                radius += proximity * 0.8;
+                alpha += proximity * 0.25;
+              }
+            }
+            ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        const frame = (t: number) => {
+          if (!running) return;
+          const dt = Math.min((t - last) / 1000, 0.05);
+          last = t;
+          draw(dt);
+          raf = requestAnimationFrame(frame);
+        };
+        const start = () => {
+          if (running) return;
+          running = true;
+          last = performance.now();
+          raf = requestAnimationFrame(frame);
+        };
+        const stop = () => {
+          running = false;
+          cancelAnimationFrame(raf);
+        };
+        // Draw one static frame when animation is off (offscreen/hidden/reduced motion).
+        const sync = () => {
+          if (reduced.matches || pageHidden || !onScreen) {
+            stop();
+            if (!pageHidden && onScreen) draw(0);
+          } else {
+            start();
+          }
+        };
+
+        const onPointerMove = (event: PointerEvent) => {
+          const rect = canvas.getBoundingClientRect();
+          pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        };
+        const onPointerLeave = () => { pointer = null; };
+
+        const themeObserver = new MutationObserver(() => {
+          readAccent();
+          if (!running && onScreen && !pageHidden) draw(0);
+        });
+        const resizeObserver = new ResizeObserver(resize);
+        const intersectionObserver = new IntersectionObserver((entries) => {
+          onScreen = entries[entries.length - 1].isIntersecting;
+          sync();
+        });
+
+        const onVisibility = () => { pageHidden = document.hidden; sync(); };
+        const onReducedChange = () => sync();
+        const destroy = () => {
+          stop();
+          themeObserver.disconnect();
+          resizeObserver.disconnect();
+          intersectionObserver.disconnect();
+          hero.removeEventListener('pointermove', onPointerMove);
+          hero.removeEventListener('pointerleave', onPointerLeave);
+          document.removeEventListener('visibilitychange', onVisibility);
+          reduced.removeEventListener('change', onReducedChange);
+          window.removeEventListener('pagehide', destroy);
+        };
+
+        themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+        resizeObserver.observe(hero);
+        intersectionObserver.observe(canvas);
+        hero.addEventListener('pointermove', onPointerMove);
+        hero.addEventListener('pointerleave', onPointerLeave);
+        document.addEventListener('visibilitychange', onVisibility);
+        reduced.addEventListener('change', onReducedChange);
+        window.addEventListener('pagehide', destroy);
+
+        readAccent();
+        resize();
+        sync();
+      }
+    }
+  }
+</script>

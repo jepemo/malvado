@@ -88,6 +88,21 @@ current engine behavior and explain any simplifications in the lesson.
 Run `mise exec -- npm run test:playgrounds` after building the site and
 installing the Chromium test browser.
 
+## Theme and design tokens
+
+`src/styles/tokens.css` is the single source of truth for colors and fonts.
+The landing page and the documentation both import it. Do not hardcode palette
+values in components or pages; use the semantic tokens (`--bg`, `--surface`,
+`--panel`, `--border`, `--text`, `--muted`, `--accent`, `--teal`) and derive
+hover, focus and selection styles from them. Keep WCAG AA contrast in both
+themes and respect `prefers-reduced-motion` for animation.
+
+`data-theme` on `<html>` selects the theme. The value comes from
+`localStorage['starlight-theme']`, the same key as Starlight's picker, and
+defaults to the system scheme. The landing resolves it before first paint with
+an inline script; the docs pages use Starlight's ThemeProvider. Run
+`mise exec -- npm run test:theme` to check the built site.
+
 ## Run the documentation checks
 
 From the repository root, install the site dependencies and build the current

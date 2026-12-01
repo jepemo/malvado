@@ -11,7 +11,8 @@
     "preview": "astro preview",
     "test:gallery": "node --test tests/example-gallery.test.mjs",
     "test:changelog": "node --test tests/changelog.test.mjs",
-    "test:playgrounds": "node --test tests/playgrounds.test.mjs"
+    "test:playgrounds": "node --test tests/playgrounds.test.mjs",
+    "test:theme": "node --test tests/theme.test.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "0.42.8",
