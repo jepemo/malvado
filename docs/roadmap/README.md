@@ -18,6 +18,7 @@ holds the design, dependencies and verification ideas.
 | [Modes 7, 8 and 9](graphics-modes.md) | Perspective floors, sectors and a bounded 3D renderer | Existing design proposal; no fixed release numbers or complete 3D-engine promise. |
 | [Graphical workshop](gui.md) | Projects, assets, process inspection and export | Existing proposal and experimental G0 tooling; production editor is not delivered. |
 | [Project tools](project-tools.md) | Project metadata, templates and SDK selection | Reuse the existing CLI and define one project workflow before adding commands. |
+| [MOD0–MOD5 modular architecture](modular-architecture.md) | Research an incremental path to a small shared process core and selectable capabilities | MOD0 evidence is pinned to `dc29da8`; proposal only. Keep the standard facade; no full scheduler/backend separation or public plugins are approved. |
 | [Asset extensions](asset-formats.md) | Additional Aseprite metadata, formats, FPG writing and runtime archives | Candidates; each format/direction requires a fidelity and ownership review. |
 | [Documentation](#documentation) | Teach Malvado through learning guides, tutorials, and runnable examples | The public site uses Astro and Starlight. See the [website guide](../website/README.md). |
 | [External Lua module and LuaRocks](../development/distribution.md#optional-external-lua-module) | Let projects use Malvado from an existing Lua interpreter | Requires a loadable C binding, Lua ABI checks and a tested rockspec. |
