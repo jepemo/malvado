@@ -5,28 +5,25 @@ const { examples, default: defaultId, lang = 'lua' } = Astro.props;
 const current = Math.max(0, examples.findIndex((example) => example.id === defaultId));
 ---
 <div class="code-showcase" data-code-showcase>
-  <div class="code-tabs" role="tablist" aria-label="Code examples">
-    {examples.map((example, index) => (
-      <button
-        type="button"
-        role="tab"
-        id={`tab-${example.id}`}
-        aria-controls={`panel-${example.id}`}
-        aria-selected={index === current}
-        tabindex={index === current ? 0 : -1}
-        data-file={example.file}
-      >{example.label}</button>
-    ))}
-  </div>
   <div class="code-window">
-    <div class="code-title">
-      <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="code-file" data-code-file>{examples[current].file}</span>
+    <div class="code-bar">
+      <div class="code-tabs" role="tablist" aria-label="Code examples">
+        {examples.map((example, index) => (
+          <button
+            type="button"
+            role="tab"
+            id={`tab-${example.id}`}
+            aria-controls={`panel-${example.id}`}
+            aria-selected={index === current}
+            tabindex={index === current ? 0 : -1}
+          >{example.label}</button>
+        ))}
+      </div>
       <button type="button" class="code-copy" data-code-copy>Copy</button>
     </div>
     {examples.map((example, index) => (
       <div role="tabpanel" id={`panel-${example.id}`} aria-labelledby={`tab-${example.id}`} hidden={index !== current}>
-        <Code code={example.code} lang={lang} theme="github-dark" />
+        <Code code={example.code} lang={lang} themes={{ light: 'github-light', dark: 'github-dark' }} defaultColor={false} />
       </div>
     ))}
   </div>
@@ -34,7 +31,6 @@ const current = Math.max(0, examples.findIndex((example) => example.id === defau
 <script>
   for (const root of document.querySelectorAll('[data-code-showcase]')) {
     const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
-    const fileLabel = root.querySelector('[data-code-file]');
     const copyButton = root.querySelector('[data-code-copy]');
 
     const select = (tab, focus) => {
@@ -45,7 +41,6 @@ const current = Math.max(0, examples.findIndex((example) => example.id === defau
         const panel = root.querySelector('#' + CSS.escape(item.getAttribute('aria-controls')));
         if (panel) panel.hidden = !isCurrent;
       }
-      if (fileLabel && tab.dataset.file) fileLabel.textContent = tab.dataset.file;
       if (focus) tab.focus();
     };
 
@@ -75,11 +70,7 @@ const current = Math.max(0, examples.findIndex((example) => example.id === defau
         } catch {
           copyButton.textContent = 'Press Ctrl/⌘ + C';
         }
-        copyButton.dataset.copied = 'true';
-        setTimeout(() => {
-          copyButton.textContent = 'Copy';
-          delete copyButton.dataset.copied;
-        }, 1600);
+        setTimeout(() => { copyButton.textContent = 'Copy'; }, 1600);
       });
     }
   }

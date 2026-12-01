@@ -1,6 +1,7 @@
 ---
 import { Code } from 'astro:components';
 import CodeShowcase from '../components/CodeShowcase.astro';
+import ProcessField from '../components/ProcessField.astro';
 import '../styles/home.css';
 import helloWorld from '../../../../examples/helloworld/main.lua?raw';
 import processes from '../../../../examples/meteors/main.lua?raw';
@@ -32,6 +33,17 @@ const nav = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Resolve the theme before first paint. Same values as the Starlight
+         ThemeProvider, so the preference is shared with the docs pages. -->
+    <script is:inline>
+      (() => {
+        const stored = localStorage.getItem('starlight-theme');
+        const theme =
+          stored ||
+          (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+      })();
+    </script>
     <meta name="description" content={description} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
@@ -48,63 +60,77 @@ const nav = [
           <img src={`${base}brand/brand-mark.svg`} width="56" height="31" alt="" />
           <span>malvado</span>
         </a>
-        <nav aria-label="Main navigation">
-          {nav.map((item) => <a href={item.href}>{item.label}</a>)}
-          <a class="nav-github" href={repository} aria-label="GitHub">
-            <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-          </a>
-        </nav>
+        <div class="header-nav">
+          <nav aria-label="Main navigation">
+            {nav.map((item) => <a href={item.href}>{item.label}</a>)}
+            <a class="nav-github" href={repository} aria-label="GitHub">
+              <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            </a>
+          </nav>
+          <div class="theme-select" role="group" aria-label="Theme">
+            <button type="button" data-theme-option="light" aria-pressed="false">Light</button>
+            <button type="button" data-theme-option="dark" aria-pressed="false">Dark</button>
+            <button type="button" data-theme-option="auto" aria-pressed="true">System</button>
+          </div>
+        </div>
       </div>
     </header>
     <main id="main">
       <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-art" aria-hidden="true">
-          <img src={`${base}brand/hero-landscape-transparent.webp`} width="1116" height="847" alt="" decoding="async" />
-        </div>
-        <div class="shell">
+        <ProcessField />
+        <div class="shell hero-grid">
           <div class="hero-copy">
-            <h1 id="hero-title"><span class="line">A game engine</span> <span class="line">for creative developers<span class="dot">.</span></span></h1>
+            <h1 id="hero-title"><span class="line">A game engine</span> <span class="line"><span class="accent">for creative developers.</span></span></h1>
             <p class="lead">{description}</p>
-            <CodeShowcase examples={examples} default="hello" />
             <div class="actions">
               <a class="button primary" href={`${base}docs/start/first-program/`}>Get Started <span aria-hidden="true">→</span></a>
               <a class="text-link" href={repository}>View on GitHub <span aria-hidden="true">↗</span></a>
             </div>
           </div>
+          <CodeShowcase examples={examples} default="hello" />
         </div>
       </section>
-      <section class="section" aria-labelledby="install-title">
-        <div class="shell">
-          <h2 id="install-title">Install Malvado</h2>
-          <p class="section-lead">Get started with Malvado in seconds. The installer downloads a prebuilt SDK, verifies its SHA-256 checksum and prepares the <code>malvado</code> command. No compiler or repository checkout is needed.</p>
-          <div class="code-window terminal" data-copy-block>
-            <div class="code-title">
-              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="code-file">bash</span>
+      <section class="section install" aria-labelledby="install-title">
+        <div class="shell install-grid">
+          <div>
+            <h2 id="install-title">Install Malvado</h2>
+            <p class="section-lead">Get started with Malvado in seconds. The installer downloads a prebuilt SDK, verifies its SHA-256 checksum and prepares the <code>malvado</code> command. No compiler or repository checkout is needed.</p>
+          </div>
+          <div class="terminal" data-copy-block>
+            <div class="terminal-bar">
+              <span class="terminal-label">bash</span>
               <button type="button" class="code-copy" data-copy>Copy</button>
             </div>
-            <Code code={installCommand} lang="bash" theme="github-dark" />
+            <Code code={installCommand} lang="bash" themes={{ light: 'github-light', dark: 'github-dark' }} defaultColor={false} />
           </div>
-          <p class="section-note">This command installs Malvado <strong>{sdkVersion}</strong>
-            when its SDK is available. Requires macOS arm64 or Linux x86_64. On Windows,
-            download the matching SDK from the <a href={releaseUrl}>GitHub release</a>.
-            See the <a href={`${base}docs/start/installation/`}>installation guide</a> for setup.</p>
         </div>
+        <p class="section-note shell">This command installs Malvado <strong>{sdkVersion}</strong> when its SDK is available. Requires macOS arm64 or Linux x86_64. On Windows,
+          download the matching SDK from the <a href={releaseUrl}>GitHub release</a>.
+          See the <a href={`${base}docs/start/installation/`}>installation guide</a> for setup.</p>
       </section>
-      <section class="section" aria-labelledby="why-title">
+      <section class="section features" aria-labelledby="why-title">
         <div class="shell">
           <h2 id="why-title">Why Malvado?</h2>
           <div class="why-grid">
             <div>
-              <h3>Process-oriented programming</h3>
+              <h3>
+                <svg class="feature-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="12" r="2.4"/><circle cx="19" cy="5.5" r="2.4"/><circle cx="19" cy="18.5" r="2.4"/><path d="m7.2 11 10.6-4.6M7.2 13l10.6 4.6"/></svg>
+                Process-oriented programming
+              </h3>
               <p>Every character, object or effect runs as its own process. The scheduler interleaves them, so you write one behavior at a time.</p>
             </div>
             <div>
-              <h3>Simple, expressive API</h3>
+              <h3>
+                <svg class="feature-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4 3 12l5.5 8M15.5 4 21 12l-5.5 8"/></svg>
+                Simple, expressive API
+              </h3>
               <p>Draw, move and test collisions with short calls, using a lightweight model inspired by DIV Games Studio.</p>
             </div>
             <div>
-              <h3>Multiple languages</h3>
+              <h3>
+                <svg class="feature-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.6 2.7 2.6 13.3 0 16-2.6-2.7-2.6-13.3 0-16Z"/></svg>
+                Multiple languages
+              </h3>
               <p>Write games in C or Lua, with experimental Rust support. All three share the same core scheduler.</p>
             </div>
           </div>
@@ -130,6 +156,47 @@ const nav = [
           }
           setTimeout(() => { button.textContent = 'Copy'; }, 1600);
         });
+      }
+    </script>
+    <script>
+      // Keep the landing picker in sync with the Starlight docs picker:
+      // same storage key, same 'light' | 'dark' | '' (System) values.
+      {
+        const storageKey = 'starlight-theme';
+        const group = document.querySelector('.theme-select');
+        const buttons = group
+          ? Array.from(group.querySelectorAll('button[data-theme-option]'))
+          : [];
+        const media = matchMedia('(prefers-color-scheme: light)');
+
+        const parse = (value) => (value === 'light' || value === 'dark' ? value : 'auto');
+        const load = () => {
+          try { return parse(localStorage.getItem(storageKey)); } catch { return 'auto'; }
+        };
+        const systemTheme = () => (media.matches ? 'light' : 'dark');
+        const apply = (theme) => {
+          document.documentElement.dataset.theme = theme === 'auto' ? systemTheme() : theme;
+        };
+        const mark = (theme) => {
+          for (const button of buttons) {
+            button.setAttribute('aria-pressed', String(button.dataset.themeOption === theme));
+          }
+        };
+        const select = (theme) => {
+          try { localStorage.setItem(storageKey, theme === 'auto' ? '' : theme); } catch {}
+          apply(theme);
+          mark(theme);
+        };
+
+        for (const button of buttons) {
+          button.addEventListener('click', () => select(parse(button.dataset.themeOption)));
+        }
+        // Follow OS scheme changes while System is selected.
+        media.addEventListener('change', () => {
+          if (load() === 'auto') apply('auto');
+        });
+        // The inline head script already resolved data-theme; sync the buttons.
+        select(load());
       }
     </script>
   </body>
