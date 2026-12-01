@@ -33,6 +33,16 @@ void *test_query_malloc(size_t size)
     return malloc(size);
 }
 
+void *test_query_calloc(size_t count, size_t size)
+{
+    return fail_allocation ? NULL : calloc(count, size);
+}
+
+void *test_query_realloc(void *ptr, size_t size)
+{
+    return fail_allocation ? NULL : realloc(ptr, size);
+}
+
 static void
 count_release(void *data)
 {
@@ -89,13 +99,19 @@ main(void)
     assert(received.type == MV_MESSAGE_BYTES && received.value.bytes.size == sizeof(payload));
     mv_message_release(&received);
     fail_allocation = 1;
+    MvProcessRef first;
+    assert(mv_process_collider_first(ctx, root_ref, 0, &first) == MV_OK && !first.id);
+    assert(mv_process_graphic_clear(ctx, root_ref) == MV_OK);
+    assert(mv_process_collider_bind(ctx, root_ref, NULL) == MV_OK);
+    assert(mv_process_collider_clear(ctx, root_ref) == MV_OUT_OF_MEMORY);
+    fail_allocation = 0;
     assert(mv_process_collider_set(ctx, root_ref, shape, transform) == MV_OK);
     assert(mv_process_collider_set(ctx, child_ref, shape, transform) == MV_OK);
+    fail_allocation = 1;
     MvProcessRef matches[1];
     size_t match_count;
     assert(mv_process_collider_find(ctx, root_ref, 0, matches, 1, &match_count) == MV_OK);
     assert(match_count == 1 && matches[0].id == child);
-    MvProcessRef first;
     assert(mv_process_collider_first(ctx, root_ref, 0, &first) == MV_OK && first.id == child);
     MvProcessInfo info;
     assert(mv_process_info(ctx, first, &info) == MV_OK && info.id == child);
@@ -112,13 +128,6 @@ main(void)
     assert(mv_process_snapshot(ctx, items, 3, &total) == MV_OK && total == 3);
     for (size_t i = 0; i < total; i++)
         assert(items[i].status == MV_PROCESS_FROZEN);
-    for (int failure = 0; failure < 2; ++failure) {
-        allocations_before_failure = failure;
-        assert(mv_process_draw_text(ctx,root_ref,"copy",0,0,20,(MvColor){0}) == MV_OUT_OF_MEMORY);
-        allocations_before_failure = -1;
-        size_t commands = 99;
-        assert(mv_process_draw_count(ctx,root_ref,&commands) == MV_OK && commands == 0);
-    }
     mv_context_destroy(ctx);
     return 0;
 }

@@ -24,17 +24,19 @@
 #include "malvado/malvado.h"
 #include "malvado/platform.h"
 #include "runner/runtime.h"
+#include "core/process_manager.h"
 
 enum Failure { NONE, CONTEXT, LUA_STATE, BOOTSTRAP, WINDOW };
 static enum Failure failure;
 static int contexts_created, contexts_destroyed, states_created, states_closed;
 static int windows_opened, windows_closed;
 
-MvResult test_process_spawn_related(MvContext *ctx, MvProcessId creator, MvProcessId owner,
-                                    int64_t priority, MvProcessStep step,
-                                    MvProcessDestroy destroy, void *user, MvProcessId *id)
+MvResult test_process_spawn_prepared(MvContext *ctx, MvProcessId creator, MvProcessId owner,
+                                    int64_t priority, MvProcessStep step, MvProcessDestroy destroy,
+                                    void *user, MvProcessId *id, MvProcessPrepare prepare, void *draft)
 {
-    return mv_process_spawn_related(ctx, creator, owner, priority, step, destroy, user, id);
+    return malvado_process_spawn_prepared(ctx, creator, owner, priority, step, destroy, user,
+                                          id, prepare, draft);
 }
 
 MvContext *test_context_create(double rate, unsigned steps, const char *directory)

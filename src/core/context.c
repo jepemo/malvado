@@ -13,7 +13,7 @@
  * See LICENSE for details.
  */
 
-#include "malvado/malvado.h"
+#include "context_internal.h"
 #include "clock.h"
 #include "game_path.h"
 #include "process_manager.h"
@@ -31,16 +31,8 @@ struct MvContext {
 };
 
 MvContext *
-mv_context_create(double ticks_per_second, unsigned max_steps)
-{
-    char *directory = malvado_path_launcher_directory();
-    MvContext *ctx = mv_context_create_with_game_dir(ticks_per_second, max_steps, directory);
-    free(directory);
-    return ctx;
-}
-
-MvContext *
-mv_context_create_with_game_dir(double ticks_per_second, unsigned max_steps, const char *directory)
+malvado_context_create(double ticks_per_second, unsigned max_steps, const char *directory,
+    const MvContextLifecycle *lifecycle, MvContextComposition *composition)
 {
     MvContext *ctx = malloc(sizeof(*ctx));
     if (!ctx)
@@ -56,7 +48,7 @@ mv_context_create_with_game_dir(double ticks_per_second, unsigned max_steps, con
     }
     ctx->assets_dir = NULL;
     ctx->ticks = 0;
-    ctx->processes = mv_processes_create(ctx);
+    ctx->processes = mv_processes_create(ctx, lifecycle, composition);
     if (!ctx->processes) {
         free(ctx->game_dir);
         free(ctx);

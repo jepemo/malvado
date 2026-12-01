@@ -6,7 +6,7 @@ local defaults = {nested = {value = 12}, graph = mv.graphics.circle {radius = 2}
 local process = mv.process(function() error("process must not run") end, {defaults = defaults})
 local weak = setmetatable({}, {__mode = "v"})
 local payload = {}
-local fields = {payload = payload}
+local fields = {payload = payload, camera = false}
 weak[1] = payload
 
 test_arm()
@@ -22,6 +22,18 @@ if not ok then
   handle = process()
 end
 assert(handle.id == 1, "failed spawn consumed a process ID")
+local blank = mv.process(function() error("process must not run") end)()
+local function set_collider(value) blank.collider = value end
+for _, value in ipairs({false, mv.collision.circle {radius = 2}}) do
+  test_arm_graphics()
+  local updated, err = pcall(set_collider, value)
+  test_disarm()
+  assert(not updated and err:find("out of memory", 1, true))
+  assert(blank.collider == nil, "failed collider update changed the field")
+end
+blank.collider = false
+assert(blank.collider == false)
+assert(mv.kill(blank))
 assert(mv.kill(handle))
 mv.start(function() end)
 assert(#mv.snapshot().processes == 0)

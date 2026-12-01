@@ -6,8 +6,14 @@ local temporary = mv.camera_create {}
 temporary = nil
 collectgarbage("collect")
 local owned = mv.camera_create {x = 5, y = 6}
+local region = mv.region {x = 1, y = 2, width = 30, height = 40}
+local scroll = mv.scroll(-0.0, 3)
 local Actor = mv.process(function(self)
   assert(self.camera == owned)
+  assert(self.region == region and self.scroll == scroll)
+  self.region = nil
+  self.scroll = nil
+  assert(self.region == nil and self.scroll == nil and self.camera == owned)
   while mv.camera_position(owned) == 5 do mv.frame() end
   local x, y = mv.camera_position(owned)
   assert(x == 20 and y == 30)
@@ -36,4 +42,4 @@ local Actor = mv.process(function(self)
   assert(mv.camera_position() == 0)
   mv.camera_destroy(owned)
 end)
-mv.start(function() Actor {camera = owned} end)
+mv.start(function() Actor {camera = owned, region = region, scroll = scroll} end)

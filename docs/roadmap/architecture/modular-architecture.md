@@ -43,10 +43,11 @@ and Lua module tables can differ in syntax while describing the same available
 behavior. See issues [#92](https://github.com/jepemo/malvado/issues/92) and
 [#93](https://github.com/jepemo/malvado/issues/93) for related modular work.
 
-The MOD experiments are evidence about the current boundaries and candidate
-seams, not a mandate to adopt any particular profile, option name, ABI or
-storage mechanism. Keep the standard profile concise, prove a minimal consumer
-and test headless behavior before promising selective composition.
+The MOD experiments are evidence about current boundaries and candidate seams,
+not a mandate to adopt a profile, option name, ABI or storage mechanism. MOD1
+now has a private scheduler archive and a process-only consumer; these do not
+establish independently installable capabilities. Keep the standard profile
+concise and test headless behavior before promising selective composition.
 
 ## Evidence and scope
 
@@ -91,13 +92,11 @@ handles, resources and managed capability objects are opaque, but public value
 and configuration structs are not. Opaque handles do not make all public types
 independently versionable.
 
-`Process` currently combines identity, genealogy, callback/user state, timing
-and messaging with transforms, camera/region selection, draw-command storage,
-graphic/animation state and collider state. The process manager also owns
-camera and text registries. `MvContext` has game/asset path state in addition
-to runtime time and process management (`src/core/process.c`,
-`src/core/context.c`). Thus “headless” means the backend can be headless; it
-does not yet mean game-specific state is absent from the process record.
+`Process` holds identity, genealogy, callbacks, messaging, and shared transforms.
+Camera and view state, retained draw commands, text, and graphics and collision
+state live in separate services. `MvContext` also holds game and asset paths
+(`src/core/process.c`, `src/core/context.c`). A headless build still links
+the capability services. It does not need a graphics backend.
 
 The architecture guide describes C, Lua and Rust as facades over one native
 scheduler (`docs/development/architecture.md`). Lua registration and coroutine
@@ -146,10 +145,12 @@ build-time absence, runtime initialization, backend failure and ABI mismatch.
 
 ```mermaid
 flowchart TD
-  C[C callers] --> Core[malvado_core: process + game state]
+  C[C callers] --> Core[malvado_core: scheduler + standard composition]
   Lua[Lua game] --> Launcher[malvado-run or malvado-game]
   Launcher --> LuaBind[Lua VM + coroutine adapter]
   LuaBind --> Core
+  Core --> Scheduler[One process scheduler]
+  Core --> Services[Context-owned capability services]
   LuaBind --> Platform[raylib or headless platform target]
   LuaBind --> Assets[malvado_assets + cJSON]
   Rust[Safe Rust crate] --> FFI[Raw FFI + ABI checks]
@@ -165,10 +166,11 @@ flowchart TD
   CLI --> Export[Desktop project and player export]
 ```
 
-This is a simplification of the target relationships, not a call-direction
-claim for every function. In particular, the C core archive links separately
-from the platform archive, but `process.c` itself has game-capability
-references.
+The standard archive includes the context composition and services. A private
+`malvado_process_core` archive contains the scheduler-side objects; the
+`c_process_only` consumer links it without the standard services. The ordinary
+`malvado_core` archive remains self-contained and still contains capability
+objects. This is a private validation seam, not a public installed target.
 
 ## Proposed boundary and dependency direction
 
@@ -227,8 +229,10 @@ defined safe point before any state is moved.
 
 ## Process state and lifecycle options
 
-Options below remain open. No storage strategy has been implemented or
-benchmarked by MOD0.
+The MOD0 prototype storage alternatives remain open. The production candidate
+uses the implementation described under MOD1 below; the benchmark report
+measures actual CMake Release targets and must not be read as a projection of
+the prototype layouts.
 
 | Option | Sketch | Benefits | Costs and risks |
 | --- | --- | --- | --- |
@@ -489,12 +493,51 @@ per-process memory and scheduler cost before claiming benefit.
 **Promotion criteria:** no duplicate registry/scheduler; unchanged documented
 behavior; process-only consumer links without optional implementation objects;
 standard game works unchanged; reproducible measurements show the trade-off.
-**MOD1.1 evidence:** The [scheduler and retained-draw experiments](../research/mod1-scheduler-storage.md)
-show a process-only link with today's storage and compare three draw layouts.
-For MOD1.2, start with retained draw state in a lazy context-owned store keyed
-by process identity. Keep position, angle and scale shared for now. Follow the
-extraction order and check the dense-draw cost before promoting the seam to
-production. The experiment is not an optional SDK target or completion of MOD1.
+**Current ownership:** The scheduler owns process lifecycle and step execution.
+Draw commands are in the context-owned draw service; retained text entries are
+in the context-owned text service. Draw work is completed through explicit
+safe points:
+
+```text
+process step -> draw commands -> draw service -> renderer
+text registration -> text service -> text draw callback -> renderer
+process retirement / shutdown -> service cleanup
+```
+
+Camera, region, and scroll setters do not allocate today. Lua applies them
+after process registration. No camera-slot reservation is needed for this
+path. Closed view selection remains stale and returns `NOT_FOUND`.
+
+**MOD1 evidence and remaining work:** The [scheduler and retained-draw
+experiments](../research/mod1-scheduler-storage.md) describe the earlier
+prototype; the [production draw benchmark](../../../tools/benchmarks/process-draw/research.md)
+records actual CMake target evidence. Graphics, animation clocks, and colliders
+share a lazy context-owned service. The standard context composes the services
+and connects them to the scheduler at lifecycle safe points.
+`c_process_only` runs a C process/messages consumer against the same scheduler
+without the standard facade or services. `c_process_boundary` checks the
+scheduler and context includes and, on Unix, the process-only archive members.
+These checks do not add a public module API or a new installed target.
+
+**Final verification boundary (macOS arm64, Apple Clang 21):** the candidate
+Release `malvado_core` archive measured 94,424 bytes; private
+`malvado_process_core` measured 37,200 bytes. The pinned `84502bf` Release
+`malvado_core` baseline measured 84,544 bytes. These are archive file sizes,
+not installed SDK, executable, or runtime memory sizes. The candidate process
+archive contains version, clock, schedule, context, path, process and entropy
+objects; `nm` shows its unresolved references are C runtime/system functions
+and other scheduler/path objects, not camera, graphics, animation, collision,
+draw or text service implementations. The C messages example and private
+process-only fixture linked and ran. The standard C Catch! target linked with
+raylib; its linker map and executable are recorded outside the repository in
+`$TMPDIR/opencode/final-111.VVQYpv/`.
+
+Final test record for this macOS host: C 105/105, Lua 244/244, Rust Debug and
+Release plus CLI passed, and serial visual tests passed 65/65 in each build
+mode. C messages/process-only smoke tests passed. These host results do not
+claim Linux, Windows, Android or other platform validation. The Release link
+and boundary evidence is reproducible with the commands and artifacts in the
+benchmark report.
 
 ### MOD2 — Optional native modules
 
@@ -511,6 +554,12 @@ safe points.
 and partial-init unwind tests; exact-once cleanup; context shutdown and
 process-death-during-tick; headless and backend checks. Test selected and
 standard targets on supported host platforms.
+
+**Handoff:** MOD1 verifies a private scheduler archive and lifecycle service
+composition. MOD2 must now prove exported target/dependency closure, init and
+failure unwind, and standard/selective profile behavior before adding optional
+native modules. The private archive is not the selected design for public
+modules and adds no installed API.
 
 **Promotion criteria:** installed package exports a correct transitive closure
 and notices; all failure paths unwind once; no scheduler dependency on optional
@@ -596,10 +645,8 @@ adding large new native modules, especially physics or advanced graphics.
 Small independent API work can continue where it does not deepen process/core
 coupling. MOD0 does not block all incremental work.
 
-Current `AGENTS.md` principles already require one scheduler, simple APIs,
-explicit ownership and no speculative complexity. Those are existing
-guardrails. The stronger rule “optional capability implementations must not
-be called from scheduler code” is a proposed architecture policy, not yet a
-recorded project decision; do not add it to `AGENTS.md` as mandatory before
-MOD1 demonstrates a viable boundary. No production API, ABI, build target,
-manifest or runtime module behavior is introduced by this document.
+`AGENTS.md` now requires scheduler code to stay independent of optional
+capability implementations and routes capability state and cleanup through
+context-owned services at existing safe points. MOD1 supplies evidence for
+this internal guardrail. It does not create a public API, ABI, installed module
+target, manifest or runtime module behavior.

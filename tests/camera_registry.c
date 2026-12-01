@@ -19,7 +19,24 @@
 #include "malvado/camera.h"
 #include <assert.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
+
+static int fail_alloc, allocations;
+
+void *test_camera_malloc(size_t size)
+{
+    void *ptr = fail_alloc ? NULL : malloc(size);
+    if (ptr) ++allocations;
+    return ptr;
+}
+
+void test_camera_free(void *ptr)
+{
+    if (ptr) --allocations;
+    free(ptr);
+}
+
 static MvStepResult idle(MvContext *ctx, MvProcessId id, void *user)
 {
     (void)ctx; (void)id; (void)user;
@@ -65,12 +82,18 @@ int main(void)
     assert(mv_process_camera_get(other, process, &selection) == MV_INVALID_ARGUMENT);
     MvCameraRef foreign;
     assert(mv_camera_main(other, &foreign) == MV_OK);
+    MvCamera other_main;
+    assert(mv_camera_get(other, foreign, &other_main) == MV_OK && other_main.x == 0);
     assert(mv_process_camera_set(ctx, process, &foreign) == MV_INVALID_ARGUMENT);
     assert(memcmp(&before, &out, sizeof(out)) == 0);
     assert(mv_camera_close(ctx, main) == MV_INVALID_ARGUMENT);
     assert(mv_camera_close(ctx, second) == MV_OK);
     assert(mv_camera_close(ctx, second) == MV_OK);
     assert(mv_camera_get(ctx, second, &out) == MV_NOT_FOUND);
+    assert(mv_camera_put(ctx, second, before) == MV_NOT_FOUND);
+    MvCameraRef unissued = second;
+    ++unissued.id;
+    assert(mv_camera_close(ctx, unissued) == MV_NOT_FOUND);
     assert(mv_process_camera_get(ctx, process, &selection) == MV_OK && selection.id == second.id);
     assert(mv_process_camera_resolve(ctx, process, &out) == MV_NOT_FOUND);
     assert(mv_process_camera_set(ctx, process, &second) == MV_NOT_FOUND);
@@ -81,6 +104,32 @@ int main(void)
     assert(mv_process_camera_resolve(ctx, process, &out) == MV_OK && out.x == 0);
     assert(mv_process_camera_set(ctx, process, NULL) == MV_OK);
     assert(mv_process_camera_resolve(ctx, process, &out) == MV_OK && out.x == 30);
+
+    MvCameraViewport region = {2, 3, 5, 6}, clip = {0};
+    int present;
+    float x, y;
+    assert(allocations == 0);
+    fail_alloc = 1;
+    assert(mv_process_camera_set(ctx, process, &main) == MV_OK);
+    assert(mv_process_camera_set(ctx, process, &screen) == MV_OUT_OF_MEMORY);
+    assert(mv_process_camera_get(ctx, process, &selection) == MV_OK && selection.id == main.id);
+    assert(mv_process_region_set(ctx, process, &region) == MV_OUT_OF_MEMORY);
+    assert(mv_process_region_get(ctx, process, &clip, &present) == MV_OK && !present && !clip.width);
+    assert(mv_process_scroll_set(ctx, process, -0.0f, 0) == MV_OUT_OF_MEMORY);
+    assert(mv_process_scroll_get(ctx, process, &x, &y) == MV_OK && x == 0 && !signbit(x));
+    fail_alloc = 0;
+    assert(mv_process_scroll_set(ctx, process, -0.0f, 0) == MV_OK && allocations == 1);
+    fail_alloc = 1;
+    assert(mv_process_region_set(ctx, process, &region) == MV_OK);
+    assert(mv_process_camera_set(ctx, process, &screen) == MV_OK);
+    assert(mv_process_view_clip(ctx, process, NULL, 100, 100, &clip) == MV_OK);
+    assert(clip.x == region.x && clip.y == region.y && clip.width == region.width && clip.height == region.height);
+    assert(mv_process_region_set(ctx, process, NULL) == MV_OK);
+    assert(mv_process_camera_set(ctx, process, NULL) == MV_OK && allocations == 1);
+    assert(mv_process_scroll_get(ctx, process, &x, &y) == MV_OK && x == 0 && signbit(x) && y == 0 && !signbit(y));
+    assert(mv_process_scroll_set(ctx, process, 0, 0) == MV_OK && allocations == 0);
+    fail_alloc = 0;
+
     value = before;
     for (unsigned i = 0; i < 500; ++i) {
         MvCameraRef next;
@@ -89,11 +138,18 @@ int main(void)
         second = next;
     }
     int killed;
+    assert(mv_process_region_set(ctx, process, &region) == MV_OK);
+    int before_retire = allocations;
     assert(mv_process_kill(ctx, process, &killed) == MV_OK && killed);
     assert(mv_process_camera_set(ctx, process, NULL) == MV_NOT_FOUND);
     assert(mv_process_camera_get(ctx, process, &selection) == MV_NOT_FOUND);
     assert(mv_process_camera_resolve(ctx, process, &out) == MV_NOT_FOUND);
+    assert(mv_process_tick(ctx) == MV_OK && allocations == before_retire - 1);
+    assert(mv_process_spawn(ctx, 0, 0, idle, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_ref_create(ctx, id, &process) == MV_OK);
+    assert(mv_process_camera_set(ctx, process, &screen) == MV_OK);
     mv_context_destroy(other);
     mv_context_destroy(ctx);
+    assert(allocations == 0);
     return 0;
 }

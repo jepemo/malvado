@@ -28,6 +28,7 @@ Preserve the process-based programming model that defines Malvado. Do not introd
 - Do not expose internal implementation details through public APIs unless necessary.
 - Teach the engine through progressive disclosure: keep the common path small, then introduce advanced layers only when a game needs them.
 - Preserve the process as the primary game identity and unit of behavior, scheduling, lifetime, ownership and messaging. Do not add an ECS or a second scheduler.
+- Keep scheduler code independent of optional capability implementations. Route capability state and cleanup through context-owned services at the existing lifecycle safe points; the standard context may compose those services without changing the public facade.
 - Keep capabilities such as 2D/3D graphics, audio and physics optional where the architecture and platform support it. Build availability, runtime activation and language imports are separate concerns.
 - Keep code-first games complete without a mandatory compiler, editor, scene format or GUI. Prefer idiomatic C, Lua and Rust APIs over identical syntax.
 - Integrate with existing project formats and tools when they fit. Reinvent them only when a verified gap requires it.

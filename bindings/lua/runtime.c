@@ -40,8 +40,11 @@
 #include "malvado/asset.h"
 #endif
 #include "globals.h"
+#include "core/camera_internal.h"
 #include "core/game_path.h"
 #include "core/process.h"
+#include "core/process_manager.h"
+#include "core/process_graphics.h"
 #include "core/schedule.h"
 #include "malvado/malvado.h"
 #include "malvado/graphic.h"
@@ -788,6 +791,7 @@ set_process_view(lua_State *L, LuaSelf *self, const char *key, int value)
         LuaScroll *scroll = luaL_testudata(L, value, "malvado.scroll");
         result = mv_process_scroll_set(engine.context, self->reference, scroll ? scroll->x : 0, scroll ? scroll->y : 0);
     }
+    if (result == MV_OUT_OF_MEMORY) luaL_error(L, "out of memory setting process view");
     if (result != MV_OK) luaL_error(L, "cannot set process visual descriptor");
 }
 
@@ -836,7 +840,9 @@ set_process_camera(lua_State *L, LuaSelf *self, int value)
     MvCameraRef screen = {0};
     LuaCamera *camera = luaL_testudata(L, value, "malvado.camera");
     const MvCameraRef *selection = lua_isnil(L, value) ? NULL : camera ? &camera->reference : &screen;
-    if (mv_process_camera_set(engine.context, self->reference, selection) != MV_OK)
+    MvResult result = mv_process_camera_set(engine.context, self->reference, selection);
+    if (result == MV_OUT_OF_MEMORY) luaL_error(L, "out of memory setting process view");
+    if (result != MV_OK)
         luaL_error(L, "camera must be a live camera, nil, or false");
 }
 
@@ -880,96 +886,106 @@ push_selected_camera(lua_State *L, LuaSelf *self)
  * their existing Lua paths. */
 static void manage_image(lua_State *L, LuaImage *image);
 
-/* Frame views remain rooted in the descriptor until native binding copies and
- * retains them. Scratch userdata is GC-safe on every Lua error path. */
-static int
-bind_process_animation(lua_State *L, LuaSelf *self, int value,
-                       LuaAnimation *animation, int reset_clock)
+typedef struct {
+    MvAnimation *animation;
+    MvImageGraphic *frames;
+    size_t count;
+    MvImageGraphic image;
+    MvGraphic graphic;
+    int primitive, native_sprite;
+} ProcessGraph;
+
+/* Leave the frame buffer on the Lua stack until native binding copies it. */
+static void
+read_process_graph(lua_State *L, int value, ProcessGraph *graph)
 {
-    if (!engine.window) return 0;
-    if (!reset_clock && malvado_process_visual_animation_uses(engine.context,
-            self->reference, animation->sequence)) return 1;
-    size_t count = mv_animation_count(animation->sequence);
-    if (!count) return 0;
-    int base = lua_gettop(L);
-    lua_getiuservalue(L, value, 1);
-    int graphics = lua_gettop(L);
-    MvImageGraphic *frames = lua_newuserdatauv(L, count * sizeof(*frames), 0);
-    for (size_t i = 0; i < count; ++i) {
-        lua_rawgeti(L, graphics, (lua_Integer)i + 1);
-        LuaGraphic *graphic = luaL_testudata(L, -1, "malvado.graphic");
-        if (!graphic || !graphic->sprite) {
-            lua_settop(L, base);
-            return 0;
+    value = lua_absindex(L, value);
+    LuaAnimation *animation = luaL_testudata(L, value, "malvado.animation");
+    if (animation) {
+        graph->animation = animation->sequence;
+        size_t count = mv_animation_count(graph->animation);
+        if (!engine.window || !count) return;
+        int base = lua_gettop(L);
+        lua_getiuservalue(L, value, 1);
+        int graphics = lua_gettop(L);
+        MvImageGraphic *frames = lua_newuserdatauv(L, count * sizeof(*frames), 0);
+        for (size_t i = 0; i < count; ++i) {
+            lua_rawgeti(L, graphics, (lua_Integer)i + 1);
+            LuaGraphic *frame = luaL_testudata(L, -1, "malvado.graphic");
+            if (!frame || !frame->sprite) { lua_settop(L, base); return; }
+            lua_getiuservalue(L, -1, 2);
+            LuaImage *image = luaL_testudata(L, -1, "malvado.image");
+            if (!image || !image->image) { lua_settop(L, base); return; }
+            frames[i] = (MvImageGraphic){image->image, frame->region, frame->pivot_x, frame->pivot_y};
+            lua_pop(L, 2);
         }
-        lua_getiuservalue(L, -1, 2);
-        LuaImage *image = luaL_testudata(L, -1, "malvado.image");
-        if (!image || !image->image) {
-            lua_settop(L, base);
-            return 0;
-        }
-        frames[i] = (MvImageGraphic){image->image, graphic->region,
-                                    graphic->pivot_x, graphic->pivot_y};
-        lua_pop(L, 2);
+        lua_remove(L, graphics);
+        graph->frames = frames;
+        graph->count = count;
+        graph->native_sprite = 1;
+        return;
     }
-    MvResult result = mv_process_image_animation_bind_owned(engine.context,
-        self->reference, animation->sequence, frames, count, 60, NULL, NULL);
-    lua_settop(L, base);
-    if (result != MV_OK) luaL_error(L, "cannot bind process animation images");
-    return 1;
+    LuaGraphic *graphic = luaL_testudata(L, value, "malvado.graphic");
+    if (graphic && graphic->sprite) {
+        lua_getiuservalue(L, value, 2);
+        LuaImage *image = luaL_testudata(L, -1, "malvado.image");
+        if (image && image->image) {
+            graph->image = (MvImageGraphic){image->image, graphic->region, graphic->pivot_x, graphic->pivot_y};
+            graph->native_sprite = 1;
+        }
+        lua_pop(L, 1);
+    } else if (luaL_testudata(L, value, "malvado.image")) {
+        LuaImage *image = lua_touserdata(L, value);
+        graph->image = (MvImageGraphic){image->image,
+                {0, 0, mv_image_width(image->image), mv_image_height(image->image)},
+                image->pivot_x, image->pivot_y};
+        graph->native_sprite = 1;
+    } else if (graphic) {
+        graph->graphic = (MvGraphic){graphic->shape, graphic->color};
+        graph->primitive = 1;
+    }
+}
+
+static MvResult
+apply_process_graph(MvContext *ctx, MvProcessRef ref, const ProcessGraph *graph, int reset_clock)
+{
+    if (graph->frames)
+        return mv_process_image_animation_bind_owned(ctx, ref, graph->animation,
+            graph->frames, graph->count, 60, NULL, NULL);
+    MvResult result = graph->native_sprite ? mv_process_image_set(ctx, ref, graph->image) :
+        graph->primitive ? mv_process_graphic_set(ctx, ref, graph->graphic) :
+        mv_process_graphic_clear(ctx, ref);
+    if (result != MV_OK) return result;
+    if (graph->animation) {
+        MvAnimationState state;
+        MvAnimationSample sample;
+        int present;
+        result = mv_process_animation_clock_get(ctx, ref, &state, &sample, &present);
+        if (result == MV_OK && (reset_clock || !present))
+            result = mv_process_animation_clock_set(ctx, ref, graph->animation, 60);
+    } else {
+        result = mv_process_animation_clock_clear(ctx, ref);
+    }
+    return result;
 }
 
 static void
 set_process_graphic(lua_State *L, LuaSelf *self, int value, int reset_clock)
 {
-    value = lua_absindex(L, value);
     LuaAnimation *animation = luaL_testudata(L, value, "malvado.animation");
-    if (animation && bind_process_animation(L, self, value, animation, reset_clock)) {
+    if (animation && engine.window && !reset_clock && malvado_process_visual_animation_uses(
+            engine.context, self->reference, animation->sequence)) {
         self->native_sprite = 1;
         return;
     }
-    LuaGraphic *graphic = luaL_testudata(L, value, "malvado.graphic");
-    MvResult result;
-    int native_sprite = 0;
-    if (graphic && graphic->sprite) {
-        lua_getiuservalue(L, value, 2);
-        LuaImage *image = luaL_testudata(L, -1, "malvado.image");
-        if (image && image->image) {
-            result = mv_process_image_set(engine.context, self->reference,
-                (MvImageGraphic){image->image, graphic->region, graphic->pivot_x, graphic->pivot_y});
-            native_sprite = 1;
-        } else {
-            result = mv_process_graphic_clear(engine.context, self->reference);
-        }
-        lua_pop(L, 1);
-    } else if (luaL_testudata(L, value, "malvado.image")) {
-        LuaImage *image = lua_touserdata(L, value);
-        result = mv_process_image_set(engine.context, self->reference,
-            (MvImageGraphic){image->image,
-                {0, 0, mv_image_width(image->image), mv_image_height(image->image)},
-                image->pivot_x, image->pivot_y});
-        native_sprite = 1;
-    } else if (graphic) {
-        result = mv_process_graphic_set(engine.context, self->reference,
-                                       (MvGraphic){graphic->shape, graphic->color});
-    } else {
-        result = mv_process_graphic_clear(engine.context, self->reference);
-    }
+    int base = lua_gettop(L);
+    ProcessGraph graph = {0};
+    read_process_graph(L, value, &graph);
+    MvResult result = apply_process_graph(engine.context, self->reference, &graph, reset_clock);
+    lua_settop(L, base);
+    if (result == MV_OUT_OF_MEMORY) luaL_error(L, "out of memory setting process graphic");
     if (result != MV_OK) luaL_error(L, "cannot set process graphic");
-    if (animation) {
-        MvAnimationState state;
-        MvAnimationSample sample;
-        int present;
-        result = mv_process_animation_clock_get(engine.context, self->reference,
-                                                &state, &sample, &present);
-        if (result == MV_OK && (reset_clock || !present))
-            result = mv_process_animation_clock_set(engine.context, self->reference,
-                                                    animation->sequence, 60);
-    } else {
-        result = mv_process_animation_clock_clear(engine.context, self->reference);
-    }
-    if (result != MV_OK) luaL_error(L, "cannot set process animation clock");
-    self->native_sprite = native_sprite;
+    self->native_sprite = graph.native_sprite;
 }
 
 static int
@@ -1302,19 +1318,21 @@ native_process_transform(lua_State *L, int fields)
     return 1;
 }
 
-/* Native visual properties supply valid numbers. Invalid Lua fields remove the native
- * collider until corrected; collision queries report the invalid state. */
+typedef struct {
+    MvCollisionShape shape;
+    MvCollisionTransform transform;
+    int present, invalid, bound, override, automatic;
+} ProcessCollider;
+
 static void
-sync_process_collider(lua_State *L, LuaSelf *self, int fields)
+read_process_collider(lua_State *L, int fields, int pending, int legacy,
+                      int native_sprite, ProcessCollider *collider)
 {
-    MvProcessRef reference = self->reference;
     fields = lua_absindex(L, fields);
-    refresh_process_transform(L, self, fields);
     MvCollisionShape shape = {0};
     int present = 0, invalid = 0, bound = 0, override = 0, automatic = 0;
-    Process *slot = find_process_slot((lua_Integer)reference.id);
-    int legacy = slot && slot->legacy_frame;
-    raw_option(L, fields, "collider");
+    if (pending) lua_pushvalue(L, pending);
+    else raw_option(L, fields, "collider");
     if (lua_isnil(L, -1)) {
         automatic = 1;
         lua_pop(L, 1);
@@ -1331,11 +1349,11 @@ sync_process_collider(lua_State *L, LuaSelf *self, int fields)
             if (animation) {
                 shape = animation->shape;
                 present = 1;
-                bound = self->native_sprite;
+                bound = native_sprite;
             } else if (graphic) {
                 shape = graphic->shape;
                 present = 1;
-                bound = !graphic->sprite || self->native_sprite;
+                bound = !graphic->sprite || native_sprite;
             } else if (image && image->image) {
                 int width = mv_image_width(image->image), height = mv_image_height(image->image);
                 if (width > 0 && height > 0) {
@@ -1343,7 +1361,7 @@ sync_process_collider(lua_State *L, LuaSelf *self, int fields)
                         .offset_x = legacy ? 0 : width / 2.0 - image->pivot_x,
                         .offset_y = legacy ? 0 : height / 2.0 - image->pivot_y};
                     present = 1;
-                    bound = self->native_sprite && !legacy;
+                    bound = native_sprite && !legacy;
                 } else invalid = 1;
             } else invalid = 1;
         }
@@ -1362,18 +1380,77 @@ sync_process_collider(lua_State *L, LuaSelf *self, int fields)
                     !collider_number(L, fields, "angle", 0, &transform.angle) ||
                     !collider_number(L, fields, "size", 1, &transform.scale)))
         invalid = 1;
-    if (present && !invalid) {
-        MvResult result = bound && native_process_transform(L, fields) ?
-            mv_process_collider_bind(engine.context, reference, override ? &shape : NULL) :
-            mv_process_collider_set(engine.context, reference, shape, transform);
-        if (result != MV_OK)
-            invalid = 1;
+    *collider = (ProcessCollider){shape, transform, present, invalid,
+        present && bound && !invalid && native_process_transform(L, fields), override, automatic};
+}
+
+/* Invalid geometry disables the collider. Allocation failure leaves it alone. */
+static MvResult
+apply_process_collider(MvContext *ctx, MvProcessRef ref, const ProcessCollider *collider,
+                       int *collision_invalid)
+{
+    int invalid = collider->invalid;
+    MvResult result = MV_OK;
+    if (collider->present && !invalid) {
+        result = collider->bound ?
+            mv_process_collider_bind(ctx, ref, collider->override ? &collider->shape : NULL) :
+            mv_process_collider_set(ctx, ref, collider->shape, collider->transform);
+        if (result != MV_OK && result != MV_INVALID_ARGUMENT) return result;
+        invalid = result == MV_INVALID_ARGUMENT;
     }
-    if (!present && !invalid && automatic)
-        (void)mv_process_collider_bind(engine.context, reference, NULL);
-    else if (!present || invalid)
-        (void)mv_process_collider_clear(engine.context, reference);
-    self->collision_invalid = invalid;
+    if (!collider->present && !invalid && collider->automatic)
+        result = mv_process_collider_bind(ctx, ref, NULL);
+    else if (!collider->present || invalid)
+        result = mv_process_collider_clear(ctx, ref);
+    if (result == MV_OK) *collision_invalid = invalid;
+    return result;
+}
+
+static void
+update_process_collider(lua_State *L, LuaSelf *self, int fields, int key, int value)
+{
+    fields = lua_absindex(L, fields);
+    refresh_process_transform(L, self, fields);
+    Process *slot = find_process_slot(self->id);
+    ProcessCollider collider;
+    read_process_collider(L, fields, value, slot && slot->legacy_frame,
+                          self->native_sprite, &collider);
+
+    int has_slot = 0, reserved = 0;
+    if (key) {
+        lua_pushvalue(L, key);
+        has_slot = lua_rawget(L, fields) != LUA_TNIL;
+        lua_pop(L, 1);
+        /* Reserve only after the Lua reads above, which can raise an error.
+         * After the native update, commit or undo with an existing-slot write. */
+        if (!has_slot && !lua_isnil(L, value)) {
+            lua_pushvalue(L, key);
+            lua_pushboolean(L, 0);
+            lua_rawset(L, fields);
+            reserved = 1;
+        }
+    }
+    MvResult result = apply_process_collider(engine.context, self->reference, &collider,
+                                            &self->collision_invalid);
+    if (result == MV_OK && (has_slot || reserved)) {
+        lua_pushvalue(L, key);
+        lua_pushvalue(L, value);
+        lua_rawset(L, fields);
+    } else if (reserved) {
+        lua_pushvalue(L, key);
+        lua_pushnil(L);
+        lua_rawset(L, fields);
+    }
+    if (result == MV_OUT_OF_MEMORY) luaL_error(L, "out of memory setting process collider");
+    /* Queries can still see a killed process in a Lua slot until cleanup. */
+    if (result != MV_OK && (key || result != MV_NOT_FOUND))
+        luaL_error(L, "cannot set process collider");
+}
+
+static void
+sync_process_collider(lua_State *L, LuaSelf *self, int fields)
+{
+    update_process_collider(L, self, fields, 0, 0);
 }
 
 static int
@@ -1430,11 +1507,15 @@ self_newindex(lua_State *L)
         lua_pop(L, 1);
         set_process_graphic(L, self, 3, graph_changed);
     }
+    if (key && !strcmp(key, "collider")) {
+        update_process_collider(L, self, -1, 2, 3);
+        return 0;
+    }
     lua_pushvalue(L, 2);
     lua_pushvalue(L, 3);
     lua_rawset(L, -3);
     if (key && (!strcmp(key, "x") || !strcmp(key, "y") || !strcmp(key, "angle") ||
-                !strcmp(key, "size") || !strcmp(key, "graph") || !strcmp(key, "collider") ||
+                !strcmp(key, "size") || !strcmp(key, "graph") ||
                 !strcmp(key, "fpg")))
         sync_process_collider(L, self, -1);
     return 0;
@@ -1498,9 +1579,27 @@ typedef struct {
     LuaSelf *self;
     lua_State *thread;
     int self_ref, thread_ref, draw_resources_ref;
+    ProcessGraph graph;
+    ProcessCollider collider;
+    MvCollisionTransform transform;
+    double z;
+    MvCameraRef selection;
+    MvCameraViewport viewport;
+    LuaScroll offset;
+    int has_selection, camera_closed;
 } SpawnDraft;
 
-/* All Lua allocations for a process happen before the native spawn. */
+static double
+spawn_number(lua_State *L, const char *name, double fallback)
+{
+    raw_option(L, 2, name);
+    double value = lua_tonumber(L, -1);
+    if (lua_type(L, -1) != LUA_TNUMBER || !isfinite(value)) value = fallback;
+    lua_pop(L, 1);
+    return value;
+}
+
+/* Prepare Lua objects and read all fields before allocating native state. */
 static int
 prepare_spawn(lua_State *L)
 {
@@ -1523,7 +1622,50 @@ prepare_spawn(lua_State *L)
     lua_xmove(L, draft->thread, 1);
     lua_newtable(L);
     draft->draw_resources_ref = luaL_ref(L, LUA_REGISTRYINDEX);
-    return 0;
+
+    raw_option(L, 2, "graph");
+    int graph = lua_gettop(L);
+    read_process_graph(L, graph, &draft->graph);
+    lua_remove(L, graph);
+    if (!draft->graph.frames) lua_pushnil(L);
+    read_process_collider(L, 2, 0, 0, draft->graph.native_sprite, &draft->collider);
+    draft->transform = (MvCollisionTransform){spawn_number(L, "x", 0), spawn_number(L, "y", 0),
+        spawn_number(L, "angle", 0), spawn_number(L, "size", 1)};
+    draft->z = spawn_number(L, "z", 0);
+
+    /* Finalizers during Lua allocation can close the selected camera. */
+    raw_option(L, 2, "camera");
+    LuaCamera *camera = luaL_testudata(L, -1, "malvado.camera");
+    if (camera) draft->selection = camera->reference;
+    draft->has_selection = !lua_isnil(L, -1);
+    draft->camera_closed = camera && camera->closed;
+    lua_pop(L, 1);
+    raw_option(L, 2, "region");
+    LuaRegion *region = luaL_testudata(L, -1, "malvado.region");
+    if (region) draft->viewport = (MvCameraViewport){region->x, region->y, region->width, region->height};
+    lua_pop(L, 1);
+    raw_option(L, 2, "scroll");
+    LuaScroll *scroll = luaL_testudata(L, -1, "malvado.scroll");
+    if (scroll) draft->offset = *scroll;
+    lua_pop(L, 1);
+    return 1; /* Keep any animation frame buffer rooted until native setup ends. */
+}
+
+static MvResult
+prepare_native_spawn(MvContext *ctx, MvProcessRef ref, void *data)
+{
+    SpawnDraft *draft = data;
+    MvCollisionTransform t = draft->transform;
+    (void)mv_process_set_position(ctx, ref, t.x, t.y);
+    (void)mv_process_set_angle(ctx, ref, t.angle);
+    (void)mv_process_set_scale(ctx, ref, t.scale);
+    (void)mv_process_set_z(ctx, ref, draft->z);
+    MvResult result = apply_process_graph(ctx, ref, &draft->graph, 1);
+    if (result == MV_OK)
+        result = apply_process_collider(ctx, ref, &draft->collider, &draft->self->collision_invalid);
+    if (result != MV_OK)
+        malvado_graphics_retire(*malvado_process_graphics_slot(ctx), ref.id);
+    return result;
 }
 
 static void
@@ -1641,7 +1783,7 @@ create_process(lua_State *L)
     lua_pushlightuserdata(L, &draft);
     lua_pushvalue(L, fields);
     lua_pushvalue(L, lua_upvalueindex(1));
-    if (lua_pcall(L, 3, 0, 0) != LUA_OK) {
+    if (lua_pcall(L, 3, 1, 0) != LUA_OK) {
         discard_spawn(L, &draft);
         return lua_error(L);
     }
@@ -1666,41 +1808,45 @@ create_process(lua_State *L)
         discard_spawn(L, &draft);
         return luaL_error(L, "process ID space exhausted");
     }
+    lua_Integer type_id = lua_tointeger(L, lua_upvalueindex(2));
     LuaProcessHandle *handle = malloc(sizeof(*handle));
     if (!handle) {
         discard_spawn(L, &draft);
         return luaL_error(L, "out of memory creating process");
     }
-    /* Preparation can run finalizers. Recheck a selected native camera before
-     * transferring the draft to C, so a stale selection cannot orphan a spawn. */
-    raw_option(L, fields, "camera");
-    LuaCamera *selected_camera = luaL_testudata(L, -1, "malvado.camera");
-    MvCamera selected_value;
-    int camera_valid = !selected_camera ||
-        mv_camera_get(engine.context, selected_camera->reference, &selected_value) == MV_OK;
-    lua_pop(L, 1);
-    if (!camera_valid) {
+    MvProcessViewNode *view;
+    MvResult view_result = draft.camera_closed ? MV_NOT_FOUND :
+        malvado_process_view_prepare(engine.context, draft.has_selection ? &draft.selection : NULL,
+            draft.viewport.width ? &draft.viewport : NULL, draft.offset.x, draft.offset.y, &view);
+    if (view_result != MV_OK) {
         free(handle);
         discard_spawn(L, &draft);
+        if (view_result == MV_OUT_OF_MEMORY)
+            return luaL_error(L, "out of memory creating process view");
         return luaL_error(L, "camera must be a live camera, nil, or false");
     }
     MvProcessId core_id;
-    MvResult spawn_result = mv_process_spawn_related(engine.context, (MvProcessId)creator, parent,
-                                                     0, lua_process_step, lua_process_destroy,
-                                                     handle, &core_id);
+    MvResult spawn_result = malvado_process_spawn_prepared(engine.context, (MvProcessId)creator, parent,
+        0, lua_process_step, lua_process_destroy, handle, &core_id, prepare_native_spawn, &draft);
     if (spawn_result != MV_OK) {
+        malvado_process_view_discard(view);
         free(handle);
         discard_spawn(L, &draft);
+        if (spawn_result == MV_OUT_OF_MEMORY)
+            return luaL_error(L, "out of memory creating process");
         return luaL_error(L, "failed to create process");
     }
+    malvado_process_view_install(engine.context, core_id, view);
     handle->id = (lua_Integer)core_id;
-    (void)mv_process_set_type(engine.context, core_id, (uint64_t)lua_tointeger(L, lua_upvalueindex(2)));
+    (void)mv_process_set_type(engine.context, core_id, (uint64_t)type_id);
     engine.next_process_id = handle->id;
-    *draft.self = (LuaSelf){.id = handle->id, .parent = creator,
-                            .reference = {engine.runtime_id, core_id}};
+    draft.self->id = handle->id;
+    draft.self->parent = creator;
+    draft.self->reference = (MvProcessRef){engine.runtime_id, core_id};
+    draft.self->native_sprite = draft.graph.native_sprite;
     engine.items[engine.count++] = (Process) {
         .id = handle->id,
-        .type_id = lua_tointeger(L, lua_upvalueindex(2)),
+        .type_id = type_id,
         .thread = draft.thread,
         .thread_ref = draft.thread_ref,
         .self_ref = draft.self_ref,
@@ -1710,35 +1856,6 @@ create_process(lua_State *L)
         .first = 1,
         .alive = 1
     };
-    raw_option(L, fields, "z");
-    if (!lua_isnil(L, -1))
-        (void)mv_process_set_z(engine.context, draft.self->reference, lua_tonumber(L, -1));
-    lua_pop(L, 1);
-    raw_option(L, fields, "x");
-    set_process_property(L, draft.self, "x", -1);
-    lua_pop(L, 1);
-    raw_option(L, fields, "y");
-    set_process_property(L, draft.self, "y", -1);
-    lua_pop(L, 1);
-    raw_option(L, fields, "angle");
-    set_process_property(L, draft.self, "angle", -1);
-    lua_pop(L, 1);
-    raw_option(L, fields, "size");
-    set_process_property(L, draft.self, "size", -1);
-    lua_pop(L, 1);
-    raw_option(L, fields, "graph");
-    set_process_graphic(L, draft.self, -1, 1);
-    lua_pop(L, 1);
-    raw_option(L, fields, "camera");
-    set_process_camera(L, draft.self, -1);
-    lua_pop(L, 1);
-    raw_option(L, fields, "region");
-    set_process_view(L, draft.self, "region", -1);
-    lua_pop(L, 1);
-    raw_option(L, fields, "scroll");
-    set_process_view(L, draft.self, "scroll", -1);
-    lua_pop(L, 1);
-    sync_process_collider(L, draft.self, fields);
     lua_rawgeti(L, LUA_REGISTRYINDEX, draft.self_ref);
     return 1;
 }
@@ -7153,8 +7270,7 @@ open_module(lua_State *L)
                 return luaL_error(L, "duplicate module export: %s", functions[i].name);
         }
     }
-    /* Keep collider field names interned: synchronization after native spawn
-     * must not allocate or turn a successful spawn into a Lua failure. */
+    /* Keep collider field names interned across synchronization calls. */
     static const char *const collider_keys[] = {"collider", "graph", "x", "y", "angle", "size", "fpg"};
     lua_createtable(L, 7, 0);
     for (size_t i = 0; i < sizeof(collider_keys) / sizeof(collider_keys[0]); ++i) {
