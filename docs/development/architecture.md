@@ -6,13 +6,22 @@ language exposes.
 
 ```mermaid
 flowchart TD
-    C[C game] --> Core[C core]
+    C[C game] --> Core[Standard C composition]
     Lua[Lua runner] --> Binding[Lua coroutine adapter]
-    Binding --> Core
+    Binding --> Standard[Standard context composition]
     Rust[Rust game] --> SDK[Rust SDK]
-    SDK --> Core
-    Backend[raylib or headless backend] --> Core
+    SDK --> Standard
+    Standard --> Scheduler[One process scheduler]
+    Standard --> Services[Context-owned graphics, animation, collision, draw and text services]
+    Backend[raylib or headless backend] --> Services
+    ProcessOnly[C process/messages consumer] --> Scheduler
 ```
+
+The scheduler owns process identity, lifecycle, messaging and execution. The
+standard context composes it with the optional game services and connects those
+services at lifecycle safe points. A process-only C consumer uses the scheduler
+without the standard context services. This is a private build/test boundary,
+not an installed component API or a separate scheduler.
 
 ## Repository layout
 
@@ -93,6 +102,13 @@ and [resource ownership](../api/resource-lifetime.md). The Rust raw crate
 checks the native ABI and SDK version before use. The safe crate wraps
 that boundary. See the [Rust SDK support policy](../api/rust-support.md)
 and the [installed SDK guide](../site/sdk.md).
+
+Process retirement first removes process-owned draw, graphic, animation and
+collision state through the context services. Text entries are released with
+their owner process. Context shutdown then closes remaining service state
+before backend teardown. Lua handles and Rust process futures still retire at
+their existing native scheduler safe points. The current lifecycle evidence
+and limits are recorded in the [MOD1 roadmap](../roadmap/architecture/modular-architecture.md#mod1--schedulercore-separation).
 
 Keep behavior in the native implementation when it is shared by the three
 languages. Document any difference in availability or semantics in the

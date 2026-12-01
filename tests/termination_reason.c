@@ -12,7 +12,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * See LICENSE for details.
  */
-#include "core/process.h"
+#include "core/process_manager.h"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif

@@ -17,6 +17,7 @@
 #undef NDEBUG
 #endif
 #include "malvado/graphic.h"
+#include "malvado/animation.h"
 #include "../src/core/process.h"
 #include <assert.h>
 #include <math.h>
@@ -62,6 +63,56 @@ static void owned_visual_cleanup(void)
     assert(count == 5);
 }
 
+static MvProcessRef spawn(MvContext *ctx)
+{
+    MvProcessId id;
+    MvProcessRef ref;
+    assert(mv_process_spawn(ctx, 0, 0, step, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_ref_create(ctx, id, &ref) == MV_OK);
+    return ref;
+}
+
+static int sample_circle(void *data, size_t index, MvCollisionShape *shape)
+{
+    (void)data;
+    return mv_graphic_circle(index ? 4 : 1, shape);
+}
+
+static void grow_on_release(void *data)
+{
+    MvContext *ctx = data;
+    for (int i = 0; i < 32; ++i)
+        assert(mv_process_collider_clear(ctx, spawn(ctx)) == MV_OK);
+}
+
+static void animated_collider_after_compaction(void)
+{
+    MvContext *ctx = mv_context_create(60, 4);
+    assert(ctx);
+    MvProcessRef retiring = spawn(ctx), actor = spawn(ctx), target = spawn(ctx);
+    MvCollisionShape shape;
+    assert(mv_graphic_circle(1, &shape));
+    assert(malvado_process_visual_set(ctx, retiring, shape, ctx, grow_on_release) == MV_OK);
+    assert(mv_process_graphic_set(ctx, target, (MvGraphic){.shape = shape}) == MV_OK);
+    assert(mv_process_set_position(ctx, target, 4, 0) == MV_OK);
+    MvAnimation *animation = mv_animation_create((MvAnimationFrame[]){{1, 10000}, {2, 10000}}, 2, 0);
+    assert(animation);
+    int releases = 0;
+    assert(malvado_process_visual_animation_set(ctx, actor, animation, 60,
+                                               &releases, released, sample_circle) == MV_OK);
+    mv_animation_destroy(animation);
+    int overlap;
+    assert(mv_process_collider_test(ctx, actor, target, &overlap) == MV_OK && !overlap);
+    int killed;
+    assert(mv_process_kill(ctx, retiring, &killed) == MV_OK && killed);
+    assert(mv_process_tick(ctx) == MV_OK && mv_process_count(ctx) == 34);
+    assert(mv_process_collider_test(ctx, actor, target, &overlap) == MV_OK && overlap);
+    assert(mv_process_graphic_clear(ctx, actor) == MV_OK && releases == 1);
+    assert(mv_process_collider_test(ctx, actor, target, &overlap) == MV_OK && !overlap);
+    mv_context_destroy(ctx);
+    assert(releases == 1);
+}
+
 static void text_alignment(void)
 {
     int out = 42;
@@ -81,6 +132,7 @@ int main(void)
 {
     text_alignment();
     owned_visual_cleanup();
+    animated_collider_after_compaction();
     MvContext *ctx = mv_context_create(60, 4), *other = mv_context_create(60, 4);
     assert(ctx && other);
     MvProcessId id;

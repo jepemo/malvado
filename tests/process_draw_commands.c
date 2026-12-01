@@ -31,6 +31,37 @@ static MvStepResult idle(MvContext *ctx, MvProcessId id, void *user)
 
 static void release(void *data) { ++*(int *)data; }
 
+typedef struct {
+    MvContext *ctx;
+    int releases;
+    MvProcessId spawned;
+} CleanupState;
+
+static MvStepResult finish(MvContext *ctx, MvProcessId id, void *user)
+{
+    (void)ctx; (void)id; (void)user;
+    return MV_STEP_DONE;
+}
+
+static void release_before_destructor(void *data)
+{
+    ++((CleanupState *)data)->releases;
+}
+
+static void spawn_from_destructor(void *data)
+{
+    CleanupState *state = data;
+    assert(state->releases == 1);
+    assert(mv_process_spawn(state->ctx,0,0,idle,NULL,NULL,&state->spawned) == MV_OK);
+}
+
+static void spawn_during_shutdown(void *data)
+{
+    CleanupState *state = data;
+    assert(state->releases == 1);
+    assert(mv_process_spawn(state->ctx,0,0,idle,NULL,NULL,&state->spawned) == MV_BUSY);
+}
+
 static void inspect(const MvStoredDraw *command, void *user)
 {
     unsigned *index = user;
@@ -60,6 +91,17 @@ int main(void)
     assert(ctx && other);
     assert(mv_process_spawn(ctx,0,0,idle,NULL,NULL,&id) == MV_OK);
     assert(mv_process_ref_create(ctx,id,&ref) == MV_OK);
+    MvProcessId other_id;
+    MvProcessRef other_ref;
+    assert(mv_process_spawn(other,0,0,idle,NULL,NULL,&other_id) == MV_OK);
+    assert(other_id == id);
+    assert(mv_process_ref_create(other,other_id,&other_ref) == MV_OK);
+    assert(mv_process_draw_box(ctx,ref,1,1,1,1,1,(MvColor){0}) == MV_OK);
+    assert(mv_process_draw_box(other,other_ref,1,1,1,1,1,(MvColor){0}) == MV_OK);
+    size_t other_count = 0;
+    assert(mv_process_draw_count(ctx,ref,&other_count) == MV_OK && other_count == 1);
+    assert(mv_process_draw_count(other,other_ref,&other_count) == MV_OK && other_count == 1);
+    assert(mv_process_draw_clear(ctx,ref) == MV_OK);
     size_t count = 99;
     MvColor color = {1,2,3,255};
     assert(mv_process_draw_count(ctx,ref,&count) == MV_OK && count == 0);
@@ -104,19 +146,87 @@ int main(void)
     assert(mv_process_draw_count(ctx,ref,&count) == MV_OK && count == 6);
     assert(mv_process_draw_clear(ctx,ref) == MV_OK && releases == 1);
     assert(mv_process_draw_clear(ctx,ref) == MV_OK && releases == 1);
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(malvado_process_draw_owned(ctx,ref,owned) == MV_OK);
+        assert(mv_process_draw_count(ctx,ref,&count) == MV_OK && count == 1);
+        assert(mv_process_draw_clear(ctx,ref) == MV_OK);
+        assert(releases == (int)i + 2);
+    }
     assert(malvado_process_draw_owned(ctx,ref,owned) == MV_OK);
     int killed;
-    assert(mv_process_kill(ctx,ref,&killed) == MV_OK && killed && releases == 1);
+    assert(mv_process_kill(ctx,ref,&killed) == MV_OK && killed && releases == 5);
     count = 99;
     assert(mv_process_draw_count(ctx,ref,&count) == MV_NOT_FOUND && count == 99);
-    assert(malvado_process_draw_owned(ctx,ref,owned) == MV_NOT_FOUND && releases == 1);
+    assert(malvado_process_draw_owned(ctx,ref,owned) == MV_NOT_FOUND && releases == 5);
     assert(mv_process_draw_line(ctx,ref,0,0,1,1,1,color) == MV_NOT_FOUND);
-    assert(mv_process_tick(ctx) == MV_OK && releases == 2);
+    assert(mv_process_tick(ctx) == MV_OK && releases == 6);
     assert(mv_process_spawn(ctx,0,0,idle,NULL,NULL,&id) == MV_OK);
     assert(mv_process_ref_create(ctx,id,&ref) == MV_OK);
     assert(malvado_process_draw_owned(ctx,ref,owned) == MV_OK);
+    MvProcessId survivor_id;
+    MvProcessRef survivor;
+    assert(mv_process_spawn(ctx,0,0,idle,NULL,NULL,&survivor_id) == MV_OK);
+    assert(mv_process_ref_create(ctx,survivor_id,&survivor) == MV_OK);
+    assert(malvado_process_draw_owned(ctx,survivor,owned) == MV_OK);
+    assert(mv_process_kill(ctx,ref,&killed) == MV_OK && killed);
+    assert(mv_process_tick(ctx) == MV_OK && releases == 7);
+    assert(mv_process_draw_count(ctx,survivor,&count) == MV_OK && count == 1);
+    assert(mv_process_draw_clear(ctx,survivor) == MV_OK && releases == 8);
     mv_context_destroy(ctx);
-    assert(releases == 3);
+    assert(releases == 8);
     mv_context_destroy(other);
+
+    MvContext *cleanup = mv_context_create(60,4);
+    assert(cleanup);
+    CleanupState tick_cleanup = {cleanup,0,0};
+    MvProcessId cleanup_id;
+    MvProcessRef cleanup_ref;
+    assert(mv_process_spawn(cleanup,0,0,finish,spawn_from_destructor,&tick_cleanup,&cleanup_id) == MV_OK);
+    assert(mv_process_ref_create(cleanup,cleanup_id,&cleanup_ref) == MV_OK);
+    assert(malvado_process_draw_owned(cleanup,cleanup_ref,(MvStoredDraw){
+        .kind = MV_STORED_CUSTOM, .data = &tick_cleanup, .destroy = release_before_destructor}) == MV_OK);
+    /* Fill the initial process capacity so the destructor's spawn moves items. */
+    for (unsigned i = 1; i < 16; ++i)
+        assert(mv_process_spawn(cleanup,0,0,idle,NULL,NULL,&cleanup_id) == MV_OK);
+    assert(mv_process_tick(cleanup) == MV_OK);
+    assert(tick_cleanup.releases == 1 && tick_cleanup.spawned != 0);
+    assert(mv_process_count(cleanup) == 16);
+    mv_context_destroy(cleanup);
+
+    cleanup = mv_context_create(60,4);
+    assert(cleanup);
+    CleanupState shutdown_cleanup = {cleanup,0,0};
+    assert(mv_process_spawn(cleanup,0,0,idle,spawn_during_shutdown,&shutdown_cleanup,&cleanup_id) == MV_OK);
+    assert(mv_process_ref_create(cleanup,cleanup_id,&cleanup_ref) == MV_OK);
+    assert(malvado_process_draw_owned(cleanup,cleanup_ref,(MvStoredDraw){
+        .kind = MV_STORED_CUSTOM, .data = &shutdown_cleanup,
+        .destroy = release_before_destructor}) == MV_OK);
+    mv_context_destroy(cleanup);
+    assert(shutdown_cleanup.releases == 1 && shutdown_cleanup.spawned == 0);
+
+    cleanup = mv_context_create(60,4);
+    assert(cleanup);
+    MvProcessRef clustered[64];
+    for (unsigned i = 0; i < 64; ++i) {
+        assert(mv_process_spawn(cleanup,0,0,idle,NULL,NULL,&cleanup_id) == MV_OK);
+        assert(mv_process_ref_create(cleanup,cleanup_id,&clustered[i]) == MV_OK);
+    }
+    for (unsigned round = 0; round < 4; ++round) {
+        int present[64];
+        for (unsigned i = 0; i < 64; ++i)
+            assert(mv_process_draw_box(cleanup,clustered[i],0,0,1,1,1,color) == MV_OK);
+        for (unsigned i = 0; i < 64; ++i) present[i] = 1;
+        for (unsigned i = 0; i < 64; ++i) {
+            unsigned index = (i * 17 + round * 11) % 64;
+            assert(mv_process_draw_clear(cleanup,clustered[index]) == MV_OK);
+            present[index] = 0;
+            for (unsigned j = 0; j < 64; ++j) {
+                size_t current = 99;
+                assert(mv_process_draw_count(cleanup,clustered[j],&current) == MV_OK);
+                assert(current == (size_t)present[j]);
+            }
+        }
+    }
+    mv_context_destroy(cleanup);
     return 0;
 }

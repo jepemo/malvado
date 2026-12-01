@@ -13,11 +13,52 @@
  * See LICENSE for details.
  */
 
-#include "malvado/camera.h"
+#include "camera_internal.h"
+#include "process_manager.h"
 #include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <stdlib.h>
+
+typedef struct MvCameraNode {
+    struct MvCameraNode *next;
+    uint64_t id;
+    MvCamera value;
+} MvCameraNode;
+
+typedef struct {
+    uint64_t camera_id;
+    MvCameraViewport region;
+    float scroll_x, scroll_y;
+} MvProcessView;
+
+struct MvProcessViewNode {
+    MvProcessViewNode *next;
+    MvProcessId id;
+    MvProcessView view;
+};
+
+void
+malvado_camera_registry_init(MvCameraRegistry *registry)
+{
+    *registry = (MvCameraRegistry){.last_id = MALVADO_MAIN_CAMERA_ID};
+}
+
+void
+malvado_camera_registry_destroy(MvCameraRegistry *registry)
+{
+    while (registry->cameras) {
+        MvCameraNode *node = registry->cameras;
+        registry->cameras = node->next;
+        free(node);
+    }
+    while (registry->views) {
+        MvProcessViewNode *node = registry->views;
+        registry->views = node->next;
+        free(node);
+    }
+}
 
 static int
 coordinate_valid(double value)
@@ -33,6 +74,363 @@ camera_valid(const MvCamera *camera)
     const MvCameraViewport *view = &camera->viewport;
     return (view->width == 0 && view->height == 0 && view->x == 0 && view->y == 0) ||
            (view->width > 0 && view->height > 0);
+}
+
+static MvCameraRegistry *
+camera_registry_for_ref(MvContext *ctx, MvCameraRef reference)
+{
+    MvRuntimeId runtime;
+    if (!reference.id || mv_context_runtime_id(ctx, &runtime) != MV_OK ||
+        reference.runtime.high != runtime.high || reference.runtime.low != runtime.low ||
+        reference.runtime.sequence != runtime.sequence)
+        return NULL;
+    return malvado_process_camera_registry(ctx);
+}
+
+static MvResult
+camera_value(MvContext *ctx, MvCameraRef reference, MvCamera **out)
+{
+    MvCameraRegistry *registry = camera_registry_for_ref(ctx, reference);
+    if (!registry) return MV_INVALID_ARGUMENT;
+    if (reference.id == MALVADO_MAIN_CAMERA_ID) {
+        *out = &registry->main;
+        return MV_OK;
+    }
+    for (MvCameraNode *node = registry->cameras; node; node = node->next) {
+        if (node->id == reference.id) {
+            *out = &node->value;
+            return MV_OK;
+        }
+    }
+    return MV_NOT_FOUND;
+}
+
+MvResult
+mv_camera_main(MvContext *ctx, MvCameraRef *out)
+{
+    MvRuntimeId runtime;
+    if (!out || mv_context_runtime_id(ctx, &runtime) != MV_OK) return MV_INVALID_ARGUMENT;
+    *out = (MvCameraRef){runtime, MALVADO_MAIN_CAMERA_ID};
+    return MV_OK;
+}
+
+MvResult
+mv_camera_create(MvContext *ctx, MvCamera value, MvCameraRef *out)
+{
+    MvRuntimeId runtime;
+    if (!out || !camera_valid(&value) || mv_context_runtime_id(ctx, &runtime) != MV_OK)
+        return MV_INVALID_ARGUMENT;
+    if (malvado_process_is_closing(ctx)) return MV_BUSY;
+    MvCameraRegistry *registry = malvado_process_camera_registry(ctx);
+    /* UINT64_MAX is reserved for screen-space process selection. */
+    if (registry->last_id == UINT64_MAX - 1) return MV_OVERFLOW;
+    MvCameraNode *node = malloc(sizeof(*node));
+    if (!node) return MV_OUT_OF_MEMORY;
+    *node = (MvCameraNode){registry->cameras, ++registry->last_id, value};
+    registry->cameras = node;
+    *out = (MvCameraRef){runtime, node->id};
+    return MV_OK;
+}
+
+MvResult
+mv_camera_get(MvContext *ctx, MvCameraRef reference, MvCamera *out)
+{
+    if (!out) return MV_INVALID_ARGUMENT;
+    MvCamera *value;
+    MvResult result = camera_value(ctx, reference, &value);
+    if (result == MV_OK) *out = *value;
+    return result;
+}
+
+MvResult
+mv_camera_put(MvContext *ctx, MvCameraRef reference, MvCamera value)
+{
+    if (!camera_valid(&value)) return MV_INVALID_ARGUMENT;
+    MvCamera *destination;
+    MvResult result = camera_value(ctx, reference, &destination);
+    if (result == MV_OK) *destination = value;
+    return result;
+}
+
+MvResult
+mv_camera_close(MvContext *ctx, MvCameraRef reference)
+{
+    MvCameraRegistry *registry = camera_registry_for_ref(ctx, reference);
+    if (!registry || reference.id == MALVADO_MAIN_CAMERA_ID) return MV_INVALID_ARGUMENT;
+    if (reference.id > registry->last_id) return MV_NOT_FOUND;
+    MvCameraNode **link = &registry->cameras;
+    while (*link && (*link)->id != reference.id) link = &(*link)->next;
+    if (*link) {
+        MvCameraNode *node = *link;
+        *link = node->next;
+        free(node);
+    }
+    return MV_OK;
+}
+
+static MvProcessViewNode **
+view_link(MvCameraRegistry *registry, MvProcessId id)
+{
+    MvProcessViewNode **link = &registry->views;
+    while (*link && (*link)->id != id) link = &(*link)->next;
+    return link;
+}
+
+static void
+view_remove(MvProcessViewNode **link)
+{
+    MvProcessViewNode *node = *link;
+    if (!node) return;
+    *link = node->next;
+    free(node);
+}
+
+void
+malvado_process_view_retire(MvCameraRegistry *registry, MvProcessId id)
+{
+    view_remove(view_link(registry, id));
+}
+
+static int
+view_is_default(MvProcessView view)
+{
+    return !view.camera_id && !view.region.width &&
+           view.scroll_x == 0 && !signbit(view.scroll_x) &&
+           view.scroll_y == 0 && !signbit(view.scroll_y);
+}
+
+static MvResult
+view_camera_id(MvContext *ctx, const MvCameraRef *camera, uint64_t *id)
+{
+    *id = 0;
+    if (!camera) return MV_OK;
+    if (!camera->id && !camera->runtime.high && !camera->runtime.low && !camera->runtime.sequence) {
+        *id = UINT64_MAX;
+        return MV_OK;
+    }
+    MvCamera *value;
+    MvResult result = camera_value(ctx, *camera, &value);
+    if (result == MV_OK && camera->id != MALVADO_MAIN_CAMERA_ID) *id = camera->id;
+    return result;
+}
+
+static int
+region_valid(const MvCameraViewport *region)
+{
+    return !region || (region->width > 0 && region->height > 0);
+}
+
+static int
+scroll_valid(float x, float y)
+{
+    return isfinite(x) && isfinite(y) && fabsf(x) <= FLT_MAX / 16 && fabsf(y) <= FLT_MAX / 16;
+}
+
+static MvProcessViewNode *
+view_create(MvProcessView view)
+{
+    MvProcessViewNode *node = malloc(sizeof(*node));
+    if (node) *node = (MvProcessViewNode){.view = view};
+    return node;
+}
+
+MvResult
+malvado_process_view_prepare(MvContext *ctx, const MvCameraRef *camera,
+                             const MvCameraViewport *region, float x, float y,
+                             MvProcessViewNode **out)
+{
+    if (!region_valid(region) || !scroll_valid(x, y)) return MV_INVALID_ARGUMENT;
+    MvProcessView view = {.scroll_x = x, .scroll_y = y};
+    MvResult result = view_camera_id(ctx, camera, &view.camera_id);
+    if (result != MV_OK) return result;
+    if (region) view.region = *region;
+    if (view_is_default(view)) {
+        *out = NULL;
+        return MV_OK;
+    }
+    MvProcessViewNode *node = view_create(view);
+    if (!node) return MV_OUT_OF_MEMORY;
+    *out = node;
+    return MV_OK;
+}
+
+void
+malvado_process_view_install(MvContext *ctx, MvProcessId id, MvProcessViewNode *node)
+{
+    if (!node) return;
+    MvCameraRegistry *registry = malvado_process_camera_registry(ctx);
+    node->id = id;
+    node->next = registry->views;
+    registry->views = node;
+}
+
+void
+malvado_process_view_discard(MvProcessViewNode *node)
+{
+    free(node);
+}
+
+static MvResult
+live_view_link(MvContext *ctx, MvProcessRef reference, MvProcessViewNode ***out)
+{
+    MvProcessId id;
+    MvResult result = malvado_process_resolve_live(ctx, reference, &id);
+    if (result == MV_OK) *out = view_link(malvado_process_camera_registry(ctx), id);
+    return result;
+}
+
+static MvProcessView
+view_read(const MvProcessViewNode *node)
+{
+    return node ? node->view : (MvProcessView){0};
+}
+
+static MvResult
+view_store(MvContext *ctx, MvProcessId id, MvProcessViewNode **link, MvProcessView view)
+{
+    if (view_is_default(view)) view_remove(link);
+    else if (*link) (*link)->view = view;
+    else {
+        MvProcessViewNode *node = view_create(view);
+        if (!node) return MV_OUT_OF_MEMORY;
+        malvado_process_view_install(ctx, id, node);
+    }
+    return MV_OK;
+}
+
+MvResult
+mv_process_camera_set(MvContext *ctx, MvProcessRef reference, const MvCameraRef *camera)
+{
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    if (result != MV_OK) return result;
+    MvProcessView view = view_read(*link);
+    result = view_camera_id(ctx, camera, &view.camera_id);
+    return result == MV_OK ? view_store(ctx, reference.id, link, view) : result;
+}
+
+static MvCameraRef
+view_camera_ref(MvProcessRef reference, MvProcessView view)
+{
+    if (view.camera_id == UINT64_MAX) return (MvCameraRef){0};
+    return (MvCameraRef){reference.runtime, view.camera_id ? view.camera_id : MALVADO_MAIN_CAMERA_ID};
+}
+
+MvResult
+mv_process_camera_get(MvContext *ctx, MvProcessRef reference, MvCameraRef *out)
+{
+    if (!out) return MV_INVALID_ARGUMENT;
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    if (result == MV_OK) *out = view_camera_ref(reference, view_read(*link));
+    return result;
+}
+
+static MvResult
+view_camera_resolve(MvContext *ctx, MvProcessRef reference, MvProcessView view, MvCamera *out)
+{
+    MvCameraRef camera = view_camera_ref(reference, view);
+    if (!camera.id) { *out = (MvCamera){0}; return MV_OK; }
+    return mv_camera_get(ctx, camera, out);
+}
+
+MvResult
+mv_process_camera_resolve(MvContext *ctx, MvProcessRef reference, MvCamera *out)
+{
+    if (!out) return MV_INVALID_ARGUMENT;
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    return result == MV_OK ? view_camera_resolve(ctx, reference, view_read(*link), out) : result;
+}
+
+MvResult
+mv_process_region_set(MvContext *ctx, MvProcessRef reference, const MvCameraViewport *region)
+{
+    if (!region_valid(region)) return MV_INVALID_ARGUMENT;
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    if (result != MV_OK) return result;
+    MvProcessView view = view_read(*link);
+    view.region = region ? *region : (MvCameraViewport){0};
+    return view_store(ctx, reference.id, link, view);
+}
+
+MvResult
+mv_process_region_get(MvContext *ctx, MvProcessRef reference, MvCameraViewport *region, int *present)
+{
+    if (!region || !present || present == &region->x || present == &region->y ||
+        present == &region->width || present == &region->height) return MV_INVALID_ARGUMENT;
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    if (result != MV_OK) return result;
+    MvProcessView view = view_read(*link);
+    *present = view.region.width != 0;
+    if (*present) *region = view.region;
+    return MV_OK;
+}
+
+MvResult
+mv_process_scroll_set(MvContext *ctx, MvProcessRef reference, float x, float y)
+{
+    if (!scroll_valid(x, y)) return MV_INVALID_ARGUMENT;
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    if (result != MV_OK) return result;
+    MvProcessView view = view_read(*link);
+    view.scroll_x = x;
+    view.scroll_y = y;
+    return view_store(ctx, reference.id, link, view);
+}
+
+MvResult
+mv_process_scroll_get(MvContext *ctx, MvProcessRef reference, float *x, float *y)
+{
+    if (!x || !y || x == y) return MV_INVALID_ARGUMENT;
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    if (result != MV_OK) return result;
+    MvProcessView view = view_read(*link);
+    *x = view.scroll_x;
+    *y = view.scroll_y;
+    return MV_OK;
+}
+
+MvResult
+mv_process_view_clip(MvContext *ctx, MvProcessRef reference, const MvCameraViewport *host,
+                     int width, int height, MvCameraViewport *out)
+{
+    if (!out || width <= 0 || height <= 0 || !region_valid(host)) return MV_INVALID_ARGUMENT;
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    if (result != MV_OK) return result;
+    MvProcessView view = view_read(*link);
+    MvCamera camera;
+    result = view_camera_resolve(ctx, reference, view, &camera);
+    if (result != MV_OK) return result;
+    MvCameraViewport clipped;
+    int visible = mv_camera_clip(&camera, view.region.width ? &view.region : NULL, width, height, &clipped);
+    if (visible < 0) return MV_INVALID_ARGUMENT;
+    if (visible && host) {
+        MvCamera intersection = {.viewport = clipped};
+        if (mv_camera_clip(&intersection, host, width, height, &clipped) < 0)
+            return MV_INVALID_ARGUMENT;
+    }
+    *out = clipped;
+    return MV_OK;
+}
+
+MvResult
+mv_process_view_offset(MvContext *ctx, MvProcessRef reference, double *x, double *y)
+{
+    if (!x || !y || x == y) return MV_INVALID_ARGUMENT;
+    MvProcessViewNode **link;
+    MvResult result = live_view_link(ctx, reference, &link);
+    if (result != MV_OK) return result;
+    MvProcessView view = view_read(*link);
+    MvCamera camera;
+    result = view_camera_resolve(ctx, reference, view, &camera);
+    if (result != MV_OK) return result;
+    return mv_camera_project(&camera, 0, 0, view.scroll_x, view.scroll_y, x, y) ? MV_OK : MV_INVALID_ARGUMENT;
 }
 
 int

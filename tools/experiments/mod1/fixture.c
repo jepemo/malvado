@@ -13,6 +13,9 @@
  * See LICENSE for details.
  */
 #include "malvado/malvado.h"
+#ifdef MALVADO_PROCESS_ONLY_FIXTURE
+#include "process_manager.h"
+#endif
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -51,9 +54,55 @@ static void resource_destroy(void *data)
     ++*(int *)data;
 }
 
+#ifdef MALVADO_PROCESS_ONLY_FIXTURE
+static MvStepResult fail_step(MvContext *ctx, MvProcessId id, void *data)
+{
+    (void)ctx;
+    (void)id;
+    (void)data;
+    return MV_STEP_ERROR;
+}
+
+static MvStepResult idle_step(MvContext *ctx, MvProcessId id, void *data)
+{
+    (void)ctx;
+    (void)id;
+    (void)data;
+    return MV_STEP_YIELD;
+}
+
+static MvResult check_end_tick(MvContextComposition *composition, MvContext *ctx, uint64_t tick)
+{
+    assert(!composition);
+    assert(mv_process_tick(ctx) == MV_BUSY);
+    size_t cursor = 0;
+    MvLiveProcess live;
+    assert(malvado_process_live_next(ctx, &cursor, &live) && cursor == 1);
+    return tick == 1 ? MV_OK : MV_OVERFLOW;
+}
+
+static void check_tick_precedence(void)
+{
+    static const MvContextLifecycle hooks = {.end_tick = check_end_tick};
+    MvContext *ctx = malvado_context_create(60, 5, NULL, &hooks, NULL);
+    assert(ctx);
+    MvProcessId id;
+    assert(mv_process_spawn(ctx, 0, 1, fail_step, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_spawn(ctx, 0, 0, idle_step, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_tick(ctx) == MV_PROCESS_ERROR);
+    assert(mv_process_spawn(ctx, 0, 1, fail_step, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_tick(ctx) == MV_OVERFLOW);
+    mv_context_destroy(ctx);
+}
+#endif
+
 int main(void)
 {
+#ifdef MALVADO_PROCESS_ONLY_FIXTURE
+    MvContext *ctx = malvado_context_create(60, 5, NULL, NULL, NULL);
+#else
     MvContext *ctx = mv_context_create(60, 5);
+#endif
     assert(ctx);
     State low = {0}, high = {0};
     MvProcessId low_id = 0, high_id = 0;
@@ -83,6 +132,9 @@ int main(void)
     assert(high.resource_destroyed == 1);
     mv_process_handle_destroy(handle);
     mv_context_destroy(ctx);
+#ifdef MALVADO_PROCESS_ONLY_FIXTURE
+    check_tick_precedence();
+#endif
     puts("scheduler link fixture passed");
     return 0;
 }

@@ -213,8 +213,9 @@ check invalid local coordinates, replacement, shutdown and rendering behavior.
 with a full-window viewport. Main is ID 1 and cannot be closed.
 `mv_camera_create(ctx, value, &ref)` copies a validated camera value into the
 context. IDs are never reused. Get copies values; put replaces a complete value
-atomically. Only create allocates. It returns `MV_OUT_OF_MEMORY` on allocation
-failure, `MV_OVERFLOW` at ID exhaustion, and `MV_BUSY` during context shutdown.
+atomically. Of these registry operations, only create allocates. It returns
+`MV_OUT_OF_MEMORY` on allocation failure, `MV_OVERFLOW` at ID exhaustion, and
+`MV_BUSY` during context shutdown.
 Invalid values or NULL inputs return `MV_INVALID_ARGUMENT`. Failed operations
 preserve outputs and stored state.
 
@@ -238,9 +239,11 @@ selection and keeps existing userdata identity when available. Lua-created
 camera userdata still closes its native camera on collection. A userdata view
 of a camera created by C borrows it: collection drops only Lua metadata and
 follow state. Explicit destroy still closes it. The context owns the underlying
-camera until close or context shutdown. Process creation rechecks the selected
-camera after preparation and before native spawn, so a stale native identity
-cannot leave a process registered after a constructor error.
+camera until close or context shutdown. During process creation, Lua rechecks
+the selected camera and prepares any non-default native view before spawning.
+If view preparation fails, Lua raises an error before registering the process.
+If native spawn fails, Lua frees the prepared view. After a successful spawn,
+Lua attaches the view without another allocation.
 
 The native primitive process pass now applies the selected camera and viewport.
 It intersects viewport and host clip, composes host scroll, and restores both
@@ -275,6 +278,13 @@ at most `FLT_MAX / 16`. The getter requires two distinct non-NULL outputs.
 Invalid inputs preserve stored values and outputs. These operations require a
 live process in the same context on the owner thread. Dead processes return
 `MV_NOT_FOUND`; NULL contexts and foreign references are invalid.
+
+The camera, region, and scroll setters share one optional view record. The
+first non-default write can allocate and return `MV_OUT_OF_MEMORY` without
+changing the view. Later writes reuse the record. Setting all three values to
+their defaults frees it: main camera, no region, and `+0.0` on both scroll axes.
+Screen-space selection and negative zero are non-default. Getters, camera
+resolution, clipping, and offset calculation do not allocate.
 
 `mv_process_view_clip` intersects the selected camera viewport, process region,
 optional host clip and logical screen. It writes a zero rectangle for an empty

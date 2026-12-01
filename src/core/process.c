@@ -12,28 +12,15 @@
  * SPDX-License-Identifier: Apache-2.0
  * See LICENSE for details.
  */
-#include "process.h"
 #include "process_manager.h"
-#include "malvado/collision.h"
-#include "malvado/graphic.h"
-#include "animation_internal.h"
-#include "malvado/camera.h"
-#include "malvado/text.h"
-#include "collision_internal.h"
 #include "entropy.h"
 #include "schedule.h"
 #include <stdint.h>
 #include <limits.h>
-#include <float.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-
-typedef struct DrawNode {
-    struct DrawNode *next;
-    MvStoredDraw value;
-} DrawNode;
 
 typedef struct MessageNode {
     MvMessage message;
@@ -47,19 +34,6 @@ typedef struct Genealogy {
     int alive, terminating;
 } Genealogy;
 
-typedef enum {
-    COLLIDER_GRAPH,
-    COLLIDER_FIXED,
-    COLLIDER_DISABLED,
-    COLLIDER_LOCAL
-} ColliderMode;
-
-typedef struct CameraNode {
-    struct CameraNode *next;
-    uint64_t id;
-    MvCamera value;
-} CameraNode;
-
 typedef struct {
     MvProcessId id, parent, creator_id;
     Genealogy *lineage;
@@ -68,31 +42,11 @@ typedef struct {
     double z;
     double x, y;
     double angle, scale;
-    uint64_t camera_id;
-    int has_region;
-    MvCameraViewport region;
-    float scroll_x, scroll_y;
     MvProcessStatus status;
     MvProcessStep step;
     MvProcessDestroy destroy;
     void *user;
     int killed, attached;
-    DrawNode *draw_head, *draw_tail;
-    size_t draw_count;
-    int has_graphic;
-    MvGraphic graphic;
-    MvAnimation *animation;
-    MvAnimationState animation_state;
-    unsigned animation_rate;
-    uint64_t animation_tick;
-    void *graphic_data;
-    MvResourceDestroy graphic_destroy;
-    MvVisualSample visual_sample;
-    ColliderMode collider_mode;
-    int has_collider;
-    MvCollisionShape collider;
-    MvCollisionTransform collider_transform;
-    MvCollisionBounds collider_bounds;
     MvEndReason reason;
     MessageNode *head, *tail;
     size_t messages;
@@ -120,28 +74,16 @@ struct MvResource {
     MvResourceDestroy destroy;
 };
 
-typedef struct TextEntry {
-    struct TextEntry *next;
-    uint64_t id;
-    MvProcessId owner;
-    MvText *text;
-    void *data;
-    MvResourceDestroy destroy;
-    MvTextDraw draw;
-} TextEntry;
-
 struct MvProcesses {
     MvContext *ctx;
     Process *items;
+    Process *preparing;
     EndedProcess *ended;
     size_t ended_count;
     Genealogy *lineage, *cleanup_lineage;
     MvResource *resources;
-    TextEntry *texts;
-    uint64_t last_text_id;
-    MvCamera main_camera;
-    CameraNode *cameras;
-    uint64_t last_camera_id;
+    const MvContextLifecycle *lifecycle;
+    MvContextComposition *composition;
     MvProcessHandle *handles;
     size_t count, capacity;
     MvProcessId next_id;
@@ -152,7 +94,8 @@ struct MvProcesses {
 
 static _Atomic uint64_t next_runtime_id = 1;
 
-MvProcesses *mv_processes_create(MvContext *ctx)
+MvProcesses *mv_processes_create(MvContext *ctx, const MvContextLifecycle *lifecycle,
+                                MvContextComposition *composition)
 {
     uint64_t random[2];
     if (!malvado_random_bytes(random, sizeof(random))) return NULL;
@@ -164,7 +107,8 @@ MvProcesses *mv_processes_create(MvContext *ctx)
     MvProcesses *p = calloc(1, sizeof(*p));
     if (p) {
         p->ctx = ctx;
-        p->last_camera_id = 1;
+        p->lifecycle = lifecycle;
+        p->composition = composition;
         p->runtime_id = (MvRuntimeId){random[0], random[1], id};
     }
     return p;
@@ -228,6 +172,13 @@ static Process *find(MvProcesses *p, MvProcessId id, int include_killed)
 static MvResult
 resolve_live_process(MvContext *ctx, MvProcessRef reference, Process **out)
 {
+    MvProcesses *p = mv_context_processes(ctx);
+    if (p && p->preparing && reference.id == p->preparing->id &&
+        reference.runtime.high == p->runtime_id.high && reference.runtime.low == p->runtime_id.low &&
+        reference.runtime.sequence == p->runtime_id.sequence) {
+        *out = p->preparing;
+        return MV_OK;
+    }
     MvProcessId id;
     MvResult result = mv_process_ref_resolve(ctx, reference, &id);
     if (result != MV_OK)
@@ -239,733 +190,64 @@ resolve_live_process(MvContext *ctx, MvProcessRef reference, Process **out)
     return MV_OK;
 }
 
-static MvResult
-camera_value(MvProcesses *p, MvCameraRef reference, MvCamera **out)
-{
-    if (!p || !reference.id || reference.runtime.high != p->runtime_id.high ||
-        reference.runtime.low != p->runtime_id.low || reference.runtime.sequence != p->runtime_id.sequence)
-        return MV_INVALID_ARGUMENT;
-    if (reference.id == 1) {
-        *out = &p->main_camera;
-        return MV_OK;
-    }
-    for (CameraNode *node = p->cameras; node; node = node->next) {
-        if (node->id == reference.id) {
-            *out = &node->value;
-            return MV_OK;
-        }
-    }
-    return MV_NOT_FOUND;
-}
-
 MvResult
-mv_camera_main(MvContext *ctx, MvCameraRef *out)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !out) return MV_INVALID_ARGUMENT;
-    *out = (MvCameraRef){p->runtime_id, 1};
-    return MV_OK;
-}
-
-static int
-camera_copy_valid(MvCamera value)
-{
-    MvCamera checked;
-    const MvCameraViewport *view = value.viewport.width || value.viewport.height ||
-        value.viewport.x || value.viewport.y ? &value.viewport : NULL;
-    return mv_camera_init(&checked, value.x, value.y, view);
-}
-
-MvResult
-mv_camera_create(MvContext *ctx, MvCamera value, MvCameraRef *out)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !out || !camera_copy_valid(value)) return MV_INVALID_ARGUMENT;
-    if (p->closing) return MV_BUSY;
-    if (p->last_camera_id == UINT64_MAX - 1) return MV_OVERFLOW;
-    CameraNode *node = malloc(sizeof(*node));
-    if (!node) return MV_OUT_OF_MEMORY;
-    *node = (CameraNode){p->cameras, ++p->last_camera_id, value};
-    p->cameras = node;
-    *out = (MvCameraRef){p->runtime_id, node->id};
-    return MV_OK;
-}
-
-MvResult
-mv_camera_get(MvContext *ctx, MvCameraRef reference, MvCamera *out)
+malvado_process_resolve_live(MvContext *ctx, MvProcessRef reference, MvProcessId *out)
 {
     if (!out) return MV_INVALID_ARGUMENT;
-    MvCamera *value;
-    MvResult result = camera_value(mv_context_processes(ctx), reference, &value);
-    if (result == MV_OK) *out = *value;
+    Process *item;
+    MvResult result = resolve_live_process(ctx, reference, &item);
+    if (result == MV_OK) *out = item->id;
     return result;
 }
 
-MvResult
-mv_camera_put(MvContext *ctx, MvCameraRef reference, MvCamera value)
-{
-    if (!camera_copy_valid(value)) return MV_INVALID_ARGUMENT;
-    MvCamera *destination;
-    MvResult result = camera_value(mv_context_processes(ctx), reference, &destination);
-    if (result == MV_OK) *destination = value;
-    return result;
-}
-
-MvResult
-mv_camera_close(MvContext *ctx, MvCameraRef reference)
+MvContextComposition *
+malvado_context_composition(MvContext *ctx)
 {
     MvProcesses *p = mv_context_processes(ctx);
-    MvCamera *value;
-    MvResult result = camera_value(p, reference, &value);
-    if (result == MV_INVALID_ARGUMENT) return result;
-    if (reference.id == 1) return MV_INVALID_ARGUMENT;
-    if (reference.id > p->last_camera_id) return MV_NOT_FOUND;
-    CameraNode **link = &p->cameras;
-    while (*link && (*link)->id != reference.id) link = &(*link)->next;
-    if (*link) {
-        CameraNode *node = *link;
-        *link = node->next;
-        free(node);
-    }
-    return MV_OK;
+    return p ? p->composition : NULL;
+}
+
+static MvLiveProcess
+live_value(const MvProcesses *p, const Process *item)
+{
+    return (MvLiveProcess){.ref = {p->runtime_id, item->id}, .type = item->type,
+        .status = item->status, .x = item->x, .y = item->y, .angle = item->angle,
+        .scale = item->scale};
 }
 
 MvResult
-mv_process_camera_set(MvContext *ctx, MvProcessRef reference, const MvCameraRef *camera)
+malvado_process_live_get(MvContext *ctx, MvProcessRef ref, MvLiveProcess *out)
 {
     Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    uint64_t id = 0;
-    if (camera) {
-        if (!camera->id && !camera->runtime.high && !camera->runtime.low && !camera->runtime.sequence) {
-            id = UINT64_MAX;
-        } else {
-            MvCamera *value;
-            result = camera_value(mv_context_processes(ctx), *camera, &value);
-            if (result != MV_OK) return result;
-            id = camera->id;
-        }
-    }
-    item->camera_id = id;
-    return MV_OK;
-}
-
-MvResult
-mv_process_camera_get(MvContext *ctx, MvProcessRef reference, MvCameraRef *out)
-{
-    if (!out) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    if (item->camera_id == UINT64_MAX) *out = (MvCameraRef){0};
-    else *out = (MvCameraRef){mv_context_processes(ctx)->runtime_id, item->camera_id ? item->camera_id : 1};
-    return MV_OK;
-}
-
-MvResult
-mv_process_camera_resolve(MvContext *ctx, MvProcessRef reference, MvCamera *out)
-{
-    if (!out) return MV_INVALID_ARGUMENT;
-    MvCameraRef camera;
-    MvResult result = mv_process_camera_get(ctx, reference, &camera);
-    if (result != MV_OK) return result;
-    if (!camera.id) { *out = (MvCamera){0}; return MV_OK; }
-    return mv_camera_get(ctx, camera, out);
-}
-
-MvResult
-mv_process_region_set(MvContext *ctx, MvProcessRef reference, const MvCameraViewport *region)
-{
-    if (region && (region->width <= 0 || region->height <= 0)) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    if (region) item->region = *region;
-    item->has_region = region != NULL;
-    return MV_OK;
-}
-
-MvResult
-mv_process_region_get(MvContext *ctx, MvProcessRef reference, MvCameraViewport *region, int *present)
-{
-    if (!region || !present || present == &region->x || present == &region->y ||
-        present == &region->width || present == &region->height) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    if (item->has_region) *region = item->region;
-    *present = item->has_region;
-    return MV_OK;
-}
-
-MvResult
-mv_process_scroll_set(MvContext *ctx, MvProcessRef reference, float x, float y)
-{
-    if (!isfinite(x) || !isfinite(y) || fabsf(x) > FLT_MAX / 16 || fabsf(y) > FLT_MAX / 16)
-        return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    item->scroll_x = x;
-    item->scroll_y = y;
-    return MV_OK;
-}
-
-MvResult
-mv_process_scroll_get(MvContext *ctx, MvProcessRef reference, float *x, float *y)
-{
-    if (!x || !y || x == y) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    *x = item->scroll_x;
-    *y = item->scroll_y;
-    return MV_OK;
-}
-
-MvResult
-mv_process_view_clip(MvContext *ctx, MvProcessRef reference, const MvCameraViewport *host,
-                     int width, int height, MvCameraViewport *out)
-{
-    if (!out || width <= 0 || height <= 0 || (host && (host->width <= 0 || host->height <= 0)))
-        return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    MvCamera camera;
-    result = mv_process_camera_resolve(ctx, reference, &camera);
-    if (result != MV_OK) return result;
-    MvCameraViewport clipped;
-    int visible = mv_camera_clip(&camera, item->has_region ? &item->region : NULL, width, height, &clipped);
-    if (visible < 0) return MV_INVALID_ARGUMENT;
-    if (visible && host) {
-        MvCamera intersection = {.viewport = clipped};
-        if (mv_camera_clip(&intersection, host, width, height, &clipped) < 0)
-            return MV_INVALID_ARGUMENT;
-    }
-    *out = clipped;
-    return MV_OK;
-}
-
-MvResult
-mv_process_view_offset(MvContext *ctx, MvProcessRef reference, double *x, double *y)
-{
-    if (!x || !y || x == y) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    MvCamera camera;
-    result = mv_process_camera_resolve(ctx, reference, &camera);
-    if (result != MV_OK) return result;
-    return mv_camera_project(&camera, 0, 0, item->scroll_x, item->scroll_y, x, y) ? MV_OK : MV_INVALID_ARGUMENT;
-}
-
-MvResult
-mv_process_animation_clock_set(MvContext *ctx, MvProcessRef reference,
-                         MvAnimation *animation, unsigned tick_rate)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    if (item->visual_sample) return MV_BUSY;
-    if (!animation || !tick_rate || tick_rate > 1000000) return MV_INVALID_ARGUMENT;
-    if (!mv_animation_retain(animation)) return MV_OVERFLOW;
-    mv_animation_destroy(item->animation);
-    item->animation = animation;
-    item->animation_state = (MvAnimationState){0};
-    item->animation_rate = tick_rate;
-    item->animation_tick = mv_context_processes(ctx)->ticks;
-    return MV_OK;
-}
-
-MvResult
-mv_process_animation_clock_get(MvContext *ctx, MvProcessRef reference,
-                         MvAnimationState *state, MvAnimationSample *sample, int *present)
-{
-    if (!state || !sample || !present) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    if (item->animation) {
-        MvAnimationSample value;
-        if (!mv_animation_sample(item->animation, item->animation_state.elapsed_us, &value))
-            return MV_INVALID_ARGUMENT;
-        *state = item->animation_state;
-        *sample = value;
-    }
-    *present = item->animation != NULL;
-    return MV_OK;
+    MvResult result = resolve_live_process(ctx, ref, &item);
+    if (result == MV_OK) *out = live_value(mv_context_processes(ctx), item);
+    return result;
 }
 
 int
-malvado_process_animation_finished(MvContext *ctx, MvProcessRef reference)
+malvado_process_live_next(MvContext *ctx, size_t *cursor, MvLiveProcess *out)
 {
-    Process *item;
-    return resolve_live_process(ctx, reference, &item) == MV_OK &&
-        malvado_animation_finished(item->animation, item->animation_state.elapsed_us);
-}
-
-MvResult
-mv_process_animation_clock_clear(MvContext *ctx, MvProcessRef reference)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK) return result;
-    if (item->visual_sample) return MV_BUSY;
-    mv_animation_destroy(item->animation);
-    item->animation = NULL;
-    item->animation_state = (MvAnimationState){0};
-    return MV_OK;
-}
-
-static void
-release_draw_commands(Process *item)
-{
-    DrawNode *node = item->draw_head;
-    item->draw_head = item->draw_tail = NULL;
-    item->draw_count = 0;
-    while (node) {
-        DrawNode *next = node->next;
-        free((void *)node->value.text);
-        if (node->value.destroy) node->value.destroy(node->value.data);
-        free(node);
-        node = next;
+    MvProcesses *p = mv_context_processes(ctx);
+    while (*cursor < p->count) {
+        const Process *item = &p->items[(*cursor)++];
+        if (!item->id || item->killed) continue;
+        *out = live_value(p, item);
+        return 1;
     }
+    return 0;
 }
 
-MvResult
-mv_process_draw_count(MvContext *ctx, MvProcessRef ref, size_t *out)
+uint64_t
+malvado_process_ticks(MvContext *ctx)
 {
-    if (!out) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, ref, &item);
-    if (result == MV_OK) *out = item->draw_count;
-    return result;
-}
-
-MvResult
-mv_process_draw_clear(MvContext *ctx, MvProcessRef ref)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, ref, &item);
-    if (result == MV_OK) release_draw_commands(item);
-    return result;
-}
-
-MvResult
-malvado_process_draw_owned(MvContext *ctx, MvProcessRef ref, MvStoredDraw command)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, ref, &item);
-    if (result != MV_OK) return result;
-    if (item->draw_count == SIZE_MAX) return MV_OVERFLOW;
-    DrawNode *node = malloc(sizeof(*node));
-    if (!node) return MV_OUT_OF_MEMORY;
-    *node = (DrawNode){.value = command};
-    if (command.text) {
-        size_t length = strlen(command.text);
-        if (length == SIZE_MAX) { free(node); return MV_OVERFLOW; }
-        char *copy = malloc(length + 1);
-        if (!copy) { free(node); return MV_OUT_OF_MEMORY; }
-        memcpy(copy, command.text, length + 1);
-        node->value.text = copy;
-    }
-    if (item->draw_tail) item->draw_tail->next = node;
-    else item->draw_head = node;
-    item->draw_tail = node;
-    ++item->draw_count;
-    return MV_OK;
-}
-
-MvResult
-malvado_process_draw_visit(MvContext *ctx, MvProcessRef ref, MvDrawVisitor visit, void *user)
-{
-    if (!visit) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, ref, &item);
-    if (result != MV_OK) return result;
-    for (DrawNode *node = item->draw_head; node; node = node->next)
-        visit(&node->value, user);
-    return MV_OK;
-}
-
-MvResult
-mv_process_draw_box(MvContext *ctx, MvProcessRef ref, int x, int y,
-                    int width, int height, int filled, MvColor color)
-{
-    if (width <= 0 || height <= 0 || (filled != 0 && filled != 1) ||
-        (int64_t)x + width > INT_MAX || (int64_t)y + height > INT_MAX)
-        return MV_INVALID_ARGUMENT;
-    return malvado_process_draw_owned(ctx, ref, (MvStoredDraw){.kind = MV_STORED_BOX,
-        .x = x, .y = y, .width = width, .height = height, .filled = filled, .color = color});
-}
-
-MvResult
-mv_process_draw_circle(MvContext *ctx, MvProcessRef ref, int x, int y,
-                       int radius, int filled, MvColor color)
-{
-    if (radius <= 0 || (filled != 0 && filled != 1) ||
-        (int64_t)x + radius > INT_MAX || (int64_t)x - radius < INT_MIN ||
-        (int64_t)y + radius > INT_MAX || (int64_t)y - radius < INT_MIN)
-        return MV_INVALID_ARGUMENT;
-    return malvado_process_draw_owned(ctx, ref, (MvStoredDraw){.kind = MV_STORED_CIRCLE,
-        .x = x, .y = y, .radius = radius, .filled = filled, .color = color});
-}
-
-MvResult
-mv_process_draw_line(MvContext *ctx, MvProcessRef ref, int x1, int y1,
-                     int x2, int y2, double thickness, MvColor color)
-{
-    if (!isfinite(thickness) || thickness < FLT_MIN || thickness > FLT_MAX / 16)
-        return MV_INVALID_ARGUMENT;
-    return malvado_process_draw_owned(ctx, ref, (MvStoredDraw){.kind = MV_STORED_LINE,
-        .x = x1, .y = y1, .x2 = x2, .y2 = y2, .thickness = (float)thickness, .color = color});
-}
-
-MvResult
-mv_process_draw_text(MvContext *ctx, MvProcessRef ref, const char *text,
-                     int x, int y, int size, MvColor color)
-{
-    return mv_process_draw_text_aligned(ctx, ref, text, x, y, size, MV_TEXT_ALIGN_LEFT, color);
-}
-
-MvResult
-mv_process_draw_text_aligned(MvContext *ctx, MvProcessRef ref, const char *text,
-                             int x, int y, int size, int alignment, MvColor color)
-{
-    if (!text || alignment < MV_TEXT_ALIGN_LEFT || alignment > MV_TEXT_ALIGN_RIGHT)
-        return MV_INVALID_ARGUMENT;
-    return malvado_process_draw_owned(ctx, ref, (MvStoredDraw){.kind = MV_STORED_TEXT,
-        .x = x, .y = y, .size = size, .alignment = alignment, .color = color, .text = text});
-}
-
-static void
-release_graphic_data(Process *item)
-{
-    if (item->visual_sample) {
-        mv_animation_destroy(item->animation);
-        item->animation = NULL;
-        item->animation_state = (MvAnimationState){0};
-        item->visual_sample = NULL;
-    }
-    void *data = item->graphic_data;
-    MvResourceDestroy destroy = item->graphic_destroy;
-    item->graphic_data = NULL;
-    item->graphic_destroy = NULL;
-    if (destroy) destroy(data);
-}
-
-MvResult
-malvado_process_visual_set(MvContext *ctx, MvProcessRef ref,
-                          MvCollisionShape shape, void *data, MvResourceDestroy destroy)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, ref, &item);
-    if (result != MV_OK) return result;
-    MvCollisionBounds bounds;
-    if (!data || !destroy || !mv_collision_bounds(shape, (MvCollisionTransform){0, 0, 0, 1}, &bounds))
-        return MV_INVALID_ARGUMENT;
-    release_graphic_data(item);
-    item->graphic = (MvGraphic){.shape = shape};
-    item->has_graphic = 1;
-    item->graphic_data = data;
-    item->graphic_destroy = destroy;
-    return MV_OK;
-}
-
-MvResult
-malvado_process_visual_animation_set(MvContext *ctx, MvProcessRef ref,
-    MvAnimation *animation, unsigned rate, void *data, MvResourceDestroy destroy,
-    MvVisualSample sample)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, ref, &item);
-    if (result != MV_OK) return result;
-    MvCollisionShape shape;
-    MvCollisionBounds bounds;
-    if (!animation || !rate || rate > 1000000 || !data || !destroy || !sample ||
-        !sample(data, 0, &shape) ||
-        !mv_collision_bounds(shape, (MvCollisionTransform){0,0,0,1}, &bounds))
-        return MV_INVALID_ARGUMENT;
-    if (!mv_animation_retain(animation)) return MV_OVERFLOW;
-    release_graphic_data(item);
-    mv_animation_destroy(item->animation);
-    item->animation = animation;
-    item->animation_state = (MvAnimationState){0};
-    item->animation_rate = rate;
-    item->animation_tick = mv_context_processes(ctx)->ticks;
-    item->graphic = (MvGraphic){.shape = shape};
-    item->has_graphic = 1;
-    item->graphic_data = data;
-    item->graphic_destroy = destroy;
-    item->visual_sample = sample;
-    return MV_OK;
+    return mv_context_processes(ctx)->ticks;
 }
 
 int
-malvado_process_visual_animation_uses(MvContext *ctx, MvProcessRef ref,
-                                     const MvAnimation *definition)
-{
-    Process *item;
-    return definition && resolve_live_process(ctx, ref, &item) == MV_OK &&
-        item->visual_sample && item->animation == definition;
-}
-
-MvResult
-malvado_process_visual_get(MvContext *ctx, MvProcessRef ref, void **data)
-{
-    if (!data) return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, ref, &item);
-    if (result != MV_OK) return result;
-    *data = item->graphic_data;
-    return MV_OK;
-}
-
-MvResult
-mv_process_graphic_set(MvContext *ctx, MvProcessRef reference, MvGraphic graphic)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    MvCollisionShape checked;
-    MvCollisionShape shape = graphic.shape;
-    if (shape.kind == MV_COLLISION_CIRCLE) {
-        if (shape.offset_x != 0 || shape.offset_y != 0 ||
-            !mv_graphic_circle(shape.radius, &checked))
-            return MV_INVALID_ARGUMENT;
-    } else if (shape.kind == MV_COLLISION_RECT) {
-        int top_left = shape.offset_x != 0 || shape.offset_y != 0;
-        if (!mv_graphic_rect(shape.width, shape.height, top_left, &checked) ||
-            checked.offset_x != shape.offset_x || checked.offset_y != shape.offset_y)
-            return MV_INVALID_ARGUMENT;
-    } else {
-        return MV_INVALID_ARGUMENT;
-    }
-    graphic.shape = checked;
-    release_graphic_data(item);
-    item->graphic = graphic;
-    item->has_graphic = 1;
-    return MV_OK;
-}
-
-MvResult
-mv_process_graphic_get(MvContext *ctx, MvProcessRef reference, MvGraphic *graphic, int *present)
-{
-    if (!graphic || !present)
-        return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    if (item->has_graphic && !item->graphic_data)
-        *graphic = item->graphic;
-    *present = item->has_graphic && !item->graphic_data;
-    return MV_OK;
-}
-
-MvResult
-mv_process_graphic_clear(MvContext *ctx, MvProcessRef reference)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    release_graphic_data(item);
-    item->has_graphic = 0;
-    return MV_OK;
-}
-
-/* Fixed colliders keep their explicit transform. Bound shapes derive current
- * geometry/bounds at query time, independent of ticks or rendering. */
-static MvResult
-refresh_collider(Process *item)
-{
-    if (item->collider_mode == COLLIDER_FIXED || item->collider_mode == COLLIDER_DISABLED)
-        return MV_OK;
-    if (item->collider_mode == COLLIDER_GRAPH && !item->has_graphic) {
-        item->has_collider = 0;
-        return MV_OK;
-    }
-    MvCollisionShape shape = item->collider_mode == COLLIDER_GRAPH ?
-        item->graphic.shape : item->collider;
-    MvCollisionTransform transform = {item->x, item->y, item->angle, item->scale};
-    MvCollisionBounds bounds;
-    if (!mv_collision_bounds(shape, transform, &bounds)) {
-        item->has_collider = 0;
-        return MV_INVALID_ARGUMENT;
-    }
-    item->collider = shape;
-    item->collider_transform = transform;
-    item->collider_bounds = bounds;
-    item->has_collider = 1;
-    return MV_OK;
-}
-
-MvResult
-mv_process_collider_bind(MvContext *ctx, MvProcessRef reference, const MvCollisionShape *override)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    int present = override || item->has_graphic;
-    MvCollisionShape shape = {0};
-    MvCollisionTransform transform = {item->x, item->y, item->angle, item->scale};
-    MvCollisionBounds bounds;
-    if (present) {
-        shape = override ? *override : item->graphic.shape;
-        if (!mv_collision_bounds(shape, transform, &bounds))
-            return MV_INVALID_ARGUMENT;
-    }
-    item->collider_mode = override ? COLLIDER_LOCAL : COLLIDER_GRAPH;
-    item->has_collider = present;
-    if (present) {
-        item->collider = shape;
-        item->collider_transform = transform;
-        item->collider_bounds = bounds;
-    }
-    return MV_OK;
-}
-
-MvResult
-mv_process_collider_set(MvContext *ctx, MvProcessRef reference,
-                        MvCollisionShape shape, MvCollisionTransform transform)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    MvCollisionBounds bounds;
-    if (!mv_collision_bounds(shape, transform, &bounds))
-        return MV_INVALID_ARGUMENT;
-    item->collider_bounds = bounds;
-    item->collider = shape;
-    item->collider_transform = transform;
-    item->has_collider = 1;
-    item->collider_mode = COLLIDER_FIXED;
-    return MV_OK;
-}
-
-MvResult
-mv_process_collider_clear(MvContext *ctx, MvProcessRef reference)
-{
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    item->has_collider = 0;
-    item->collider_mode = COLLIDER_DISABLED;
-    return MV_OK;
-}
-
-static int
-collider_candidates(const Process *a, const Process *b)
-{
-    return fabs(a->collider_bounds.x - b->collider_bounds.x) <
-               a->collider_bounds.half_width + b->collider_bounds.half_width &&
-           fabs(a->collider_bounds.y - b->collider_bounds.y) <
-               a->collider_bounds.half_height + b->collider_bounds.half_height;
-}
-
-MvResult
-mv_process_collider_test(MvContext *ctx, MvProcessRef a, MvProcessRef b, int *overlap)
-{
-    if (!overlap)
-        return MV_INVALID_ARGUMENT;
-    Process *first, *second;
-    MvResult result = resolve_live_process(ctx, a, &first);
-    if (result != MV_OK)
-        return result;
-    result = resolve_live_process(ctx, b, &second);
-    if (result != MV_OK)
-        return result;
-    result = refresh_collider(first);
-    if (result != MV_OK)
-        return result;
-    result = refresh_collider(second);
-    if (result != MV_OK)
-        return result;
-    *overlap = first != second && first->has_collider && second->has_collider &&
-        collider_candidates(first, second) &&
-        mv_collision_overlap(first->collider, first->collider_transform,
-                             second->collider, second->collider_transform) == 1;
-    return MV_OK;
-}
-
-MvResult
-mv_process_collider_first(MvContext *ctx, MvProcessRef source, uint64_t type,
-                          MvProcessRef *out)
+malvado_process_is_closing(MvContext *ctx)
 {
     MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !out)
-        return MV_INVALID_ARGUMENT;
-    Process *origin;
-    MvResult result = resolve_live_process(ctx, source, &origin);
-    if (result != MV_OK)
-        return result;
-    result = refresh_collider(origin);
-    if (result != MV_OK)
-        return result;
-    MvProcessRef found = {0};
-    if (origin->has_collider) {
-        for (size_t i = 0; i < p->count; ++i) {
-            Process *item = &p->items[i];
-            if (!item->id || item->killed || item == origin ||
-                (type && item->type != type))
-                continue;
-            if (refresh_collider(item) != MV_OK || !item->has_collider)
-                continue;
-            if (!collider_candidates(origin, item))
-                continue;
-            if (mv_collision_overlap(origin->collider, origin->collider_transform,
-                                     item->collider, item->collider_transform) == 1) {
-                found = (MvProcessRef){p->runtime_id, item->id};
-                break;
-            }
-        }
-    }
-    *out = found;
-    return MV_OK;
-}
-
-MvResult
-mv_process_collider_find(MvContext *ctx, MvProcessRef source, uint64_t type,
-                         MvProcessRef *out, size_t capacity, size_t *total)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !total || (capacity && !out))
-        return MV_INVALID_ARGUMENT;
-    Process *origin;
-    MvResult result = resolve_live_process(ctx, source, &origin);
-    if (result != MV_OK)
-        return result;
-    result = refresh_collider(origin);
-    if (result != MV_OK)
-        return result;
-    size_t count = 0;
-    if (origin->has_collider) {
-        for (size_t i = 0; i < p->count; ++i) {
-            Process *item = &p->items[i];
-            if (!item->id || item->killed || item == origin ||
-                (type && item->type != type))
-                continue;
-            if (refresh_collider(item) != MV_OK || !item->has_collider)
-                continue;
-            if (!collider_candidates(origin, item))
-                continue;
-            if (mv_collision_overlap(origin->collider, origin->collider_transform,
-                                     item->collider, item->collider_transform) != 1)
-                continue;
-            if (count < capacity)
-                out[count] = (MvProcessRef){p->runtime_id, item->id};
-            ++count;
-        }
-    }
-    *total = count;
-    return MV_OK;
+    return !p || p->closing;
 }
 
 static void
@@ -1063,152 +345,6 @@ mv_process_end_reason(MvContext *ctx, MvProcessId id, MvEndReason *reason)
         }
     }
     return 0;
-}
-
-static void
-release_text_entries(MvProcesses *p, MvProcessId owner, int all)
-{
-    TextEntry **link = &p->texts;
-    while (*link) {
-        TextEntry *entry = *link;
-        if (all || entry->owner == owner) {
-            *link = entry->next;
-            if (entry->destroy) entry->destroy(entry->data);
-            mv_text_destroy(entry->text);
-            free(entry);
-        } else {
-            link = &entry->next;
-        }
-    }
-}
-
-static TextEntry *
-find_text_entry(MvProcesses *p, uint64_t id)
-{
-    for (TextEntry *entry = p->texts; entry; entry = entry->next)
-        if (entry->id == id) return entry;
-    return NULL;
-}
-
-MvResult
-mv_text_entry_create(MvContext *ctx, const MvProcessRef *owner,
-    const char *value, int x, int y, int alignment, uint64_t *out)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !out || !value || alignment < 0 || alignment > 2)
-        return MV_INVALID_ARGUMENT;
-    if (p->closing) return MV_BUSY;
-    MvProcessId owner_id = 0;
-    if (owner) {
-        MvResult result = mv_process_ref_resolve(ctx, *owner, &owner_id);
-        if (result != MV_OK) return result;
-        if (!find(p, owner_id, 0)) return MV_NOT_FOUND;
-    }
-    if (p->last_text_id == INT64_MAX) return MV_OVERFLOW;
-    TextEntry *entry = calloc(1, sizeof(*entry));
-    if (!entry) return MV_OUT_OF_MEMORY;
-    MvResult result = mv_text_create(value, x, y, alignment, &entry->text);
-    if (result != MV_OK) {
-        free(entry);
-        return result;
-    }
-    entry->owner = owner_id;
-    entry->id = ++p->last_text_id;
-    TextEntry **tail = &p->texts;
-    while (*tail) tail = &(*tail)->next;
-    *tail = entry;
-    *out = entry->id;
-    return MV_OK;
-}
-
-MvResult
-mv_text_entry_update(MvContext *ctx, uint64_t id,
-    const char *value, int x, int y, int alignment)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !value || alignment < 0 || alignment > 2) return MV_INVALID_ARGUMENT;
-    TextEntry *entry = find_text_entry(p, id);
-    if (!entry) return MV_NOT_FOUND;
-    return mv_text_update(entry->text, value, x, y, alignment);
-}
-
-MvResult
-mv_text_entry_read(MvContext *ctx, uint64_t id,
-    const char **value, int *x, int *y, int *alignment)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !value || !x || !y || !alignment) return MV_INVALID_ARGUMENT;
-    TextEntry *entry = find_text_entry(p, id);
-    if (!entry) return MV_NOT_FOUND;
-    return mv_text_read(entry->text, value, x, y, alignment);
-}
-
-MvResult
-mv_text_entry_remove(MvContext *ctx, uint64_t id)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p) return MV_INVALID_ARGUMENT;
-    TextEntry **link = &p->texts;
-    while (*link && (*link)->id != id) link = &(*link)->next;
-    if (!*link) return MV_NOT_FOUND;
-    TextEntry *entry = *link;
-    *link = entry->next;
-    if (entry->destroy) entry->destroy(entry->data);
-    mv_text_destroy(entry->text);
-    free(entry);
-    return MV_OK;
-}
-
-MvResult
-malvado_text_entry_bind(MvContext *ctx, uint64_t id, void *data,
-    MvResourceDestroy destroy, MvTextDraw draw)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || ((data || destroy || draw) && (!data || !destroy || !draw)))
-        return MV_INVALID_ARGUMENT;
-    TextEntry *entry = find_text_entry(p, id);
-    if (!entry) return MV_NOT_FOUND;
-    if (entry->destroy) entry->destroy(entry->data);
-    entry->data = data;
-    entry->destroy = destroy;
-    entry->draw = draw;
-    return MV_OK;
-}
-
-MvResult
-malvado_text_entry_binding(MvContext *ctx, uint64_t id, MvTextDraw draw, void **out)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !draw || !out) return MV_INVALID_ARGUMENT;
-    TextEntry *entry = find_text_entry(p, id);
-    if (!entry) return MV_NOT_FOUND;
-    *out = entry->draw == draw ? entry->data : NULL;
-    return MV_OK;
-}
-
-int
-malvado_text_entries_draw(MvContext *ctx)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p) return 0;
-    for (TextEntry *entry = p->texts; entry; entry = entry->next)
-        if (entry->draw && !entry->draw(entry->data, entry->text)) return 0;
-    return 1;
-}
-
-MvResult
-mv_text_entries(MvContext *ctx, uint64_t *ids, size_t capacity, size_t *required)
-{
-    MvProcesses *p = mv_context_processes(ctx);
-    if (!p || !required || (!ids && capacity)) return MV_INVALID_ARGUMENT;
-    size_t count = 0;
-    for (TextEntry *entry = p->texts; entry; entry = entry->next) ++count;
-    *required = count;
-    if (!ids && !capacity) return MV_OK;
-    if (capacity < count) return MV_OVERFLOW;
-    size_t i = 0;
-    for (TextEntry *entry = p->texts; entry; entry = entry->next) ids[i++] = entry->id;
-    return MV_OK;
 }
 
 static void
@@ -1345,6 +481,7 @@ void mv_processes_destroy(MvProcesses *p)
     for (size_t i = 0; i < p->count; ++i)
         retire_handles(p, &p->items[i]);
     for (size_t i = 0; i < p->count; ++i) {
+        MvProcessId id = p->items[i].id;
         MessageNode *node = p->items[i].head;
         while (node) {
             MessageNode *next = node->next;
@@ -1352,10 +489,8 @@ void mv_processes_destroy(MvProcesses *p)
             free(node);
             node = next;
         }
-        mv_animation_destroy(p->items[i].animation);
-        p->items[i].animation = NULL;
-        release_graphic_data(&p->items[i]);
-        release_draw_commands(&p->items[i]);
+        if (p->lifecycle && p->lifecycle->retire_early)
+            p->lifecycle->retire_early(p->composition, p->ctx, id);
         if (p->items[i].destroy) p->items[i].destroy(p->items[i].user);
     }
     while (p->resources) {
@@ -1364,12 +499,8 @@ void mv_processes_destroy(MvProcesses *p)
         if (!resource->references) free_resource(resource);
         else unlink_resource(resource);
     }
-    release_text_entries(p, 0, 1);
-    while (p->cameras) {
-        CameraNode *next = p->cameras->next;
-        free(p->cameras);
-        p->cameras = next;
-    }
+    if (p->lifecycle && p->lifecycle->teardown)
+        p->lifecycle->teardown(p->composition);
     free(p->items);
     free(p->ended);
     while (p->lineage) {
@@ -1383,11 +514,11 @@ void mv_processes_destroy(MvProcesses *p)
 static MvResult spawn_related(MvContext *ctx, MvProcessId creator_id, MvProcessId parent,
                                   int64_t priority,
                           MvProcessStep step, MvProcessDestroy destroy, void *user,
-                          MvProcessId *id, int attached)
+                           MvProcessId *id, MvProcessPrepare prepare, void *draft)
 {
     MvProcesses *p = mv_context_processes(ctx);
     if (!p || !step || !id) return MV_INVALID_ARGUMENT;
-    if (p->closing) return MV_BUSY;
+    if (p->closing || p->preparing) return MV_BUSY;
     if (p->cleanup_lineage && parent) return MV_BUSY;
     Process *creator = creator_id ? find(p, creator_id, 0) : NULL;
     Genealogy *closing_creator = p->cleanup_lineage;
@@ -1409,6 +540,19 @@ static MvResult spawn_related(MvContext *ctx, MvProcessId creator_id, MvProcessI
     }
     Genealogy *lineage = calloc(1, sizeof(*lineage));
     if (!lineage) return MV_OUT_OF_MEMORY;
+    MvProcessId next = p->next_id + 1;
+    Process item = {.id = next, .parent = parent, .creator_id = creator_id,
+        .lineage = lineage, .priority = priority, .attached = parent != 0,
+        .scale = 1, .status = MV_PROCESS_RUNNING, .step = step, .destroy = destroy, .user = user};
+    if (prepare) {
+        p->preparing = &item;
+        MvResult result = prepare(ctx, (MvProcessRef){p->runtime_id, next}, draft);
+        p->preparing = NULL;
+        if (result != MV_OK) {
+            free(lineage);
+            return result;
+        }
+    }
     /* Growing the process array can move its entries. */
     creator = creator_id ? find(p, creator_id, 0) : NULL;
     Process *owner = parent ? find(p, parent, 0) : NULL;
@@ -1420,10 +564,7 @@ static MvResult spawn_related(MvContext *ctx, MvProcessId creator_id, MvProcessI
     lineage->next = p->lineage;
     if (p->lineage) p->lineage->previous = lineage;
     p->lineage = lineage;
-    MvProcessId next = lineage->id;
-    p->items[p->count++] = (Process){.id = next, .parent = parent, .creator_id = creator_id,
-        .lineage = lineage, .priority = priority, .attached = attached,
-        .scale = 1, .status = MV_PROCESS_RUNNING, .step = step, .destroy = destroy, .user = user};
+    p->items[p->count++] = item;
     *id = next;
     return MV_OK;
 }
@@ -1432,15 +573,21 @@ MvResult mv_process_spawn(MvContext *ctx, MvProcessId parent, int64_t priority,
                           MvProcessStep step, MvProcessDestroy destroy, void *user,
                           MvProcessId *id)
 {
-    return spawn_related(ctx, parent, parent, priority, step, destroy, user, id, parent != 0);
+    return spawn_related(ctx, parent, parent, priority, step, destroy, user, id, NULL, NULL);
 }
 
 MvResult mv_process_spawn_related(MvContext *ctx, MvProcessId creator_id, MvProcessId owner_id,
                                   int64_t priority, MvProcessStep step,
                                   MvProcessDestroy destroy, void *user, MvProcessId *id)
 {
-    return spawn_related(ctx, creator_id, owner_id, priority, step, destroy, user, id,
-                         owner_id != 0);
+    return spawn_related(ctx, creator_id, owner_id, priority, step, destroy, user, id, NULL, NULL);
+}
+
+MvResult malvado_process_spawn_prepared(MvContext *ctx, MvProcessId creator, MvProcessId owner,
+                                      int64_t priority, MvProcessStep step, MvProcessDestroy destroy,
+                                      void *user, MvProcessId *id, MvProcessPrepare prepare, void *draft)
+{
+    return spawn_related(ctx, creator, owner, priority, step, destroy, user, id, prepare, draft);
 }
 
 void mv_message_release(MvMessage *message)
@@ -1677,7 +824,7 @@ mv_process_position(MvContext *ctx, MvProcessRef reference, double *x, double *y
 }
 
 MvResult
-mv_process_set_position(MvContext *ctx, MvProcessRef reference, double x, double y)
+malvado_process_position_set(MvContext *ctx, MvProcessRef reference, double x, double y)
 {
     if (!isfinite(x) || !isfinite(y))
         return MV_INVALID_ARGUMENT;
@@ -1688,6 +835,12 @@ mv_process_set_position(MvContext *ctx, MvProcessRef reference, double x, double
     item->x = x;
     item->y = y;
     return MV_OK;
+}
+
+MvResult
+mv_process_set_position(MvContext *ctx, MvProcessRef reference, double x, double y)
+{
+    return malvado_process_position_set(ctx, reference, x, y);
 }
 
 MvResult
@@ -1739,124 +892,6 @@ mv_process_set_scale(MvContext *ctx, MvProcessRef reference, double value)
     if (result != MV_OK)
         return result;
     item->scale = value;
-    return MV_OK;
-}
-
-MvResult
-mv_process_world_query(MvContext *ctx, MvProcessRef reference,
-                       const MvCollisionWorld *world, const MvCollisionShape *shape,
-                       size_t *out)
-{
-    if (!world || !out)
-        return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    size_t id = 0;
-    if (shape) {
-        MvCollisionTransform transform = {item->x, item->y, item->angle, item->scale};
-        if (mv_collision_world_query(world, *shape, transform, &id) < 0)
-            return MV_INVALID_ARGUMENT;
-    }
-    *out = id;
-    return MV_OK;
-}
-
-MvResult
-mv_process_world_move(MvContext *ctx, MvProcessRef reference,
-                      const MvCollisionWorld *world, const MvCollisionShape *shape,
-                      double dx, double dy, MvCollisionSweep *out)
-{
-    if (!world || !out || !isfinite(dx) || !isfinite(dy) ||
-        fabs(dx) > DBL_MAX / 16 || fabs(dy) > DBL_MAX / 16)
-        return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    MvCollisionTransform transform = {item->x, item->y, item->angle, item->scale};
-    MvCollisionSweep sweep = {.fraction = 1};
-    if (shape) {
-        if (mv_collision_world_move(world, *shape, &transform, dx, dy, &sweep) < 0)
-            return MV_INVALID_ARGUMENT;
-    } else {
-        transform.x += dx;
-        transform.y += dy;
-    }
-    if (!isfinite(transform.x) || !isfinite(transform.y))
-        return MV_INVALID_ARGUMENT;
-    item->x = transform.x;
-    item->y = transform.y;
-    *out = sweep;
-    return MV_OK;
-}
-
-MvResult
-mv_process_world_query_selected(MvContext *ctx, MvProcessRef reference,
-                                const MvCollisionWorld *world, size_t *out)
-{
-    if (!world || !out)
-        return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    result = refresh_collider(item);
-    if (result != MV_OK)
-        return result;
-    size_t id = 0;
-    if (item->has_collider &&
-        mv_collision_world_query(world, item->collider, item->collider_transform, &id) < 0)
-        return MV_INVALID_ARGUMENT;
-    *out = id;
-    return MV_OK;
-}
-
-MvResult
-mv_process_world_move_selected(MvContext *ctx, MvProcessRef reference,
-                               const MvCollisionWorld *world, double dx, double dy,
-                               MvCollisionSweep *out)
-{
-    if (!world || !out || !isfinite(dx) || !isfinite(dy) ||
-        fabs(dx) > DBL_MAX / 16 || fabs(dy) > DBL_MAX / 16)
-        return MV_INVALID_ARGUMENT;
-    Process *item;
-    MvResult result = resolve_live_process(ctx, reference, &item);
-    if (result != MV_OK)
-        return result;
-    result = refresh_collider(item);
-    if (result != MV_OK)
-        return result;
-    MvCollisionSweep sweep = {.fraction = 1};
-    double x = item->x + dx, y = item->y + dy;
-    MvCollisionTransform transform = item->collider_transform;
-    MvCollisionBounds bounds;
-    if (item->has_collider) {
-        if (mv_collision_world_move(world, item->collider, &transform, dx, dy, &sweep) < 0)
-            return MV_INVALID_ARGUMENT;
-        x = transform.x;
-        y = transform.y;
-        if (item->collider_mode == COLLIDER_FIXED) {
-            /* Preserve the fixed collider's offset from the process origin.
-             * Validate both destinations before committing either one. */
-            if (item->x != item->collider_transform.x)
-                x = item->x + (transform.x - item->collider_transform.x);
-            if (item->y != item->collider_transform.y)
-                y = item->y + (transform.y - item->collider_transform.y);
-        }
-        if (!mv_collision_bounds(item->collider, transform, &bounds))
-            return MV_INVALID_ARGUMENT;
-    }
-    if (!isfinite(x) || !isfinite(y))
-        return MV_INVALID_ARGUMENT;
-    item->x = x;
-    item->y = y;
-    if (item->has_collider) {
-        item->collider_transform = transform;
-        item->collider_bounds = bounds;
-    }
-    *out = sweep;
     return MV_OK;
 }
 
@@ -2149,6 +1184,7 @@ MvResult mv_process_tick(MvContext *ctx)
         size_t i = 0;
         while (i < p->count && (!p->items[i].killed || !p->items[i].id)) ++i;
         if (i == p->count) break;
+        MvProcessId id = p->items[i].id;
         MvProcessDestroy destroy = p->items[i].destroy;
         void *user = p->items[i].user;
         MessageNode *node = p->items[i].head;
@@ -2166,14 +1202,13 @@ MvResult mv_process_tick(MvContext *ctx)
             free(node);
             node = next;
         }
-        mv_animation_destroy(p->items[i].animation);
-        p->items[i].animation = NULL;
-        release_graphic_data(&p->items[i]);
-        release_draw_commands(&p->items[i]);
+        if (p->lifecycle && p->lifecycle->retire_early)
+            p->lifecycle->retire_early(p->composition, ctx, id);
         p->cleanup_lineage = lineage;
         if (destroy) destroy(user);
         release_owned_resources(p, lineage->id);
-        release_text_entries(p, lineage->id, 0);
+        if (p->lifecycle && p->lifecycle->retire_late)
+            p->lifecycle->retire_late(p->composition, id);
         p->cleanup_lineage = NULL;
         prune_lineage(p, lineage);
     }
@@ -2183,23 +1218,9 @@ MvResult mv_process_tick(MvContext *ctx)
     for (size_t i = 0; i < p->count; ++i)
         if (p->items[i].id) p->items[write++] = p->items[i];
     p->count = write;
-    /* Cleanup callbacks may change another process's status or clock. Apply
-     * the final end-of-tick state, including newly assigned-clock skips. */
-    for (size_t i = 0; i < p->count; ++i) {
-        Process *item = &p->items[i];
-        if (item->animation && !item->killed && item->status == MV_PROCESS_RUNNING &&
-            item->animation_tick < p->ticks) {
-            if (!mv_animation_advance(item->animation, &item->animation_state, item->animation_rate))
-                result = MV_INVALID_ARGUMENT;
-            if (item->visual_sample) {
-                MvAnimationSample sample;
-                MvCollisionShape shape;
-                if (!mv_animation_sample(item->animation, item->animation_state.elapsed_us, &sample) ||
-                    !item->visual_sample(item->graphic_data, sample.index, &shape))
-                    result = MV_INVALID_ARGUMENT;
-                else item->graphic.shape = shape;
-            }
-        }
+    if (p->lifecycle && p->lifecycle->end_tick) {
+        MvResult end_result = p->lifecycle->end_tick(p->composition, ctx, p->ticks);
+        if (end_result != MV_OK) result = end_result;
     }
     p->busy = 0;
     return result;

@@ -1,5 +1,14 @@
 # Milestone 1 scheduler link experiment
 
+For the production boundary on the current tree, run `mise run test-c`.
+`c_process_only` reuses this experiment's C fixture without any source
+projection. `c_process_boundary` checks the source includes and, on Unix, the
+private archive members.
+
+Run the historical experiment at its recorded revision. The current
+`storage.py` projection expects fields that have since been removed from
+`process.c` and cannot run against the current tree.
+
 This experiment builds disposable static links. It does not change the
 public API or CMake build.
 

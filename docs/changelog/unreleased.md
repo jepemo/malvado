@@ -1,5 +1,11 @@
 # Unreleased
 
+## Fixed
+
+- A Lua spawn that runs out of memory leaves no process behind. A collider
+  assignment that cannot allocate native state reports the error and keeps
+  the old collider.
+
 ## Changed
 
 - The desktop SDK uses a Rust authoring CLI for C, Lua and Rust projects.
