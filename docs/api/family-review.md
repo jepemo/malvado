@@ -9,7 +9,7 @@ orientation, not a claim that their overloads or semantics match Malvado.
 The 2.0 selection retains the delivered scope below. **Disposition:** records
 that selection and excludes the listed additions from 2.0. An exclusion is not
 a missing alpha.6 implementation. No additional historical family is selected.
-Alpha.7 owns multi-language/CLI integration; alpha.8 owns platform validation. Future API expansion is cataloged in [the roadmap](../roadmap/api-candidates.md).
+Alpha.7 owns multi-language/CLI integration; alpha.8 owns platform validation. Future API expansion is cataloged in [the roadmap](../roadmap/research/api-candidates.md).
 
 | Family | Pinned reference examples | Delivered scope and remaining decision |
 | --- | --- | --- |

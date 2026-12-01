@@ -2,7 +2,7 @@
 
 Status: architectural exploration, researched on 2026-11-16. No physics API,
 backend or release number is approved. Apply the
-[roadmap promotion rule](README.md#promotion-into-a-release) before implementation.
+[roadmap promotion rule](../README.md#promotion-into-a-release) before implementation.
 This proposal changes no current collision or process behavior.
 
 ## Goal and current architecture
@@ -37,11 +37,11 @@ The source review found these foundations:
 - `src/platform/raylib.c` renders current 2D content. Modes 7/8/9 are proposals,
   not available simulation spaces. Physics math and tests must work headlessly.
 
-See the [collision contract](../api/collision.md),
-[process inventory](../api/process-inventory.md),
-[cleanup rules](../api/process-cleanup.md),
-[resource lifetime](../api/resource-lifetime.md), and
-[multi-language architecture](../development/architecture.md).
+See the [collision contract](../../api/collision.md),
+[process inventory](../../api/process-inventory.md),
+[cleanup rules](../../api/process-cleanup.md),
+[resource lifetime](../../api/resource-lifetime.md), and
+[multi-language architecture](../../development/architecture.md).
 Some older design pages still describe completed alpha work as open; consult
 current implementation and version evidence when promoting this proposal.
 
@@ -70,7 +70,7 @@ Physics filters do not retroactively change existing process type queries.
 
 ## Library evaluation
 
-The [candidate comparison](physics-libraries.md) covers Physac, Box2D,
+The [candidate comparison](../research/physics-libraries.md) covers Physac, Box2D,
 Chipmunk2D, Box3D, Jolt and Bullet. No library is selected. Box2D and Box3D are
 promising C-first candidates, but shared authorship does not establish equal
 maturity or a common ABI. Compare pinned releases and real workloads first.
@@ -324,7 +324,7 @@ to use 3D. Reevaluate Box3D maturity against Jolt/Bullet when this phase starts.
 ### P5: optional authoring and advanced integration
 
 Depends on stable P2 or P4 contracts and the corresponding
-[editor milestones](live-editing.md). No editor prerequisite for physics itself.
+[editor milestones](../tools/live-editing.md). No editor prerequisite for physics itself.
 
 - [ ] Expose copied inspection/debug data and scene configuration after scene
   schemas exist. Native simulation remains authoritative. Authoring previews

@@ -1,6 +1,6 @@
 # Project tools
 
-Status: future proposal. The [CLI reference](../development/cli.md)
+Status: future proposal. The [CLI reference](../../development/cli.md)
 describes current project discovery, builds and exports.
 
 Review these ideas when projects need them:
@@ -15,9 +15,13 @@ Review these ideas when projects need them:
   coverage for each export.
 - Structured CLI results for tools such as the [graphical workshop](gui.md).
   Share validation and packaging with the existing CLI.
+- Optional external asset authoring commands and editor metadata. Prefer the
+  existing [external tool integration proposal](external-tool-integration.md)
+  for verified upstream capabilities, version checks, executable discovery,
+  failure reporting and portability questions. Do not require those tools.
 
 Start with one real project. Test invalid configuration, project and asset
 paths, installed and relocated SDKs, and exports on the selected targets.
 
-The [authoring CLI architecture](../development/authoring-cli.md) describes
+The [authoring CLI architecture](../../development/authoring-cli.md) describes
 the host tool and its native runtime boundary.

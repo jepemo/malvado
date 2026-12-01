@@ -26,6 +26,14 @@ Preserve the process-based programming model that defines Malvado. Do not introd
 - Follow the existing architecture and documented contracts.
 - Prefer composition and small, focused components over large, tightly coupled subsystems.
 - Do not expose internal implementation details through public APIs unless necessary.
+- Teach the engine through progressive disclosure: keep the common path small, then introduce advanced layers only when a game needs them.
+- Preserve the process as the primary game identity and unit of behavior, scheduling, lifetime, ownership and messaging. Do not add an ECS or a second scheduler.
+- Keep capabilities such as 2D/3D graphics, audio and physics optional where the architecture and platform support it. Build availability, runtime activation and language imports are separate concerns.
+- Keep code-first games complete without a mandatory compiler, editor, scene format or GUI. Prefer idiomatic C, Lua and Rust APIs over identical syntax.
+- Integrate with existing project formats and tools when they fit. Reinvent them only when a verified gap requires it.
+- Design APIs and service boundaries for safe concurrency, but add parallel execution only when measured workloads justify its cost and ordering, ownership and platform behavior are defined.
+- Validate architecture against real arcade, Mode 9 and adventure game designs, including their tests and lifecycle needs.
+- Keep proposals separate from contracts. Promote a proposal only with evidence, an owner, bounded acceptance tests and clear maintenance expectations.
 
 For public API changes:
 

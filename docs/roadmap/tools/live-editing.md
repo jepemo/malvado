@@ -1,9 +1,11 @@
 # malvado-gui live editing, scenes and reload
 
-Status: future planning only. No runtime, editor, transport, scene format or reload
-API is implemented by this proposal. Milestones below are dependency units, not
-assigned alpha or minor versions. Apply the [roadmap reevaluation rule](README.md#promotion-into-a-release)
-before promoting each unit. The first 2.0 release gates remain unchanged.
+Status: future planning only. No external runtime service, editor transport,
+scene format or reload API is implemented by this proposal. Existing runner
+hooks do not provide a general external editing service. Milestones below are
+dependency units, not assigned alpha or minor versions. Apply the
+[roadmap reevaluation rule](../README.md#promotion-into-a-release) before
+promoting each unit. The first 2.0 release gates remain unchanged.
 
 ## Current architecture and boundaries
 
@@ -26,6 +28,14 @@ idiomatic APIs and resource references; the inspector must not require a custom
 implementation in every game process. Do not introduce an ECS, component model,
 Godot-style node hierarchy or another scheduler for editing.
 
+External editor and asset workflows remain separate from engine runtime
+requirements; see [external tool integration](external-tool-integration.md).
+The [runtime protocol](runtime-protocol.md) is the proposed shared connection
+for copied snapshots and bounded commands, and
+[diagnostics](diagnostics.md) describes timing/watchdog evidence. Authored
+timelines are a separate gameplay proposal, not a way to schedule scene loading
+or process execution: see [timelines](../gameplay/timelines.md).
+
 ## State and identity boundaries
 
 | State or identity | Authority | Intended rule |
@@ -44,18 +54,32 @@ saved into a scene. A terminated managed instance can have no live association;
 restarting it must be an explicit policy, not accidental resurrection on every
 file event. Scene membership does not create a special process parent.
 
-## E1: live built-in property editing
+## E0: independent CLI/runtime proof (#85)
 
-- **Goal:** inspect an actor and change its position while paused without restart.
-- **Scope:** enumerate live processes and inspect identity/type/status plus common
-  applicable properties: x/y/z, angle, size/scale, graph and existing selection
+E0 is a bounded proof that a command-line client can launch a separate game,
+capture logs and exit status, and use an opt-in read-only runtime connection
+without requiring malvado-gui. It is independent of the GUI toolkit and G0
+prototype. Keep it small: establish the process/session boundary, client
+responsiveness when the game is slow or exits, and copied read-only state. It
+does not deliver property mutation, scene editing or code reload. Check the
+exact #85 scope and acceptance criteria before promotion.
+
+## E1: live inspection and built-in property editing
+
+- **Goal:** inspect a running game, then change an actor's position while paused
+  without restart.
+- **Scope:** begin read-only with process tree, logs, identity/type/status and
+  common properties; add a small set of validated edits only after read-only
+  snapshots and session identity are reliable. Candidate properties include
+  x/y/z, angle, size/scale, graph and existing selection
   fields. Explicitly distinguish writable properties from read-only identity,
   ownership and diagnostic data. Status changes use lifecycle operations.
 - **Dependencies:** current snapshots, context identities, native setters and
   runner safe points. Investigate reusing the local opt-in diagnostics channel;
   transport, schema and public names remain undecided. Conceptual operations are
   list_processes, get_process, get_property and set_property.
-- **Behavior:** malvado-gui sends a bounded request to the runtime owner thread. Pausing
+- **Behavior:** malvado-gui first displays copied, age-marked snapshots and logs.
+  For edits it sends a bounded request to the runtime owner thread. Pausing
   stops simulation ticks while control requests remain serviceable. Validate
   current session/liveness and return the accepted value or a useful error.
   Resource-valued graph edits resolve valid resources, not arbitrary pointers.
@@ -94,7 +118,7 @@ separate explicit rule. Never access Lua or process memory from a UI/watch threa
   normalized paths, packaged assets, update fan-out, removed files and animation
   clock preservation when metadata changes.
 
-Review [graph collider rules](../api/collision.md) during implementation. Proposed
+Review [graph collider rules](../../api/collision.md) during implementation. Proposed
 behavior: regenerate graph-derived geometry from the accepted visual, including
 stable animation union bounds where applicable. Preserve explicitly overridden
 colliders and collider-disabled mode. A local override may still follow the
@@ -102,6 +126,12 @@ process transform under its existing contract. Specify the exact safe point so
 collision/world queries and rendered geometry do not disagree for a tick.
 
 ## E3: flat declarative scene loading and authoring
+
+See the canonical [scenes and prefabs proposal](../assets/scenes-and-prefabs.md)
+for the candidate JSON/code activation paths, identity boundaries, lifecycle,
+asset validation and staged reconciliation. It includes provisional equivalent
+Lua and versioned JSON room examples, a registered `Door` definition, and an
+offline-save versus transient-play walkthrough.
 
 - **Goal:** open, edit and save a small level made of ordinary process instances.
 - **Scope:** a readable versioned JSON document, registered definition lookup,
@@ -135,6 +165,10 @@ Illustrative schema only; graph strings require future resource resolution:
 ```
 
 ## E4: scene reconciliation
+
+See [scenes and prefabs](../assets/scenes-and-prefabs.md) for authored IDs versus
+PIDs, scene membership versus lifecycle ownership, additive load/unload, shared
+assets and explicit save/apply behavior.
 
 - **Goal:** update authored level data without resetting unrelated game state.
 - **Scope:** compare the last accepted and candidate authored documents by stable
@@ -188,6 +222,10 @@ cannot resurrect their original coroutines. Report such failures accurately and
 keep the accepted definition revision and scene/runtime association consistent.
 
 ## E6: custom property descriptors
+
+See the [property metadata proposal](../architecture/property-metadata.md) for
+the optional typed descriptor, built-in authority, serialization boundary and
+language-specific API constraints.
 
 - **Goal:** inspect and edit game-specific values with little boilerplate.
 - **Scope:** evaluate lightweight typed metadata with defaults, readonly/editable

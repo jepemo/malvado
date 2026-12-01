@@ -1,7 +1,7 @@
 # Physics library candidates
 
 Status: research snapshot, 2026-11-16. This supports the
-[process physics proposal](physics.md), not a dependency selection. Upstream
+[process physics proposal](../gameplay/physics.md), not a dependency selection. Upstream
 features below describe the reviewed development branches, not a promised
 Malvado feature set. Pin a release/commit and recheck all claims in P1/P4.
 No candidate was compiled, benchmarked or integrated for this planning task.
@@ -77,7 +77,7 @@ count. Upstream scalability claims are not comparative Malvado measurements.
 - Cross-build with the planned Emscripten SDK and test without pthreads first.
   Check SIMD fallback, supported memory/stack settings, floating-point behavior
   and exported size. Integrate browser regression tests with
-  [web milestones](webassembly.md) before declaring web physics available.
+  [web milestones](../platforms/webassembly.md) before declaring web physics available.
 - Measure the work to expose the selected capability through idiomatic C, Lua
   and experimental Rust over one native implementation. Recheck SDK target,
   precision and feature mismatch detection. No callbacks may unwind across FFI.
