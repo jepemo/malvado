@@ -268,3 +268,71 @@ rm -rf /var/folders/6z/cq3n4gfj07s0th8p4z8pr4qm0000gn/T/opencode/mod0-92
 ```
 
 `mise run clean-builds` does not remove these external experiment artifacts.
+
+## Follow-up #109: Corrected visual baseline
+
+On `main` at `8091805`, the Release visual suite still passed only 63 of 65
+tests. A focused rerun confirmed that `visual_sleep_freeze` reached its
+15-second limit and `visual_image` ended with a segmentation fault. Source
+inspection showed that `assert()` enclosed the snapshot and process signals in
+the first fixture, and the window open and draw calls in the second. Release
+omitted these calls. The audit also found a capture check in the C timing
+fixture that Release omitted.
+
+The two fixtures now run the required operations before checking their results.
+The three fixtures use a test-only check that reports the file, line, and
+failed condition in both build types. The compiler command database confirmed
+that Release still used `-DNDEBUG` and Debug did not. As a negative check, both
+fixtures reported the argument error when run without a Lua script. The timing
+fixture reported a capture error when given a path in a missing directory.
+These checks failed as expected in both build types.
+
+Host: macOS 26.6.2 arm64 (Apple M2 Pro), AppleClang 21.0.0, CMake 3.31.6,
+raylib 6.2 with GLFW/Cocoa, and miniaudio's null backend for visual tests.
+
+| Profile | Debug | Release |
+| --- | ---: | ---: |
+| Visual (`^visual_`) | 65/65 | 65/65 |
+| C-only (full profile) | 102/102 | 102/102 |
+| Lua headless (full profile) | 233/233 | 233/233 |
+
+These runs cover macOS only. The CLI was off to match the MOD0 baseline, so
+the counts do not include CLI-dependent tests. The visual suite did not test a
+physical audio device.
+
+Commands from the repository root, reusing the dependency sources from MOD0:
+
+```sh
+p="$TMPDIR/opencode/issue-109"
+d="$TMPDIR/opencode/mod0-92/graphical/_deps"
+for config in Release Debug; do
+  cmake -S . -B "$p/visual-$config" -DCMAKE_BUILD_TYPE="$config" \
+    -DMALVADO_BUILD_CLI=OFF -DMALVADO_VISUAL_TESTS=ON -DMALVADO_TEST_NULL_AUDIO=ON \
+    -DFETCHCONTENT_SOURCE_DIR_RAYLIB="$d/raylib-src" \
+    -DFETCHCONTENT_SOURCE_DIR_LUA="$d/lua-src" -DFETCHCONTENT_SOURCE_DIR_CJSON="$d/cjson-src" \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+  cmake --build "$p/visual-$config" --config "$config" --parallel
+  ctest --test-dir "$p/visual-$config" -C "$config" -R '^visual_' --output-on-failure
+
+  cmake -S . -B "$p/c-only-$config" -DCMAKE_BUILD_TYPE="$config" \
+    -DMALVADO_BUILD_LUA=OFF -DMALVADO_BUILD_RAYLIB=OFF -DMALVADO_BUILD_ASSETS=OFF \
+    -DMALVADO_BUILD_CLI=OFF -DCMAKE_INSTALL_LIBDIR=lib
+  cmake -S . -B "$p/lua-headless-$config" -DCMAKE_BUILD_TYPE="$config" \
+    -DMALVADO_BUILD_LUA=ON -DMALVADO_BUILD_RAYLIB=OFF -DMALVADO_BUILD_CLI=OFF \
+    -DFETCHCONTENT_SOURCE_DIR_LUA="$d/lua-src" -DFETCHCONTENT_SOURCE_DIR_CJSON="$d/cjson-src"
+  for profile in c-only lua-headless; do
+    cmake --build "$p/$profile-$config" --config "$config" --parallel
+    ctest --test-dir "$p/$profile-$config" -C "$config" --output-on-failure
+  done
+done
+mise run clean-builds
+```
+
+For the reproduction on `main`, use the same visual Release configure and
+build commands, then run the full visual selection with `--quiet`. The focused
+rerun used:
+
+```sh
+ctest --test-dir "$p/visual-Release" -C Release \
+  -R '^visual_(sleep_freeze|image)$' --output-on-failure
+```

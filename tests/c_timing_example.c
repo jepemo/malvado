@@ -13,8 +13,8 @@
  * See LICENSE for details.
  */
 
-#include <assert.h>
 #include <stdlib.h>
+#include "test_check.h"
 #include "malvado/platform.h"
 #include "raylib.h"
 
@@ -42,7 +42,7 @@ test_window_end(void)
             Image image = LoadImageFromScreen();
             captured = image.data && ExportImage(image, path);
             UnloadImage(image);
-            assert(captured);
+            TEST_CHECK(captured);
         }
         ++frames_after_stop;
     }

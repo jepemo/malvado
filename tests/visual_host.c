@@ -12,8 +12,8 @@
  * SPDX-License-Identifier: Apache-2.0
  * See LICENSE for details.
  */
-#include <assert.h>
 #include <stdint.h>
+#include "test_check.h"
 #include "raylib.h"
 #include "runner/runtime.h"
 
@@ -27,7 +27,7 @@ static int
 has_light_pixels(void)
 {
     Image image = LoadImageFromScreen();
-    assert(image.data);
+    TEST_CHECK(image.data);
     int light = 0;
     for (int y = 0; y < image.height; y++) {
         for (int x = 0; x < image.width; x++) {
@@ -47,24 +47,33 @@ inspect(void *user)
     MalvadoProcessInfo info[2];
     size_t total;
     int64_t tick;
-    assert(malvado_debug_snapshot(info, 2, &total, &tick));
+    int snapshot_ok = malvado_debug_snapshot(info, 2, &total, &tick);
+    TEST_CHECK(snapshot_ok);
     if (p->phase == 0) {
-        assert(tick >= 1 && total == 2);
+        TEST_CHECK(tick >= 1 && total == 2);
         p->worker = info[0].id;
         p->controller = info[1].id;
-        assert(malvado_debug_signal(p->worker, "freeze"));
+        int signaled = malvado_debug_signal(p->worker, "freeze");
+        TEST_CHECK(signaled);
     } else if (p->phase == 1) {
-        assert(has_light_pixels());
-        assert(malvado_debug_signal(p->worker, "sleep"));
+        int light = has_light_pixels();
+        TEST_CHECK(light);
+        int signaled = malvado_debug_signal(p->worker, "sleep");
+        TEST_CHECK(signaled);
     } else if (p->phase == 2) {
-        assert(!has_light_pixels());
-        assert(malvado_debug_signal(p->worker, "wakeup"));
+        int light = has_light_pixels();
+        TEST_CHECK(!light);
+        int signaled = malvado_debug_signal(p->worker, "wakeup");
+        TEST_CHECK(signaled);
     } else if (p->phase == 3) {
         /* The worker draws during this tick; it is presented on the next frame. */
     } else if (p->phase == 4) {
-        assert(has_light_pixels());
-        assert(malvado_debug_signal(p->worker, "kill"));
-        assert(malvado_debug_signal(p->controller, "kill"));
+        int light = has_light_pixels();
+        TEST_CHECK(light);
+        int worker_signaled = malvado_debug_signal(p->worker, "kill");
+        TEST_CHECK(worker_signaled);
+        int controller_signaled = malvado_debug_signal(p->controller, "kill");
+        TEST_CHECK(controller_signaled);
     }
     p->phase++;
 }
@@ -72,12 +81,12 @@ inspect(void *user)
 int
 main(int argc, char **argv)
 {
-    assert(argc == 2);
+    TEST_CHECK(argc == 2);
     Probe probe = {0};
     char *args[] = {"malvado-run", argv[1]};
     malvado_debug_set_frame_hook(inspect, &probe);
     int status = malvado_run(2, args);
     malvado_debug_set_frame_hook(NULL, NULL);
-    assert(status == 0 && probe.phase >= 5);
+    TEST_CHECK(status == 0 && probe.phase >= 5);
     return 0;
 }
