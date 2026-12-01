@@ -53,7 +53,7 @@ still allocates the full process record.
 | Graph and animation | Primitive graphic or owned platform graph, destructor, animation definition/state/rate/tick and optional frame sampler. | Native tick advances after cleanup and compaction, only for eligible running processes, skipping a clock assigned in that tick. A sampled frame changes the graph shape. Renderer flushes queued texture uses before graph lifetime can end. |
 | Collision | Mode, bound shape, transform and bounds. | `refresh_collider` reads shared transform and current graph/frame shape unless the collider is explicitly set or disabled. Preserve explicit overrides and selected world movement semantics. |
 | Text registry | Context IDs, entries, optional process owner, copied text and retained font/platform binding. | Owner-bound text is released after the process destructor and owner resource release in tick cleanup. Shutdown releases text after processing user destructors and resources. This is separate from retained draw text commands. |
-| Camera and view | Registry and main-camera default; per-process camera ID, region and scroll factors. | Camera follow reads live process position. Render resolves camera, host clip, region and scroll before drawing graph/commands. Closing a camera clears affected process selection. |
+| Camera and view | Registry and main-camera default; per-process camera ID, region and scroll factors. | Camera follow reads live process position. Render resolves camera, host clip, region and scroll before drawing graph/commands. Closing a selected camera leaves its identity selected; resolving it returns `MV_NOT_FOUND`. |
 
 ## Storage measurements
 

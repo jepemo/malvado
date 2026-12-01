@@ -166,6 +166,10 @@ static void run(const char *workload)
 
     uint64_t start = now_ns();
     for (size_t i = 0; i < PROCESSES; ++i) refs[i] = spawn_process(ctx, &steps);
+#ifdef MV_ALLOCATION_PROBE
+    const size_t worker_alloc_calls = alloc_calls;
+    const size_t worker_usable = live_usable;
+#endif
     for (size_t i = 0; i < PROCESSES; ++i) {
         if (i % stride == 0) append_draws(ctx, refs[i], i);
     }
@@ -231,13 +235,16 @@ static void run(const char *workload)
     (void)visit_ns;
     (void)kill_ns;
     (void)spawn_ns;
+    const size_t retained_usable = live_usable;
     mv_context_destroy(ctx);
     CHECK(alloc_calls > 0 && live_usable == 0);
     printf("workload=%s frames=%d processes=%d stride=%zu alloc_calls=%zu"
-           " requested_bytes=%zu peak_usable_bytes=%zu live_usable_bytes=%zu"
+           " requested_bytes=%zu peak_usable_bytes=%zu retained_usable_bytes=%zu"
+           " post_destroy_usable_bytes=%zu worker_alloc_calls=%zu worker_usable_bytes=%zu"
            " steps=%zu counted=%zu visited=%zu checksum=%" PRIu64 "\n",
            workload, FRAMES, PROCESSES, stride, alloc_calls, requested_bytes,
-           peak_usable, live_usable, steps, counted, visits.visited, visits.checksum);
+            peak_usable, retained_usable, live_usable, worker_alloc_calls, worker_usable,
+            steps, counted, visits.visited, visits.checksum);
 #else
     printf("workload=%s frames=%d processes=%d stride=%zu setup_ns=%" PRIu64
            " tick_ns=%" PRIu64 " update_ns=%" PRIu64 " count_ns=%" PRIu64

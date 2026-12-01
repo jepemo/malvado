@@ -15,7 +15,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 WORKLOADS = ("sparse", "dense", "churn", "dense-churn", "clear-sparse", "clear-dense")
 FIELDS = ("setup_ns", "tick_ns", "update_ns", "count_ns", "visit_ns", "kill_ns", "spawn_ns")
-PROBE_FIELDS = ("alloc_calls", "requested_bytes", "peak_usable_bytes", "live_usable_bytes")
+PROBE_FIELDS = ("alloc_calls", "requested_bytes", "peak_usable_bytes", "retained_usable_bytes",
+                "post_destroy_usable_bytes", "worker_alloc_calls", "worker_usable_bytes")
 WORK_FIELDS = ("frames", "processes", "stride", "steps", "counted", "visited", "checksum")
 DEFAULT_BASELINE = "84502bfacab1a8655e34c7cf27e7e4d64894fdad"
 

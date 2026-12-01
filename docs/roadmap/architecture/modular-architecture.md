@@ -504,9 +504,14 @@ text registration -> text service -> text draw callback -> renderer
 process retirement / shutdown -> service cleanup
 ```
 
-Camera, region, and scroll setters do not allocate today. Lua applies them
-after process registration. No camera-slot reservation is needed for this
-path. Closed view selection remains stale and returns `NOT_FOUND`.
+The first non-default camera selection, region, or scroll allocates one shared
+view node. Later writes reuse it. Restoring all defaults (main camera, no
+region, and positive zero on both scroll axes) frees it. Allocation failure
+returns `MV_OUT_OF_MEMORY` and preserves the previous view. Lua validates and
+prepares a detached node before native spawn, installs it without allocating
+after a successful spawn, and frees it if spawn fails. A closed camera remains
+selected; resolving that selection returns `MV_NOT_FOUND`. See the
+[camera and view API](../../api/cameras.md#process-region-and-local-scroll).
 
 **MOD1 evidence and remaining work:** The [scheduler and retained-draw
 experiments](../research/mod1-scheduler-storage.md) describe the earlier
@@ -518,6 +523,13 @@ and connects them to the scheduler at lifecycle safe points.
 without the standard facade or services. `c_process_boundary` checks the
 scheduler and context includes and, on Unix, the process-only archive members.
 These checks do not add a public module API or a new installed target.
+
+**Production memory evidence:** On macOS arm64, `sizeof(Process)` fell from
+464 to 160 bytes. In the six paired draw workloads, peak tracked live usable
+bytes fell by 32–54% and allocation counts rose by 5–11 calls. Default workers
+allocate no per-process gameplay state. The standard context still creates one
+composition block, and the draw service retains its largest table capacity
+after use. See the [allocation tables and scope](../../../tools/benchmarks/process-draw/research.md#production-allocation-probe).
 
 **Final verification boundary (macOS arm64, Apple Clang 21):** the candidate
 Release `malvado_core` archive measured 94,424 bytes; private
