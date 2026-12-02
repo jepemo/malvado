@@ -92,7 +92,7 @@ def main():
     run("cmake", "-S", str(ROOT), "-B", str(core), "-DMALVADO_BUILD_LUA=OFF",
         "-DMALVADO_BUILD_RAYLIB=OFF", "-DMALVADO_BUILD_ASSETS=OFF",
         "-DCMAKE_INSTALL_LIBDIR=lib", "-DFETCHCONTENT_FULLY_DISCONNECTED=ON")
-    run("cmake", "--build", str(core), "--target", "malvado_core", "--parallel")
+    run("cmake", "--build", str(core), "--target", "malvado_native_sdk", "--parallel")
     run("cmake", "--install", str(core), "--prefix", str(core / "sdk"))
     rejected(core / "sdk", "Malvado_FOUND to FALSE")
     drift = WORK / "drift sdk"

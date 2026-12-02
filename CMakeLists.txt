@@ -118,6 +118,9 @@ elseif(WIN32)
 endif()
 set_target_properties(malvado_core PROPERTIES EXPORT_NAME core)
 install(TARGETS malvado_core EXPORT MalvadoTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+# SDK fixtures that build only selected targets before installing still need
+# every archive referenced by MalvadoTargets.cmake.
+add_custom_target(malvado_native_sdk DEPENDS malvado_core malvado_process_core malvado_process_graphics)
 install(DIRECTORY src/include/malvado DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(EXPORT MalvadoTargets NAMESPACE Malvado:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Malvado)
 include(CMakePackageConfigHelpers)

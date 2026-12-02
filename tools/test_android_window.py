@@ -444,7 +444,8 @@ def main():
                   f'-DANDROID_ABI={abi}', '-DANDROID_PLATFORM=android-28',
                   f'-DCMAKE_BUILD_TYPE={args.config}', f'-DACCEPTANCE_TOKEN={token}',
                   f'-DACCEPTANCE_FAILURE={failure}', f'-DACCEPTANCE_LIFECYCLE={lifecycle}', f'-DACCEPTANCE_AUDIO={int(args.audio)}', f'-DMALVADO_TEST_ASSETS={"ON" if args.language == "rust" else "OFF"}'])
-        run(log, ['cmake', '--build', build, '--target', 'game', '--parallel', '8'])
+        sdk_targets = ['malvado_native_sdk'] if args.installed_sdk else []
+        run(log, ['cmake', '--build', build, '--target', 'game', *sdk_targets, '--parallel', '8'])
         if args.installed_sdk:
             staged, installed = work / 'staged sdk', work / 'relocated sdk'
             for path in (staged, installed):
