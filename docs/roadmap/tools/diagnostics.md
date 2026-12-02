@@ -9,7 +9,7 @@ DBG2–DBG6 are proposals with no assigned release versions.
 
 | Phase | Workstream |
 | --- | --- |
-| DBG1 | Logging and runtime statistics |
+| DBG1 | Logging and runtime statistics (delivered) |
 | DBG2 | Visual debug overlay |
 | DBG3 | Runtime diagnostics protocol and CLI console |
 | DBG4 | Performance profiling |
