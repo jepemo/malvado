@@ -101,6 +101,12 @@ main(int argc, char **argv)
     assert(!mv_font_load_codepoints(path, 24, NULL, 1));
     MvFont *font = mv_font_load_codepoints(path, 24, glyphs, count);
     assert(font);
+    MvPlatformDiagnosticSnapshot diagnostics = {
+        .size = sizeof(diagnostics), .version = 1
+    };
+    assert(mv_platform_diagnostic_snapshot(&diagnostics) == MV_OK);
+    assert((diagnostics.availability & MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE) != 0);
+    assert(diagnostics.fonts == 2);
     assert(!mv_font_retain(NULL));
     assert(mv_font_retain(font));
     mv_font_destroy(font); /* The acquired reference keeps glyph data alive. */
@@ -129,6 +135,11 @@ main(int argc, char **argv)
     UnloadImage(selected);
     mv_window_end();
     mv_font_destroy(basic);
+    diagnostics = (MvPlatformDiagnosticSnapshot){
+        .size = sizeof(diagnostics), .version = 1
+    };
+    assert(mv_platform_diagnostic_snapshot(&diagnostics) == MV_OK);
+    assert(diagnostics.fonts == 1);
     int width = mv_font_text_width(font, "Café Ω", 24);
     assert(width > 0 && !mv_font_text_width(font, NULL, 24));
     mv_window_begin((MvColor){0, 0, 0, 255});
@@ -196,6 +207,11 @@ main(int argc, char **argv)
     mv_window_end();
     UnloadImage(ordered.reference);
     mv_context_destroy(ctx);
+    diagnostics = (MvPlatformDiagnosticSnapshot){
+        .size = sizeof(diagnostics), .version = 1
+    };
+    assert(mv_platform_diagnostic_snapshot(&diagnostics) == MV_OK);
+    assert(diagnostics.fonts == 0);
     mv_font_destroy(NULL);
     mv_window_close();
     char *args[] = {"malvado-run", argv[1]};

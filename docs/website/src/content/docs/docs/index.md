@@ -26,3 +26,4 @@ macOS arm64, Linux x86_64, or Windows x64. See
 - [Install the SDK](./start/installation/) and [change the greeting in your first Lua game](./start/first-program/).
 - [Learn how processes work](./learn/process-model/) or [try runnable examples](./examples/).
 - [Choose an API reference](./reference/) for Lua, C, or experimental Rust.
+- [Inspect runtime logs and copied diagnostic counters](./concepts/diagnostics/).

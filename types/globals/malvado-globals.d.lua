@@ -13,6 +13,22 @@
 
 ---@meta
 
+---@param level MvLogLevel
+---@param message string
+function log(level, message) end
+---@param level MvLogLevel
+function set_log_level(level) end
+---@return MvLogLevel
+function log_level() end
+---@return MvDebugStats
+function debug_stats() end
+LOG_TRACE = "trace"
+LOG_DEBUG = "debug"
+LOG_INFO = "info"
+LOG_WARN = "warn"
+LOG_ERROR = "error"
+LOG_OFF = "off"
+
 ---Define a process. Calling this table defines a process and returns its
 ---constructor; calling the constructor spawns the process and returns its
 ---handle. The table also exposes `process.spawn`, `process.find`,

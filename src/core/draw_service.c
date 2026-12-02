@@ -19,6 +19,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 struct DrawNode {
     struct DrawNode *next;
@@ -34,7 +35,14 @@ typedef struct {
 struct MvDrawService {
     DrawEntry *entries;
     size_t count, capacity;
+    uint64_t command_count;
 };
+
+uint64_t
+malvado_draw_service_command_count(const MvDrawService *service)
+{
+    return service ? service->command_count : 0;
+}
 
 static size_t
 entry_hash(MvProcessId id)
@@ -114,6 +122,10 @@ detach_entry(MvDrawService *service, MvProcessId id)
     size_t index = entry_index(service, id, &found);
     if (!found) return NULL;
     DrawNode *nodes = service->entries[index].head;
+    if (service->command_count >= service->entries[index].count)
+        service->command_count -= service->entries[index].count;
+    else
+        service->command_count = 0;
     size_t mask = service->capacity - 1;
     size_t hole = index;
     size_t scan = (hole + 1) & mask;
@@ -238,6 +250,7 @@ malvado_draw_service_append(MvDrawService **service_pointer, MvProcessId id,
     else entry->head = node;
     entry->tail = node;
     ++entry->count;
+    if (service->command_count != UINT64_MAX) ++service->command_count;
     if (created) *service_pointer = service;
     return MV_OK;
 }

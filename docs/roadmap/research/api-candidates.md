@@ -1,5 +1,10 @@
 # API candidate catalog
 
+Current logging and copied runtime statistics are documented in the
+[diagnostics API guide](../../api/diagnostics.md); future profiling,
+visualization, inventory history, and tooling are in the
+[diagnostics proposal](../tools/diagnostics.md).
+
 Status: evaluation backlog, not a Malvado API specification or a release gate.
 No row below selects an implementation or a version. Apply the
 [proposal reevaluation rule](../README.md#promotion-into-a-release) before promotion.

@@ -168,6 +168,22 @@ class VersionedDocsTests(unittest.TestCase):
         else:
             self.assertFalse((site / roll).exists())
 
+        diagnostics = 'examples/diagnostics/logging.lua'
+        download = 'example-downloads/reference-diagnostics/logging.lua'
+        if present(diagnostics):
+            self.assertEqual((site / download).read_bytes(), source(diagnostics))
+            for name in ('log', 'set_log_level', 'log_level', 'debug_stats'):
+                with self.subTest(diagnostic=name):
+                    route = f'docs/reference/lua/diagnostics/{name}/'
+                    check_link(route, download)
+                    check_link(route, 'docs/concepts/diagnostics/')
+                    page = Page((site / route / 'index.html').read_text(encoding='utf-8'))
+                    self.assertIn('run-the-example', page.anchors)
+                    self.assertIn(
+                        f'https://github.com/jepemo/malvado/blob/{revision or "main"}/{diagnostics}',
+                        page.links,
+                    )
+
         lesson = 'examples/features/image'
         for language, example, name in [
                 ('lua', 'image', 'main.lua'), ('c', 'image-c', 'main.c'),

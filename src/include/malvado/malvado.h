@@ -68,6 +68,75 @@ typedef enum { MV_PROCESS_RUNNING, MV_PROCESS_SLEEPING, MV_PROCESS_FROZEN } MvPr
 typedef enum { MV_END_KILLED, MV_END_RETURNED, MV_END_ERROR } MvEndReason;
 typedef enum { MV_SIGNAL_SLEEP, MV_SIGNAL_FREEZE, MV_SIGNAL_WAKEUP, MV_SIGNAL_KILL } MvSignal;
 typedef enum { MV_STEP_YIELD, MV_STEP_DONE, MV_STEP_ERROR } MvStepResult;
+
+/** Native diagnostic severity. A context accepts records at or above its
+ * threshold. MV_DIAG_OFF disables context records. */
+typedef enum {
+    MV_DIAG_TRACE = 0, MV_DIAG_DEBUG, MV_DIAG_INFO, MV_DIAG_WARN,
+    MV_DIAG_ERROR, MV_DIAG_OFF
+} MvDiagnosticLevel;
+/** Stable source label for log records. */
+typedef enum {
+    MV_DIAG_ORIGIN_HOST = 0, MV_DIAG_ORIGIN_GAME_LUA,
+    MV_DIAG_ORIGIN_GAME_RUST, MV_DIAG_ORIGIN_BINDING,
+    MV_DIAG_ORIGIN_ENGINE, MV_DIAG_ORIGIN_BACKEND
+} MvDiagnosticOrigin;
+/** Version 1 diagnostic snapshot. Initialize size=sizeof(MvDiagnosticSnapshot)
+ * and version=1 before calling mv_diagnostic_snapshot. Counters and gauges
+ * saturate at UINT64_MAX and do not wrap. This contains core process
+ * and generic-resource metrics. retained_commands is valid only when
+ * MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE is set. The standard context
+ * reports its current stored drawing-command count. Selective compositions
+ * do not provide this gauge. Context
+ * diagnostic operations are owner-thread only. Monotonic time is in
+ * milliseconds from an unspecified origin and is valid only when
+ * timestamp_available is nonzero. */
+typedef struct {
+    uint32_t size, version;
+    MvRuntimeId runtime;
+    uint64_t planned_ticks, actual_ticks;
+    double dropped_seconds;
+    uint64_t successful_publications, logical_deaths, status_changes;
+    uint64_t native_callbacks, messages_enqueued, messages_received;
+    uint64_t live_processes, running_processes, sleeping_processes;
+    uint64_t frozen_processes, queued_messages, owned_resources;
+    uint64_t retained_resource_references;
+    uint64_t retained_commands;
+    uint64_t monotonic_time_ms;
+    MvProcessId current_process;
+    uint32_t callback_active;
+    uint32_t timestamp_available;
+    uint32_t availability;
+    uint32_t reserved;
+} MvDiagnosticSnapshot;
+enum {
+    MV_DIAGNOSTIC_CORE_AVAILABLE = 1u,
+    MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE = 2u
+};
+
+/** Set a context's native log threshold on its owner thread. NULL is invalid;
+ * returns MV_BUSY once context shutdown starts. */
+MvResult mv_diagnostic_set_level(MvContext *ctx, MvDiagnosticLevel level);
+/** Get a context's native log threshold on its owner thread. Invalid arguments
+ * return MV_INVALID_ARGUMENT; shutdown returns MV_BUSY and preserves out. */
+MvResult mv_diagnostic_get_level(MvContext *ctx, MvDiagnosticLevel *out);
+/** Write length-delimited bytes as one escaped ASCII stderr record. At most
+ * 4096 input bytes are examined; no format-string interpretation occurs.
+ * Control bytes, NUL, newline, backslash and non-ASCII bytes are escaped.
+ * Context NULL uses a fixed INFO threshold and is safe from any thread. A
+ * non-NULL context requires its owner thread and returns MV_BUSY during
+ * shutdown. The record includes monotonic milliseconds when available.
+ * Output is best-effort, may block on stderr, and does not report write errors. */
+MvResult mv_diagnostic_log(MvContext *ctx, MvDiagnosticLevel level,
+                           MvDiagnosticOrigin origin, const void *bytes, size_t length);
+/** Copy a version-1 snapshot on the context owner thread. Caller must set size
+ * to the exact struct size and version to 1. On mismatch returns
+ * MV_INVALID_ARGUMENT and leaves output unchanged. Returns MV_BUSY during
+ * shutdown. Planned ticks come from successful mv_context_advance calls;
+ * actual ticks count successful scheduler tick entries, including manual
+ * mv_process_tick calls. No scans, allocation, or maintenance occur. */
+MvResult mv_diagnostic_snapshot(MvContext *ctx, MvDiagnosticSnapshot *out);
+
 typedef MvStepResult (*MvProcessStep)(MvContext *ctx, MvProcessId id, void *user);
 typedef void (*MvProcessDestroy)(void *user);
 typedef struct {

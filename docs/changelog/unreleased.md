@@ -26,5 +26,10 @@
 
 ## Added
 
+- Added a runtime diagnostics API guide for current C, Lua, and Rust logging
+  and copied statistics. Linked the DBG2–DBG5 proposal and clarified that
+  profiling, overlays, inventories, and external tooling are not delivered.
+  Rust `ProcessContext` can now log and query the same context diagnostics as
+  `Game`, so process callbacks can emit records with native process attribution.
 - The documentation changelog collects published releases, identifies breaking
   changes and links to the documentation for each SDK where available.

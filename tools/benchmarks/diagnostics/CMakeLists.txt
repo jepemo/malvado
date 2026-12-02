@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.20)
+project(malvado_diagnostics_benchmark C)
+
+set(MALVADO_SDK_ROOT "" CACHE PATH "Installed Malvado SDK prefix")
+option(MALVADO_DIAGNOSTICS "Build against the diagnostics-enabled SDK" OFF)
+if(NOT MALVADO_SDK_ROOT)
+    message(FATAL_ERROR "Set MALVADO_SDK_ROOT to an installed SDK prefix")
+endif()
+
+find_package(Malvado CONFIG REQUIRED COMPONENTS core)
+add_executable(diagnostics-benchmark benchmark.c)
+target_link_libraries(diagnostics-benchmark PRIVATE Malvado::core)
+if(MALVADO_DIAGNOSTICS)
+    target_compile_definitions(diagnostics-benchmark PRIVATE MV_BENCH_DIAGNOSTICS=1)
+endif()
+if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(diagnostics-benchmark PRIVATE -O3 -DNDEBUG)
+endif()

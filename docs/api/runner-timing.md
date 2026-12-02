@@ -1,5 +1,8 @@
 # Shared runner timing
 
+Diagnostics snapshots expose tick totals and a monotonic time sample, not
+per-process timing. See the [diagnostics guide](diagnostics.md).
+
 The context owns one fixed-step accumulator. It plans logical ticks without
 running processes. The existing process scheduler executes those ticks. Planning
 time does not read input, update audio, advance fades or draw a frame.
@@ -100,6 +103,9 @@ atomicity and manual-tick independence. The installed offline SDK consumer uses
 all three Rust timing methods in Debug and Release.
 
 ## Rust process timing
+
+Diagnostics snapshots expose tick totals and a monotonic time sample, not
+per-process timing. See the [diagnostics guide](diagnostics.md).
 
 `p.delta()` is zero at first activation. Later values are the difference
 between the current and previous actual poll's logical tick numbers divided

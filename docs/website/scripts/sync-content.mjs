@@ -22,6 +22,7 @@ const conceptNames = new Set([
   'rust-processes',
   'process-cleanup',
   'runner-timing',
+  'diagnostics',
   'resource-lifetime',
   'drawing',
   'keyboard',

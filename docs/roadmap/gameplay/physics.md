@@ -1,5 +1,8 @@
 # Optional physics for processes
 
+Debug visualization and profiling boundaries are covered by the
+[diagnostics proposal](../tools/diagnostics.md).
+
 Status: architectural exploration, researched on 2026-11-16. No physics API,
 backend or release number is approved. Apply the
 [roadmap promotion rule](../README.md#promotion-into-a-release) before implementation.

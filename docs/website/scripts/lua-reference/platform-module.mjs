@@ -18,6 +18,37 @@ const fields = (prefix, definitions) =>
 const fpgIndex = 'Required Lua number representable as an integer. Enumeration starts at 1, in file order.';
 
 export default {
+  'diagnostics/log': {
+    description: 'Write one escaped runtime log record.',
+    signatures: ['mv.log(level, message)', 'log(level, message)', 'mv.debug.log(level, message)'],
+    params: [['level', 'Required string: `trace`, `debug`, `info`, `warn`, or `error`.'], ['message', 'Required Lua string; output is escaped and limited to 4096 input bytes.']],
+    returns: 'No values. Invalid input or a runtime error raises a Lua error.',
+    ...referenceExample('diagnostics', 'The program writes an escaped INFO record and prints copied tick and process counters.'),
+    notes: 'The threshold filters records. Output is best effort on stderr and can block.',
+  },
+  'diagnostics/set_log_level': {
+    description: 'Set the runtime log threshold.',
+    signatures: ['mv.set_log_level(level)', 'set_log_level(level)', 'mv.debug.set_log_level(level)'],
+    params: [['level', 'Required string: `trace`, `debug`, `info`, `warn`, `error`, or `off`.']],
+    returns: 'No values. Invalid input or a runtime error raises a Lua error.',
+    ...referenceExample('diagnostics', 'The program changes the threshold, then reads it back.'),
+    notes: 'Records below the threshold are discarded.',
+  },
+  'diagnostics/log_level': {
+    description: 'Read the runtime log threshold.',
+    signatures: ['mv.log_level()', 'log_level()', 'mv.debug.log_level()'],
+    params: [],
+    returns: 'The threshold string: `trace`, `debug`, `info`, `warn`, `error`, or `off`.',
+    ...referenceExample('diagnostics', 'The program prints the current threshold.'),
+  },
+  'diagnostics/debug_stats': {
+    description: 'Copy runtime and available platform counters.',
+    signatures: ['mv.debug_stats()', 'debug_stats()', 'mv.debug.stats()'],
+    params: [],
+    returns: 'A new table of copied counters. Unavailable platform scopes are omitted.',
+    ...referenceExample('diagnostics', 'The program prints copied tick and process counters.'),
+    notes: 'This is not per-process profiling.',
+  },
   'platform/start': {
     description: 'Initialize the game and run its processes. Call this from the entry script when you want to start the game explicitly.',
     signatures: ['mv.start(init, options?)', 'start(init, options?)'],

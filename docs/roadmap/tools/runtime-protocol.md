@@ -1,5 +1,10 @@
 # Local runtime protocol (MRP)
 
+This protocol and its first client, the CLI console, are
+[DBG3](diagnostics.md#dbg3--runtime-diagnostics-protocol-and-cli-console).
+The protocol consumes in-process metrics. Current counters are in the
+[diagnostics API guide](../../api/diagnostics.md).
+
 Status: future proposal. **MRP** is a working name only. No transport,
 wire-format, command schema or public runtime service is selected. This proposal
 coordinates the diagnostic work in [#47](https://github.com/jepemo/malvado/issues/47),
@@ -30,8 +35,9 @@ availability with the [modular architecture proposal](../architecture/modular-ar
 3. **Reload and subscriptions:** add asset reload, scene reconciliation and
    selected definition operations only after each has an independent contract.
    Subscriptions must be bounded and support cancellation/resync.
-4. **GUI and profiling:** build responsive GUI panels and richer profiling on
-   the same service. Do not make GUI startup a runtime requirement.
+4. **Later consumers:** expose richer DBG4 profiling and DBG5 resource data as
+   they become available. DBG6 adds GUI panels on the same service. The CLI
+   console and runtime do not need the GUI.
 
 Arbitrary Lua evaluation is a distinct, later security-sensitive proposal. It
 is not implied by property edits or a read-only inspector.

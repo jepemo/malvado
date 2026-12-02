@@ -3,6 +3,7 @@
 pub use crate::MvColor;
 use std::ffi::{c_char, c_int};
 unsafe extern "C" {
+    pub fn mv_platform_diagnostic_snapshot(out: *mut crate::MvPlatformDiagnosticSnapshot) -> c_int;
     pub fn mv_window_open(width: c_int, height: c_int, title: *const c_char) -> c_int;
     pub fn mv_window_set_title(title: *const c_char) -> c_int;
     pub fn mv_window_set_size(width: c_int, height: c_int) -> c_int;

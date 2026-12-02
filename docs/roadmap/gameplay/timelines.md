@@ -1,5 +1,9 @@
 # Timelines and coordinated actions
 
+For current runner timing and diagnostic counter limits, see the
+[diagnostics proposal](../tools/diagnostics.md) and
+[delivered diagnostics guide](../../api/diagnostics.md).
+
 Status: future proposal; coordinate with pending issue #41 (timing), including
 its T5 timeline milestone. This page does not expand that issue's scope.
 

@@ -20,6 +20,10 @@ TYPES = ROOT / "types"
 GLOBAL_PROBE = """
 local mv = require("malvado")
 mv.import_globals()
+log(LOG_INFO, "hello")
+set_log_level(LOG_OFF)
+local current_level = log_level()
+local snapshot = debug_stats()
 
 rand_seed()
 rand_seed(12345)
@@ -140,6 +144,11 @@ local c = missing_global_function()
 """
 NAMESPACED_PROBE = """
 local mv = require("malvado")
+mv.debug.log(mv.LOG_INFO, "hello")
+mv.debug.set_log_level(mv.LOG_OFF)
+local current_level = mv.debug.log_level()
+local snapshot = mv.debug.stats()
+assert(snapshot.processes.total >= 0)
 mv.rand_seed()
 mv.rand_seed(12345)
 mv.start(function()

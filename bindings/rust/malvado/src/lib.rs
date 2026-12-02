@@ -78,6 +78,88 @@ pub use engine::{Game, Handle, LineageEntry, ProcessContext, Relation, Snapshot,
 pub use resource::Resource;
 pub use task::Frame;
 
+/// Native diagnostic severity. `Off` disables context logging and cannot label a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogLevel {
+    Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
+    Off,
+}
+/// Copied context and shared-platform diagnostic values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DebugStats {
+    pub runtime: RuntimeStats,
+    pub tick: TickStats,
+    pub processes: ProcessStats,
+    pub process: Option<CurrentProcessStats>,
+    pub scheduler: SchedulerStats,
+    pub messages: MessageStats,
+    pub resources: ResourceStats,
+    pub rendering: Option<RenderingStats>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeStats {
+    pub id: String,
+    pub time_ms: u64,
+    pub timestamp_available: bool,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TickStats {
+    pub planned: u64,
+    pub actual: u64,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProcessStats {
+    pub total: u64,
+    pub running: u64,
+    pub sleeping: u64,
+    pub frozen: u64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CurrentProcessStats {
+    pub id: u64,
+    pub parent: u64,
+    pub type_id: u64,
+    pub status: crate::Status,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SchedulerStats {
+    pub spawned: u64,
+    pub terminated: u64,
+    pub native_callbacks: u64,
+    pub planned_ticks: u64,
+    pub dropped_ms: f64,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MessageStats {
+    pub pending: u64,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResourceStats {
+    pub managed: u64,
+    pub window: Option<WindowResourceStats>,
+    pub audio: Option<AudioResourceStats>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowResourceStats {
+    pub textures: u64,
+    pub fonts: u64,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AudioResourceStats {
+    pub decoded_sound_samples: u64,
+    pub music_streams: u64,
+    pub sound_instances: u64,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RenderingStats {
+    pub frames: u64,
+    pub retained_commands: Option<u64>,
+}
+
 /// Common types, shapes, and colors for gameplay code.
 pub mod prelude {
     #[cfg(feature = "graphics")]

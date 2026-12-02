@@ -16,6 +16,67 @@
 
 ---@alias MvProcessConstructor fun(fields?: table, options?: MvSpawnOptions):MvProcess
 
+---@class MvDebugNamespace
+---@field log fun(level: MvLogLevel, message: string)
+---@field set_log_level fun(level: MvLogLevel)
+---@field log_level fun():MvLogLevel
+---@field stats fun():MvDebugStats
+---@field LOG_TRACE "trace"
+---@field LOG_DEBUG "debug"
+---@field LOG_INFO "info"
+---@field LOG_WARN "warn"
+---@field LOG_ERROR "error"
+---@field LOG_OFF "off"
+---@alias MvLogLevel "trace"|"debug"|"info"|"warn"|"error"|"off"
+---@class MvDebugStats
+---@field runtime MvRuntimeStats
+---@field tick MvTickStats
+---@field processes MvProcessStats
+---@field process? MvCurrentProcessStats Present only during a process callback.
+---@field scheduler MvSchedulerStats
+---@field messages MvMessageStats
+---@field resources MvResourceStats
+---@field rendering? MvRenderingStats Present only when window metrics are available.
+---@class MvRuntimeStats
+---@field id string Stable 48-character lowercase hexadecimal runtime identity.
+---@field time_ms integer Monotonic milliseconds; meaningful only when timestamp_available is true.
+---@field timestamp_available boolean
+---@class MvTickStats
+---@field planned integer
+---@field actual integer
+---@class MvProcessStats
+---@field total integer
+---@field running integer
+---@field sleeping integer
+---@field frozen integer
+---@class MvCurrentProcessStats
+---@field id integer
+---@field parent integer
+---@field type integer
+---@field status "running"|"sleeping"|"frozen"
+---@class MvSchedulerStats
+---@field spawned integer
+---@field terminated integer
+---@field native_callbacks integer
+---@field planned_ticks integer
+---@field dropped_ms number
+---@class MvMessageStats
+---@field pending integer
+---@class MvResourceStats
+---@field managed integer
+---@field window? MvWindowResourceStats
+---@field audio? MvAudioResourceStats
+---@class MvWindowResourceStats
+---@field textures integer
+---@field fonts integer
+---@class MvAudioResourceStats
+---@field decoded_sound_samples integer
+---@field music_streams integer
+---@field sound_instances integer
+---@class MvRenderingStats
+---@field frames integer
+---@field retained_commands? integer Present only when the standard presentation service is composed.
+
 ---@class MvProcessNamespace
 ---@field __call fun(_self: MvProcessNamespace, body: fun(self: MvProcess), options?: MvProcessDefineOptions):MvProcessConstructor Define a process. Returns a constructor; calling the constructor spawns the process and returns its handle. The body runs as a coroutine and receives `self`. Use `frame()` to yield until the next activation.
 ---@field define fun(body: fun(self: MvProcess), options?: MvProcessDefineOptions):MvProcessConstructor
@@ -148,6 +209,17 @@
 
 ---The `malvado` module.
 ---@class malvado
+---@field debug MvDebugNamespace
+---@field log fun(level: MvLogLevel, message: string)
+---@field set_log_level fun(level: MvLogLevel)
+---@field log_level fun():MvLogLevel
+---@field debug_stats fun():MvDebugStats
+---@field LOG_TRACE "trace"
+---@field LOG_DEBUG "debug"
+---@field LOG_INFO "info"
+---@field LOG_WARN "warn"
+---@field LOG_ERROR "error"
+---@field LOG_OFF "off"
 ---@field process MvProcessNamespace
 ---@field input MvInputNamespace
 ---@field graphics MvGraphicsNamespace
@@ -155,6 +227,16 @@
 ---@field collision MvCollisionNamespace
 ---@field fpg MvFpgNamespace Requires asset support.
 local malvado = {}
+
+---@param level MvLogLevel
+---@param message string
+function malvado.log(level, message) end
+---@param level MvLogLevel
+function malvado.set_log_level(level) end
+---@return MvLogLevel
+function malvado.log_level() end
+---@return MvDebugStats
+function malvado.debug_stats() end
 
 ---Spawn a process from a constructor with explicit fields and options.
 ---@param constructor MvProcessConstructor

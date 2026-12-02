@@ -14,6 +14,7 @@ for differences between bindings.
 
 ## Gameplay contracts
 
+- **Diagnostics:** [logging and copied runtime/platform statistics](diagnostics.md).
 - **Timing and ownership:** [runner timing](runner-timing.md), [cleanup](process-cleanup.md),
   [resource lifetime](resource-lifetime.md) and [native resource adoption](managed-platform-resources.md).
 - **Graphics:** [drawing](drawing.md), [graphics geometry](graphic-geometry.md),
