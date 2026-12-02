@@ -20,7 +20,9 @@ const examples = [
   { id: 'movement', label: 'Movement', file: 'move / main.lua', code: stripHeader(movement) },
 ];
 const sdkVersion = version || stable || prerelease;
-const installCommand = `curl -fsSL https://malvado.dev/install.sh | bash -s -- --version ${sdkVersion}`;
+const installCommand = !version && stable
+  ? 'curl -fsSL https://malvado.dev/install.sh | bash'
+  : `curl -fsSL https://malvado.dev/install.sh | bash -s -- --version ${sdkVersion}`;
 const releaseUrl = `${repository}/releases/tag/v${sdkVersion}`;
 const installGuide = `${base}docs/start/installation/`;
 const nav = [

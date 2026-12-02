@@ -32,8 +32,6 @@ end, {
 })
 
 start(
-  function()
-    Player({x = 400, y = 300})
-  end,
+  function() Player({x = 400, y = 300}) end,
   {title = "Movement"}
 )

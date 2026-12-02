@@ -7,12 +7,15 @@ import { after, before } from 'node:test';
 import { chromium } from 'playwright';
 
 const dist = new URL('../dist/', import.meta.url);
+const version = process.env.MALVADO_DOCS_VERSION;
+const base = version ? `/${version}` : '';
 const mime = {
   '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css',
   '.wasm': 'application/wasm', '.png': 'image/png',
 };
 const server = createServer(async (request, response) => {
-  const name = new URL(request.url, 'http://localhost').pathname;
+  const pathname = new URL(request.url, 'http://localhost').pathname;
+  const name = pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : pathname;
   const file = new URL('.' + name + (name.endsWith('/') ? 'index.html' : ''), dist);
   try {
     const bytes = await readFile(file);
@@ -29,7 +32,7 @@ export function serveWebsite(requiredPage) {
     await readFile(new URL(requiredPage, dist));
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
-    origin = `http://127.0.0.1:${server.address().port}`;
+    origin = `http://127.0.0.1:${server.address().port}${base}`;
     browser = await chromium.launch();
   });
 

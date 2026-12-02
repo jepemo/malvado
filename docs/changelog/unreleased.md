@@ -20,6 +20,9 @@
   narrow screens. The mobile menu and theme control support keyboard use, and
   code copy reports success or failure. The example panels keep their source
   text intact while wrapping long lines.
+- On wider screens, the landing code panel fits Hello World and scrolls longer
+  examples without moving the page layout. The current landing and installation
+  guide use the short command to install the latest stable SDK on macOS and Linux.
 - The installed C SDK now provides selective `Malvado::process` and
   `Malvado::process_graphics` targets alongside the self-contained standard
   `Malvado::core`. The graphics profile adds animation and collision, not

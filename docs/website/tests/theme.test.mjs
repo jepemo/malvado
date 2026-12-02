@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { serveWebsite } from './website-browser.mjs';
 import { stable, prerelease } from '../scripts/release.mjs';
+import { version } from '../scripts/site-context.mjs';
 
 const withPage = serveWebsite('index.html');
 
@@ -191,9 +192,6 @@ test('code tabs hide inactive panels and copy active source', async () => {
       await page.waitForFunction(() => document.querySelector('[data-code-showcase] [data-copy-status]')?.textContent?.trim() === 'Copied!');
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
     }
-    await page.getByRole('button', { name: 'Copy install command' }).click();
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
-      `curl -fsSL https://malvado.dev/install.sh | bash -s -- --version ${stable || prerelease}`);
     await page.evaluate(() => {
       navigator.clipboard.writeText = () => Promise.reject(new Error('Clipboard denied'));
     });
@@ -202,8 +200,25 @@ test('code tabs hide inactive panels and copy active source', async () => {
   });
 });
 
+test('the landing and installation guide use the command for their release context', async () => {
+  await withPage({}, async (page, origin) => {
+    const sdk = version || stable || prerelease;
+    const command = 'curl -fsSL https://malvado.dev/install.sh | bash';
+    const expected = version || !stable ? `${command} -s -- --version ${sdk}` : command;
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(`${origin}/`);
+    assert.equal(await page.locator('[data-install-command] pre').textContent(), expected);
+    await page.getByRole('button', { name: 'Copy install command' }).click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+
+    await page.goto(`${origin}/docs/start/installation/`);
+    const commands = await page.locator('main pre').allTextContents();
+    assert.ok(commands.some((text) => text.trim() === expected));
+  });
+});
+
 test('switching code tabs preserves hero geometry and only stacks active code on phones', async () => {
-  for (const width of [320, 760, 761, 768, 1024, 1440]) {
+  for (const width of [320, 390, 414, 759, 760, 761, 768, 1024, 1440]) {
     for (const colorScheme of ['light', 'dark']) {
       await withPage({ viewport: { width, height: 900 }, colorScheme }, async (page, origin) => {
         await page.goto(`${origin}/`);
@@ -217,6 +232,13 @@ test('switching code tabs preserves hero geometry and only stacks active code on
         }), stableElements);
         const reference = await measure();
         const tabs = page.getByRole('tablist').getByRole('tab');
+        const panel = page.getByRole('tabpanel');
+        const helloHeight = await panel.evaluate((node) => {
+          const pre = node.querySelector('pre');
+          if (Math.abs(node.clientHeight - pre.getBoundingClientRect().height) > 1 || node.scrollHeight > node.clientHeight) return 0;
+          return node.clientHeight;
+        });
+        assert.ok(helloHeight, `${width}px Hello World fits with no extra space`);
         const panelHeights = [];
         for (const [action, index] of [['click', 1], ['ArrowRight', 2], ['Home', 0], ['End', 2], ['ArrowRight', 0]]) {
           if (action === 'click') await tabs.nth(index).click();
@@ -233,8 +255,19 @@ test('switching code tabs preserves hero geometry and only stacks active code on
             return panel.clientHeight;
           }, stacked));
           assert.ok(panelHeights.at(-1) > 0, `${width}px active code fits`);
+          if (!stacked) assert.ok(Math.abs(panelHeights.at(-1) - helloHeight) <= 1);
         }
         if (stacked) assert.ok(panelHeights[1] > panelHeights[2], 'short tab does not reserve space on phones');
+        else {
+          await tabs.nth(1).click();
+          assert.equal(await panel.evaluate((node) => node.scrollTop), 0);
+          assert.ok(await panel.evaluate((node) => node.scrollHeight > node.clientHeight), `${width}px long code can scroll vertically`);
+          await panel.press('End');
+          await page.waitForFunction(() => document.querySelector('[data-active][role=tabpanel]').scrollTop > 0);
+          await tabs.nth(0).click();
+          await tabs.nth(1).click();
+          assert.ok(await panel.evaluate((node) => node.scrollTop > 0), 'returning to a tab restores its scroll position');
+        }
       });
     }
   }
