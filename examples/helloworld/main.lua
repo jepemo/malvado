@@ -5,11 +5,19 @@ require("malvado").import_globals()
 
 local HelloWorld = process(function()
   while not key(KEY_ESCAPE) do
-    draw_text {text = "Hello World", x = 40, y = 40, size = 48}
+    draw_text {
+      text = "Hello World",
+      x = 40,
+      y = 40,
+      size = 48,
+    }
     frame()
   end
 end)
 
-start(function()
-  HelloWorld()
-end, {title = "Hello world"})
+start(
+  function()
+    HelloWorld()
+  end,
+  {title = "Hello world"}
+)

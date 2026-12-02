@@ -1,0 +1,28 @@
+---
+const { label } = Astro.props;
+---
+<button type="button" class="icon-control code-copy" data-copy aria-label={label} title={label}>
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5V4H4v12h1"/></svg>
+</button>
+<span class="copy-status" role="status" data-copy-status></span>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    const block = button.closest('[data-copy-block]');
+    const status = block?.querySelector('[data-copy-status]');
+    if (!block || !status) continue;
+    let timer: ReturnType<typeof setTimeout>;
+    button.addEventListener('click', async () => {
+      const code = block.querySelector(block.hasAttribute('data-install-command') ? 'pre code' : '[data-active] pre code');
+      try {
+        if (!code) throw new Error('No code to copy');
+        await navigator.clipboard.writeText(code.textContent ?? '');
+        status.textContent = 'Copied!';
+      } catch {
+        status.textContent = 'Copy failed. Select and copy the text manually.';
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => { status.textContent = ''; }, 2500);
+    });
+  }
+</script>

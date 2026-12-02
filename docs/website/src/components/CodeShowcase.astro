@@ -1,11 +1,12 @@
 ---
 import { Code } from 'astro:components';
+import CopyButton from './CopyButton.astro';
 
 const { examples, default: defaultId, lang = 'lua' } = Astro.props;
 const current = Math.max(0, examples.findIndex((example) => example.id === defaultId));
 ---
 <div class="code-showcase" data-code-showcase>
-  <div class="code-window">
+  <div class="code-window" data-copy-block>
     <div class="code-bar">
       <div class="code-tabs" role="tablist" aria-label="Code examples">
         {examples.map((example, index) => (
@@ -19,27 +20,32 @@ const current = Math.max(0, examples.findIndex((example) => example.id === defau
           >{example.label}</button>
         ))}
       </div>
-      <button type="button" class="code-copy" data-code-copy>Copy</button>
+      <CopyButton label="Copy code" />
     </div>
+    <div class="code-panels">
     {examples.map((example, index) => (
-      <div role="tabpanel" id={`panel-${example.id}`} aria-labelledby={`tab-${example.id}`} hidden={index !== current}>
+      <div role="tabpanel" id={`panel-${example.id}`} aria-labelledby={`tab-${example.id}`} data-active={index === current ? '' : undefined} aria-hidden={index !== current ? 'true' : 'false'} inert={index !== current} tabindex="0">
         <Code code={example.code} lang={lang} themes={{ light: 'github-light', dark: 'github-dark' }} defaultColor={false} />
       </div>
     ))}
+    </div>
   </div>
 </div>
 <script>
   for (const root of document.querySelectorAll('[data-code-showcase]')) {
     const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
-    const copyButton = root.querySelector('[data-code-copy]');
 
     const select = (tab, focus) => {
       for (const item of tabs) {
         const isCurrent = item === tab;
         item.setAttribute('aria-selected', String(isCurrent));
         item.tabIndex = isCurrent ? 0 : -1;
-        const panel = root.querySelector('#' + CSS.escape(item.getAttribute('aria-controls')));
-        if (panel) panel.hidden = !isCurrent;
+        const panel = root.querySelector<HTMLElement>('#' + CSS.escape(item.getAttribute('aria-controls') ?? ''));
+        if (panel) {
+          panel.toggleAttribute('data-active', isCurrent);
+          panel.inert = !isCurrent;
+          panel.setAttribute('aria-hidden', String(!isCurrent));
+        }
       }
       if (focus) tab.focus();
     };
@@ -60,18 +66,5 @@ const current = Math.max(0, examples.findIndex((example) => example.id === defau
       });
     }
 
-    if (copyButton) {
-      copyButton.addEventListener('click', async () => {
-        const panel = root.querySelector('[role="tabpanel"]:not([hidden])');
-        const code = panel ? panel.querySelector('code')?.textContent ?? '' : '';
-        try {
-          await navigator.clipboard.writeText(code);
-          copyButton.textContent = 'Copied!';
-        } catch {
-          copyButton.textContent = 'Press Ctrl/⌘ + C';
-        }
-        setTimeout(() => { copyButton.textContent = 'Copy'; }, 1600);
-      });
-    }
   }
 </script>

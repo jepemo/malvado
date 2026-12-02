@@ -7,6 +7,7 @@ const withPage = serveWebsite('docs/changelog/index.html');
 test('mobile navigation, prerelease labeling and migration links', async () => {
   await withPage({ viewport: { width: 320, height: 780 }, colorScheme: 'dark' }, async (page, origin) => {
     await page.goto(origin);
+    await page.locator('.mobile-nav summary').click();
     await page.getByRole('navigation', { name: 'Main navigation' })
       .getByRole('link', { name: 'Changelog' }).click();
     const main = page.getByRole('main');
