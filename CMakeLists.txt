@@ -66,14 +66,41 @@ add_library(malvado_process_objects OBJECT
   src/core/game_path.c src/core/process.c src/core/entropy.c)
 target_include_directories(malvado_process_objects PRIVATE src/include src/core)
 target_compile_definitions(malvado_process_objects PRIVATE MALVADO_VERSION_STRING="${MALVADO_VERSION_STRING}")
-
-# Keep the installed archive self-contained. The process-only archive is private.
-add_library(malvado_process_core STATIC $<TARGET_OBJECTS:malvado_process_objects>)
-target_include_directories(malvado_process_core PUBLIC src/include PRIVATE src/core)
-add_library(malvado_core STATIC $<TARGET_OBJECTS:malvado_process_objects>
-  src/core/context_standard.c src/core/text.c src/core/graphic.c src/core/animation.c
-  src/core/camera.c src/core/collision.c src/core/process_graphics.c
+add_library(malvado_process_graphics_objects OBJECT
+  src/core/graphic.c src/core/animation.c src/core/collision.c src/core/process_graphics.c
+  src/core/context_process_graphics.c)
+target_include_directories(malvado_process_graphics_objects PRIVATE src/include src/core)
+add_library(malvado_presentation_objects OBJECT
+  src/core/context_standard.c src/core/text.c src/core/camera.c
   src/core/draw_service.c src/core/text_service.c)
+target_include_directories(malvado_presentation_objects PRIVATE src/include src/core)
+
+# Keep the legacy archive self-contained. Selective profiles reuse these objects.
+add_library(malvado_process_core STATIC $<TARGET_OBJECTS:malvado_process_objects>
+  src/core/context_process.c)
+target_include_directories(malvado_process_core PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  PRIVATE src/core)
+set_target_properties(malvado_process_core PROPERTIES EXPORT_NAME process)
+set_property(TARGET malvado_process_core PROPERTY INTERFACE_MALVADO_COMPOSITION selective)
+set_property(TARGET malvado_process_core APPEND PROPERTY COMPATIBLE_INTERFACE_STRING MALVADO_COMPOSITION)
+install(TARGETS malvado_process_core EXPORT MalvadoTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+add_library(malvado_core STATIC $<TARGET_OBJECTS:malvado_process_objects>
+  $<TARGET_OBJECTS:malvado_process_graphics_objects>
+  $<TARGET_OBJECTS:malvado_presentation_objects> src/core/context_process.c)
+set_property(TARGET malvado_core PROPERTY INTERFACE_MALVADO_COMPOSITION standard)
+set_property(TARGET malvado_core APPEND PROPERTY COMPATIBLE_INTERFACE_STRING MALVADO_COMPOSITION)
+add_library(malvado_process_graphics STATIC $<TARGET_OBJECTS:malvado_process_graphics_objects>)
+target_include_directories(malvado_process_graphics PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  PRIVATE src/core)
+target_link_libraries(malvado_process_graphics PUBLIC malvado_process_core)
+set_target_properties(malvado_process_graphics PROPERTIES EXPORT_NAME process_graphics)
+set_property(TARGET malvado_process_graphics PROPERTY INTERFACE_MALVADO_COMPOSITION selective)
+set_property(TARGET malvado_process_graphics APPEND PROPERTY COMPATIBLE_INTERFACE_STRING MALVADO_COMPOSITION)
+install(TARGETS malvado_process_graphics EXPORT MalvadoTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 if(MALVADO_BUILD_ASSETS)
   target_link_libraries(malvado_assets PUBLIC malvado_core)
 endif()
@@ -84,12 +111,16 @@ target_include_directories(malvado_core PUBLIC
 if(UNIX)
   target_link_libraries(malvado_core PUBLIC m)
   target_link_libraries(malvado_process_core PUBLIC m)
+  target_link_libraries(malvado_process_graphics PUBLIC m)
 elseif(WIN32)
   target_link_libraries(malvado_core PUBLIC bcrypt)
   target_link_libraries(malvado_process_core PUBLIC bcrypt)
 endif()
 set_target_properties(malvado_core PROPERTIES EXPORT_NAME core)
 install(TARGETS malvado_core EXPORT MalvadoTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+# SDK fixtures that build only selected targets before installing still need
+# every archive referenced by MalvadoTargets.cmake.
+add_custom_target(malvado_native_sdk DEPENDS malvado_core malvado_process_core malvado_process_graphics)
 install(DIRECTORY src/include/malvado DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(EXPORT MalvadoTargets NAMESPACE Malvado:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Malvado)
 include(CMakePackageConfigHelpers)
@@ -283,6 +314,8 @@ if(MSVC)
   endif()
   target_compile_options(malvado_core PRIVATE /W4)
   target_compile_options(malvado_process_objects PRIVATE /W4)
+  target_compile_options(malvado_process_graphics_objects PRIVATE /W4)
+  target_compile_options(malvado_presentation_objects PRIVATE /W4)
 else()
   if(TARGET malvado-run)
     target_compile_options(malvado-run PRIVATE -Wall -Wextra -Wpedantic)
@@ -290,6 +323,8 @@ else()
   endif()
   target_compile_options(malvado_core PRIVATE -Wall -Wextra -Wpedantic)
   target_compile_options(malvado_process_objects PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(malvado_process_graphics_objects PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(malvado_presentation_objects PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 enable_testing()
 
@@ -739,10 +774,18 @@ if(APPLE)
   set_target_properties(process-only-test PROPERTIES XCODE_ATTRIBUTE_DEAD_CODE_STRIPPING NO)
 endif()
 add_test(NAME c_process_only COMMAND process-only-test)
+add_executable(process-graphics-profile-test tests/process_graphics_profile.c)
+target_link_libraries(process-graphics-profile-test PRIVATE malvado_process_graphics)
+add_test(NAME c_process_graphics_profile COMMAND process-graphics-profile-test)
+add_executable(composition-test tests/composition.c)
+target_include_directories(composition-test PRIVATE src/core)
+target_link_libraries(composition-test PRIVATE malvado_process_graphics)
+add_test(NAME c_composition COMMAND composition-test)
 set(process_boundary_archive_args)
 if(UNIX AND CMAKE_AR)
   list(APPEND process_boundary_archive_args
-    "-DARCHIVER=${CMAKE_AR}" "-DARCHIVE=$<TARGET_FILE:malvado_process_core>")
+    "-DARCHIVER=${CMAKE_AR}" "-DARCHIVE=$<TARGET_FILE:malvado_process_core>"
+    "-DGRAPHICS_ARCHIVE=$<TARGET_FILE:malvado_process_graphics>")
 endif()
 add_test(NAME c_process_boundary COMMAND ${CMAKE_COMMAND}
   "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}" ${process_boundary_archive_args}

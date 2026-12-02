@@ -1,10 +1,10 @@
 # Modular architecture (MOD0–MOD5)
 
-**Status:** architecture proposal, not an approved refactor or API contract.
+**Status:** architecture proposal with implemented MOD1/MOD2 native C composition evidence; remaining MOD3–MOD5 items are proposals.
 MOD0 evidence is pinned to [`dc29da8ea3834839774d5ed46b6121601d8115e2`](https://github.com/jepemo/malvado/tree/dc29da8ea3834839774d5ed46b6121601d8115e2).
 The [companion experiment report](../research/modular-architecture-experiments.md)
-contains commands, test results and measurements. This proposal does not claim
-that Malvado currently has a scheduler-only core or fully separable backend.
+contains earlier experiment results. Current CMake targets and public headers
+are the source of truth for implemented boundaries.
 
 ## Summary
 
@@ -43,11 +43,9 @@ and Lua module tables can differ in syntax while describing the same available
 behavior. See issues [#92](https://github.com/jepemo/malvado/issues/92) and
 [#93](https://github.com/jepemo/malvado/issues/93) for related modular work.
 
-The MOD experiments are evidence about current boundaries and candidate seams,
-not a mandate to adopt a profile, option name, ABI or storage mechanism. MOD1
-now has a private scheduler archive and a process-only consumer; these do not
-establish independently installable capabilities. Keep the standard profile
-concise and test headless behavior before promising selective composition.
+The MOD experiments are evidence about current boundaries, not a mandate to
+adopt future profiles or storage mechanisms. The installed process archives
+and their limits are described below.
 
 ## Evidence and scope
 
@@ -145,7 +143,9 @@ build-time absence, runtime initialization, backend failure and ABI mismatch.
 
 ```mermaid
 flowchart TD
-  C[C callers] --> Core[malvado_core: scheduler + standard composition]
+  C[C callers] --> Core[Malvado::core: self-contained standard composition]
+  C --> Process[Malvado::process]
+  C --> ProcessGraphics[Malvado::process_graphics + transitive process]
   Lua[Lua game] --> Launcher[malvado-run or malvado-game]
   Launcher --> LuaBind[Lua VM + coroutine adapter]
   LuaBind --> Core
@@ -166,11 +166,18 @@ flowchart TD
   CLI --> Export[Desktop project and player export]
 ```
 
-The standard archive includes the context composition and services. A private
-`malvado_process_core` archive contains the scheduler-side objects; the
-`c_process_only` consumer links it without the standard services. The ordinary
-`malvado_core` archive remains self-contained and still contains capability
-objects. This is a private validation seam, not a public installed target.
+`Malvado::process` is the selective scheduler/process archive and provides
+`mv_process_context_create`. `Malvado::process_graphics` transitively links
+process and adds graphics, animation and collision, providing
+`mv_process_graphics_context_create`. It excludes drawing, text, cameras and
+raylib. `Malvado::core` remains a self-contained standard archive, and there
+is no separately installed presentation target. Do not mix the overlapping
+archives in one executable; link `Malvado::core` if both context types are
+needed. The existing `Malvado::graphics` raylib group, assets and hosts are
+unchanged. A missing context capability is reported as `MV_INVALID_ARGUMENT`
+by capability-dependent `MvResult` APIs; this is not a new status and does not
+describe all scalar or internal functions. Build/link availability, runtime
+activation and language binding availability remain distinct.
 
 ## Proposed boundary and dependency direction
 
@@ -331,18 +338,19 @@ smaller output if the CMake SDK always supplies the same archive closure.
 
 ### C
 
-The existing CMake target is convenient and has an installed `Malvado::core`
-target. A later change may add explicit component targets while retaining the
-standard SDK target/profile. Public headers should first be audited for
-include/symbol dependencies; module headers should not require optional backend
-types unless that capability owns the interface. Preserve ABI/version checks
-and target dependency propagation. CMake install/export logic must install the
-selected headers, targets, transitive libraries and notices consistently.
+Installed CMake provides `Malvado::process`, `Malvado::process_graphics`,
+`Malvado::core` and, with raylib, `Malvado::graphics`. The first two are
+selective profiles, while `core` remains self-contained. Their archives
+overlap: never link both selective targets with core in one executable. The
+process graphics target groups graphics, animation and collision; it does not
+include draw, text, cameras or raylib. There is no installed presentation
+target. The separate raylib `Malvado::graphics` grouping, assets and hosts are
+unchanged. Keep ABI checks and transitive target propagation accurate.
 The present raylib integration groups window, drawing, input and audio in
 `src/platform/raylib.c`; MOD0's measured raylib archive was about 2.44 MB and
 the tested Catch! executable linked Apple graphics/window frameworks. This is
 evidence for the current host only, not a proof of separate service linkability.
-Installed `MalvadoConfig.cmake.in` exposes `Malvado::core` and optional
+Installed `MalvadoConfig.cmake.in` exposes the process/core targets and optional
 `Malvado::graphics`; the graphics component resolves raylib and platform
 dependencies, including OpenGL/threads/X11 on relevant desktop systems,
 Apple frameworks, or Android libraries. Keep service groups where their backend
@@ -360,13 +368,16 @@ is a standard windowed game. A future target could preserve default composition
 and let advanced users select components:
 
 ```cmake
-target_link_libraries(process_game PRIVATE Malvado::core)
-target_link_libraries(regular_game PRIVATE Malvado::standard)
-target_link_libraries(selected_game PRIVATE Malvado::core Malvado::collision)
+find_package(Malvado CONFIG REQUIRED)
+target_link_libraries(process_game PRIVATE Malvado::process)
+target_link_libraries(process_graphics_game PRIVATE Malvado::process_graphics)
+target_link_libraries(standard_game PRIVATE Malvado::core)
 ```
 
-These snippets distinguish intent; `Malvado::collision` is not a delivered
-target. The last two targets are illustrative, not current installed targets.
+Use the matching context constructor: `mv_process_context_create` for process
+and `mv_process_graphics_context_create` for process graphics. If one program
+needs both context types, use `Malvado::core`, not a combination of overlapping
+archives.
 
 ### Rust
 
@@ -553,29 +564,26 @@ benchmark report.
 
 ### MOD2 — Optional native modules
 
-**Goal:** add explicit CMake targets only after MOD1 seams are proven. Example:
-an optional collision target depends on core interfaces, while the standard
-profile continues to include it automatically.
+MOD2.1 adds two installed native profiles. `Malvado::process_graphics`
+depends on `Malvado::process`. The standard facade `Malvado::core` packages
+the same objects with presentation (cameras, views, draw commands and text)
+in one archive for existing consumers. CMake rejects mixing the two archive
+families. The selected graphics group includes a pure text alignment helper
+from `graphic.c`, but no text state or rendering. Raylib's window, input and
+audio still ship together through `Malvado::graphics`.
 
-**Boundary/dependency:** small internal lifecycle contract, context-owned
-state and host/platform services; no public plugin loader. Depends on MOD1.
-Resolve dependencies before init and release in reverse order at owner-thread
-safe points.
+The host validates its fixed module plan before initialization and stops
+started modules in reverse order on failure or shutdown. The process-only
+profile installs no composition hooks and allocates no capability state.
+Use this boundary for new native capabilities. For diagnostics, keep process
+inspection and intrinsic counters in core. Optional diagnostics can combine
+that data with metrics owned by each capability. The overlay consumes
+resolved collision and graphics state; transport belongs to the host.
+This does not implement diagnostics or its protocol.
 
-**Migration/tests:** target install/export and consumer tests; missing dependency
-and partial-init unwind tests; exact-once cleanup; context shutdown and
-process-death-during-tick; headless and backend checks. Test selected and
-standard targets on supported host platforms.
-
-**Handoff:** MOD1 verifies a private scheduler archive and lifecycle service
-composition. MOD2 must now prove exported target/dependency closure, init and
-failure unwind, and standard/selective profile behavior before adding optional
-native modules. The private archive is not the selected design for public
-modules and adds no installed API.
-
-**Promotion criteria:** installed package exports a correct transitive closure
-and notices; all failure paths unwind once; no scheduler dependency on optional
-code. Still open: which targets can separate given raylib's grouped services.
+See the [MOD2.1 verification record](../research/mod2-native-verification.md)
+for the link, size, allocation, and platform evidence. MOD3 must define how
+Rust features and Lua imports express capability availability and errors.
 
 ### MOD3 — Public modular composition
 

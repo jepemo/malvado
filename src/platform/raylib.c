@@ -22,6 +22,7 @@
 #include "malvado/platform.h"
 #include "input_internal.h"
 #include "render_internal.h"
+#include "../core/camera_internal.h"
 #include "../core/process.h"
 #include "raylib.h"
 #ifdef MV_DESKTOP_GLFW
@@ -1045,7 +1046,7 @@ mv_window_draw_texts(MvContext *ctx)
 int
 malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, void *user)
 {
-    if (!drawing_active || !ctx)
+    if (!drawing_active || !ctx || !malvado_process_camera_registry(ctx))
         return 0;
     size_t count;
     if (mv_process_draw_order(ctx, NULL, 0, &count) != MV_OK ||

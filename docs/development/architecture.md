@@ -18,10 +18,14 @@ flowchart TD
 ```
 
 The scheduler owns process identity, lifecycle, messaging and execution. The
-standard context composes it with the optional game services and connects those
-services at lifecycle safe points. A process-only C consumer uses the scheduler
-without the standard context services. This is a private build/test boundary,
-not an installed component API or a separate scheduler.
+standard context composes it with game services and connects them at lifecycle
+safe points. Installed CMake targets `Malvado::process` and
+`Malvado::process_graphics` expose selective native compositions. The latter
+adds process graphics, animation and collision, and transitively depends on
+`Malvado::process`. It does not include draw, text, cameras or raylib. The
+standard `Malvado::core` remains self-contained; it is not linked together with
+these overlapping archives in one executable. Use `Malvado::core` when an
+executable needs both standard and selective context types.
 
 ## Repository layout
 
@@ -95,6 +99,17 @@ when cancellation drops the future. See [Rust processes](../api/rust-processes.m
 for wake behavior, cancellation and panic handling at the C boundary.
 
 ## Ownership and linking
+
+`mv_process_context_create` creates a scheduler/process context.
+`mv_process_graphics_context_create` creates the process graphics, animation
+and collision composition. A capability-dependent `MvResult` API reports
+`MV_INVALID_ARGUMENT` when its context does not provide that capability; this
+does not apply to every scalar/internal operation. Contexts and their services
+are owner-thread resources. Dependencies initialize before dependents; failed
+initialization rolls back only completed services in reverse order. Process
+state retires at scheduler safe points, and context-owned services shut down
+before their backend. Build/link availability, runtime context capability and
+language binding exposure are separate.
 
 Contexts, process references and graphics services have explicit owner
 threads and lifetimes. See [process cleanup](../api/process-cleanup.md)

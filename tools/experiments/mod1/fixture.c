@@ -13,6 +13,7 @@
  * See LICENSE for details.
  */
 #include "malvado/malvado.h"
+#include "malvado/process.h"
 #ifdef MALVADO_PROCESS_ONLY_FIXTURE
 #include "process_manager.h"
 #endif
@@ -98,8 +99,8 @@ static void check_tick_precedence(void)
 
 int main(void)
 {
-#ifdef MALVADO_PROCESS_ONLY_FIXTURE
-    MvContext *ctx = malvado_context_create(60, 5, NULL, NULL, NULL);
+#if defined(MALVADO_PROCESS_ONLY_FIXTURE) || defined(MALVADO_INSTALLED_PROCESS_FIXTURE)
+    MvContext *ctx = mv_process_context_create(60, 5);
 #else
     MvContext *ctx = mv_context_create(60, 5);
 #endif
