@@ -1,6 +1,12 @@
 @PACKAGE_INIT@
 include("${CMAKE_CURRENT_LIST_DIR}/MalvadoTargets.cmake")
 set(Malvado_core_FOUND TRUE)
+if(TARGET Malvado::process)
+  set(Malvado_process_FOUND TRUE)
+endif()
+if(TARGET Malvado::process_graphics)
+  set(Malvado_process_graphics_FOUND TRUE)
+endif()
 if(TARGET Malvado::assets)
   set(Malvado_assets_FOUND TRUE)
 endif()

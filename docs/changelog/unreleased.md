@@ -8,6 +8,13 @@
 
 ## Changed
 
+- The installed C SDK now provides selective `Malvado::process` and
+  `Malvado::process_graphics` targets alongside the self-contained standard
+  `Malvado::core`. The graphics profile adds animation and collision, not
+  drawing, text, cameras or raylib. Use `core` when one executable needs both
+  standard and selective context types; do not link overlapping archives.
+  Capability-dependent `MvResult` calls report `MV_INVALID_ARGUMENT` when the
+  context lacks that capability.
 - The desktop SDK uses a Rust authoring CLI for C, Lua and Rust projects.
   Existing projects and commands work with the complete new SDK. Building
   the host SDK from source now needs the pinned Rust toolchain. The prebuilt

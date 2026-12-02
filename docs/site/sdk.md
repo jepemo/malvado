@@ -131,6 +131,26 @@ Use `malvado new --lang c my-c-game` to generate `main.c` and
 use `malvado check` to compile and link the starter without running it, or
 `malvado run` to build and start it.
 
+Advanced C consumers can link the installed native components directly:
+
+```cmake
+find_package(Malvado CONFIG REQUIRED)
+target_link_libraries(game PRIVATE Malvado::process)
+```
+
+For `Malvado::process`, include `<malvado/process.h>` and call
+`mv_process_context_create`. For process graphics, animation and collision,
+link `Malvado::process_graphics`, include `<malvado/process_graphics.h>` and
+call `mv_process_graphics_context_create`. This target depends on
+`Malvado::process`. Neither selective target includes draw commands, text
+state, cameras or raylib. The standard `Malvado::core` remains self-contained.
+Do not link it
+alongside the overlapping selective archives in one executable; use the
+standard target if both context types are needed. These are native build
+choices, separate from runtime context capability and language binding
+availability. Capability-dependent `MvResult` APIs report
+`MV_INVALID_ARGUMENT` for a context that lacks the required capability.
+
 ## Create a Rust game
 
 Rust's gameplay SDK is experimental. Future 2.x changes can require source

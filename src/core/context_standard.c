@@ -13,99 +13,111 @@
  * See LICENSE for details.
  */
 
-#include "context_internal.h"
+#include "composition.h"
 #include "camera_internal.h"
 #include "draw_service.h"
 #include "game_path.h"
-#include "process_graphics.h"
 #include "text_service.h"
 #include <stdlib.h>
 
-struct MvContextComposition {
+typedef struct {
     MvDrawService *draw;
     MvTextService *text;
-    MvProcessGraphics *graphics;
     MvCameraRegistry cameras;
-};
+} Presentation;
+
+static Presentation *
+presentation(MvContext *ctx)
+{
+    MvContextComposition *state = malvado_context_composition(ctx);
+    return state ? state->presentation : NULL;
+}
 
 MvDrawService **
 malvado_process_draw_service_slot(MvContext *ctx)
 {
-    MvContextComposition *state = malvado_context_composition(ctx);
+    Presentation *state = presentation(ctx);
     return state ? &state->draw : NULL;
 }
 
 MvTextService **
 malvado_process_text_service_slot(MvContext *ctx)
 {
-    MvContextComposition *state = malvado_context_composition(ctx);
+    Presentation *state = presentation(ctx);
     return state ? &state->text : NULL;
-}
-
-MvProcessGraphics **
-malvado_process_graphics_slot(MvContext *ctx)
-{
-    MvContextComposition *state = malvado_context_composition(ctx);
-    return state ? &state->graphics : NULL;
 }
 
 MvCameraRegistry *
 malvado_process_camera_registry(MvContext *ctx)
 {
-    MvContextComposition *state = malvado_context_composition(ctx);
+    Presentation *state = presentation(ctx);
     return state ? &state->cameras : NULL;
 }
 
-static void
-retire_early(MvContextComposition *state, MvContext *ctx, MvProcessId id)
+static void *
+detach(MvContextComposition *composition, MvContext *ctx, MvProcessId id)
 {
+    Presentation *state = composition->presentation;
     /* On shutdown the registry stays intact until teardown. */
     if (!malvado_process_is_closing(ctx)) malvado_process_view_retire(&state->cameras, id);
-    DrawNode *commands = malvado_draw_service_detach(state->draw, id);
-    malvado_graphics_retire(state->graphics, id);
+    return malvado_draw_service_detach(state->draw, id);
+}
+
+static void
+release(void *commands)
+{
     malvado_draw_service_release(commands);
 }
 
 static void
-retire_late(MvContextComposition *state, MvProcessId id)
+retire_late(MvContextComposition *composition, MvProcessId id)
 {
+    Presentation *state = composition->presentation;
     malvado_text_service_retire(state->text, id);
 }
 
-static MvResult
-end_tick(MvContextComposition *state, MvContext *ctx, uint64_t tick)
-{
-    return malvado_graphics_advance(state->graphics, ctx, tick);
-}
-
 static void
-teardown(MvContextComposition *state)
+stop_presentation(MvContextComposition *composition)
 {
+    Presentation *state = composition->presentation;
     malvado_text_service_destroy(state->text);
     state->text = NULL;
     malvado_draw_service_destroy(state->draw);
-    malvado_graphics_destroy(state->graphics);
     malvado_camera_registry_destroy(&state->cameras);
     free(state);
+    composition->presentation = NULL;
+    composition->presentation_hooks = NULL;
 }
 
-static const MvContextLifecycle standard_lifecycle = {
-    .retire_early = retire_early,
+static const MvPresentationHooks presentation_hooks = {
+    .detach = detach,
+    .release = release,
     .retire_late = retire_late,
-    .end_tick = end_tick,
-    .teardown = teardown,
+};
+
+static MvResult
+start_presentation(MvContextComposition *composition)
+{
+    Presentation *state = calloc(1, sizeof(*state));
+    if (!state) return MV_OUT_OF_MEMORY;
+    malvado_camera_registry_init(&state->cameras);
+    composition->presentation = state;
+    composition->presentation_hooks = &presentation_hooks;
+    return MV_OK;
+}
+
+static const MvModule presentation_module = {
+    .id = MV_MODULE_PRESENTATION,
+    .requires = MV_MODULE_GRAPHICS,
+    .start = start_presentation,
+    .stop = stop_presentation,
 };
 
 MvContext *
 mv_context_create_with_game_dir(double ticks_per_second, unsigned max_steps, const char *directory)
 {
-    MvContextComposition *state = calloc(1, sizeof(*state));
-    if (!state) return NULL;
-    malvado_camera_registry_init(&state->cameras);
-    MvContext *ctx = malvado_context_create(ticks_per_second, max_steps, directory,
-                                           &standard_lifecycle, state);
-    if (!ctx) free(state);
-    return ctx;
+    static const MvModule *const plan[] = {&malvado_graphics_module, &presentation_module};
+    return malvado_composed_context_create(ticks_per_second, max_steps, directory, plan, 2);
 }
 
 MvContext *

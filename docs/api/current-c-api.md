@@ -327,6 +327,16 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_window_text_height`
 - `mv_window_text_width`
 
+## [process.h](../../src/include/malvado/process.h)
+
+- `mv_process_context_create`
+- `mv_process_context_create_with_game_dir`
+
+## [process_graphics.h](../../src/include/malvado/process_graphics.h)
+
+- `mv_process_graphics_context_create`
+- `mv_process_graphics_context_create_with_game_dir`
+
 ## [text.h](../../src/include/malvado/text.h)
 
 - `mv_text_create`

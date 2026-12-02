@@ -80,6 +80,7 @@ static MvResult
 ensure_state(MvContext *ctx, MvProcessId id, GraphicsState **out)
 {
     MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot) return MV_INVALID_ARGUMENT;
     if (!*slot) {
         *slot = calloc(1, sizeof(**slot));
         if (!*slot) return MV_OUT_OF_MEMORY;
@@ -114,7 +115,11 @@ resolve_state(MvContext *ctx, MvProcessRef ref, GraphicsState **out)
 {
     MvProcessId id;
     MvResult result = malvado_process_resolve_live(ctx, ref, &id);
-    if (result == MV_OK) *out = lookup(*malvado_process_graphics_slot(ctx), id);
+    if (result == MV_OK) {
+        MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+        if (!slot) return MV_INVALID_ARGUMENT;
+        *out = lookup(*slot, id);
+    }
     return result;
 }
 
@@ -411,7 +416,9 @@ mv_process_collider_bind(MvContext *ctx, MvProcessRef ref, const MvCollisionShap
     MvLiveProcess live;
     MvResult result = malvado_process_live_get(ctx, ref, &live);
     if (result != MV_OK) return result;
-    GraphicsState *state = lookup(*malvado_process_graphics_slot(ctx), ref.id);
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot) return MV_INVALID_ARGUMENT;
+    GraphicsState *state = lookup(*slot, ref.id);
     if (override || (state && state->has_graphic)) {
         MvCollisionShape shape = override ? *override : state->graphic.shape;
         MvCollisionBounds bounds;
@@ -477,7 +484,9 @@ mv_process_collider_test(MvContext *ctx, MvProcessRef a, MvProcessRef b, int *ov
     if (result != MV_OK) return result;
     result = malvado_process_live_get(ctx, b, &second);
     if (result != MV_OK) return result;
-    MvProcessGraphics *service = *malvado_process_graphics_slot(ctx);
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot) return MV_INVALID_ARGUMENT;
+    MvProcessGraphics *service = *slot;
     SelectedCollider left, right;
     result = select_collider(lookup(service, a.id), first, &left);
     if (result != MV_OK) return result;
@@ -494,7 +503,9 @@ scan_colliders(MvContext *ctx, MvProcessRef source, uint64_t type,
     MvLiveProcess live;
     MvResult result = malvado_process_live_get(ctx, source, &live);
     if (result != MV_OK) return result;
-    MvProcessGraphics *service = *malvado_process_graphics_slot(ctx);
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot) return MV_INVALID_ARGUMENT;
+    MvProcessGraphics *service = *slot;
     SelectedCollider origin;
     result = select_collider(lookup(service, source.id), live, &origin);
     if (result != MV_OK) return result;
@@ -583,7 +594,9 @@ mv_process_world_query_selected(MvContext *ctx, MvProcessRef ref,
     MvResult result = malvado_process_live_get(ctx, ref, &live);
     if (result != MV_OK) return result;
     SelectedCollider collider;
-    result = select_collider(lookup(*malvado_process_graphics_slot(ctx), ref.id), live, &collider);
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot) return MV_INVALID_ARGUMENT;
+    result = select_collider(lookup(*slot, ref.id), live, &collider);
     if (result != MV_OK) return result;
     size_t id = 0;
     if (collider.present && mv_collision_world_query(world, collider.shape, collider.transform, &id) < 0)
@@ -600,7 +613,9 @@ mv_process_world_move_selected(MvContext *ctx, MvProcessRef ref, const MvCollisi
     MvLiveProcess live;
     MvResult result = malvado_process_live_get(ctx, ref, &live);
     if (result != MV_OK) return result;
-    GraphicsState *state = lookup(*malvado_process_graphics_slot(ctx), ref.id);
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot) return MV_INVALID_ARGUMENT;
+    GraphicsState *state = lookup(*slot, ref.id);
     SelectedCollider collider;
     result = select_collider(state, live, &collider);
     if (result != MV_OK) return result;

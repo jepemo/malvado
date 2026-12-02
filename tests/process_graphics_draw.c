@@ -18,6 +18,8 @@
 #endif
 #include "malvado/platform.h"
 #include "malvado/camera.h"
+#include "malvado/process.h"
+#include "malvado/process_graphics.h"
 #include "../src/platform/render_internal.h"
 #include <float.h>
 #include "raylib.h"
@@ -145,6 +147,20 @@ static void preparation_checks(MvContext *ctx, MvProcessRef *refs)
 
 int main(void)
 {
+    MvContext *empty = mv_context_create(60, 4);
+    MvContext *process_only = mv_process_context_create(60, 4);
+    MvContext *selected_graphics = mv_process_graphics_context_create(60, 4);
+    assert(empty && process_only && selected_graphics);
+    assert(mv_window_open(64, 64, "Native process graphics"));
+    mv_window_begin((MvColor){0, 0, 0, 255});
+    assert(mv_window_draw_process_graphics(empty));
+    assert(!mv_window_draw_process_graphics(process_only));
+    assert(!mv_window_draw_process_graphics(selected_graphics));
+    mv_window_end();
+    mv_context_destroy(empty);
+    mv_context_destroy(process_only);
+    mv_context_destroy(selected_graphics);
+    mv_window_close();
     MvContext *ctx = mv_context_create(60, 4);
     assert(ctx);
     MvProcessRef refs[2];
