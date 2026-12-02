@@ -51,9 +51,10 @@ The named Lua constants are `LOG_TRACE`, `LOG_DEBUG`, `LOG_INFO`, `LOG_WARN`,
 `mv.debug`. Use the first five as `log` levels and use `LOG_OFF` only as a
 threshold. Context creation initializes its threshold to INFO. Read the current
 threshold with `log_level()`; filtering is internal and has no separate check
-function. `set_log_level` changes the context threshold; there is no counter
-reset or separate logger initialization call. A call with no context in the C
-API uses the fixed INFO threshold.
+function. `set_log_level` changes the context threshold and, in the managed Lua
+runner, the backend threshold for that session. There is no counter reset or
+separate logger initialization call. A call with no context in the C API uses
+the fixed INFO threshold.
 `error`/`LOG_ERROR` is only a severity. It does not terminate the game or
 change control flow.
 
@@ -62,9 +63,52 @@ Each emitted record starts with `[malvado][LEVEL][origin]`, then includes
 `[ctx=...][tick=...]`, and records written during a process callback include
 `[process=...]`. The message follows a space and ends with a newline. Context,
 tick, and process fields are absent for a no-context call; unavailable time is
-omitted. The native logger writes escaped records to stderr. On Android this
-does not guarantee delivery to Logcat. The logger does not install a global
-raylib log hook.
+omitted. The native logger writes escaped records to stderr. Raylib backend
+records use the same escaped formatter and the `[malvado][LEVEL][backend]`
+origin. They go to stderr on desktop and Android Logcat with the `raylib` tag.
+The context logger threshold normally applies only to context records. C and
+Rust context-level setters do not change the process-global backend threshold.
+The managed Lua runner is a scoped exception: an explicit `mv.set_log_level`
+also sets the backend threshold for that runner's window and audio services.
+This override can be set before the first window or audio open. The runner
+restores the environment-selected backend threshold after it closes its window
+and audio services. Headless Lua has no backend threshold to change.
+
+The raylib backend threshold is process-global and defaults to `warn`. Set
+`MALVADO_LOG_LEVEL` to `trace`, `debug`, `info`, `warn`, `error`, or `off` to
+select it. Values are case-insensitive. An unset or unknown value uses `warn`.
+The backend reads this setting once, at the first valid SDK graphics or audio
+initialization, and keeps that configuration for the process, including later
+reuse. For example, set it before starting a Lua game with the CLI:
+
+```sh
+MALVADO_LOG_LEVEL=info malvado run
+```
+
+Set it in the shell before launching an exported standalone game, or before
+launching a C or Rust game. On Windows, use the shell's environment syntax, for
+example PowerShell: `$env:MALVADO_LOG_LEVEL = "info"; .\\game.exe`.
+Verbose backend logging does not require the visual debug overlay.
+
+Raylib owns mutable process-global callback and threshold settings. Malvado
+serializes the one-time callback installation when SDK window and audio owners
+start independently. Do not use raylib concurrently with the first installation.
+Do not replace the callback or change raylib's native threshold while Malvado
+owns them.
+Direct-raylib embedders that own the callback or threshold can set
+`MALVADO_LOG_LEVEL=native` before initialization. This leaves raylib log handling
+to the host. A shell variable is not a supported launch control for Android APKs.
+In a Lua APK, put `mv.set_log_level("debug")` before `mv.start` or before
+returning the game table to see window initialization logs.
+
+Raylib fatal records remain terminating and are not filtered by the threshold.
+Raylib reports window and audio startup failures as warnings. At `error` or `off`,
+the backend captures the first synchronous diagnostic at the highest severity
+and emits its detail as an error if startup fails. It uses a generic error only
+when raylib provided no detail. Android window initialization can report a
+warning even when raylib later marks the window ready because some EGL failure
+returns are ignored. Malvado preserves that startup warning as an error at strict
+thresholds; it cannot determine the exact Android EGL state from raylib's result.
 
 `debug_stats()` returns a fresh table. Integer counters saturate at Lua's
 maximum integer. `runtime.id` is a 48-character hexadecimal runtime identity;
@@ -170,9 +214,9 @@ INFO threshold and is thread-safe; non-NULL context requires its owner thread.
 New contexts start at INFO. A NULL-context log record has no context, tick, or
 process metadata. ERROR is a severity and does not terminate the process.
 Native callback counts increment after each callback returns, including errors.
-Android stderr output has no guaranteed Logcat destination, and Malvado does
-not install a global raylib log hook. The snapshot does not estimate logical
-visual objects or playing voices; those counts are not exposed.
+Android context-logger stderr output has no guaranteed Logcat destination. The
+snapshot does not estimate logical visual objects or playing voices; those
+counts are not exposed.
 
 ## Rust API
 
@@ -203,7 +247,7 @@ borrow its owning `Game`. A process log includes the current process ID, and
 `ProcessContext::stats()` reports that process while the callback is active.
 The exact signatures are:
 
-```rust
+```text
 fn set_log_level(&self, level: LogLevel) -> Result<(), Error>
 fn log_level(&self) -> Result<LogLevel, Error>
 fn log(&self, level: LogLevel, message: &str) -> Result<(), Error>

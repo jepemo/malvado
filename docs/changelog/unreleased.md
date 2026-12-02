@@ -8,6 +8,14 @@
 
 ## Changed
 
+- Raylib backend logs now use the shared runtime diagnostic formatter and a
+  process-global threshold configured with `MALVADO_LOG_LEVEL`. Desktop logs go
+  to stderr; Android logs go to Logcat. The default threshold is `warn`, and
+  embedders can preserve their raylib callback with the `native` setting. An
+  explicit Lua runner `mv.set_log_level` also controls backend logs for that
+  managed session; C and Rust context setters remain independent. Strict
+  thresholds retain raylib startup failure details as errors, and Android
+  window-startup warnings remain visible because raylib can ignore EGL failures.
 - The landing page adapts its header, hero, code examples and install command to
   narrow screens. The mobile menu and theme control support keyboard use, and
   code copy reports success or failure. The example panels keep their source

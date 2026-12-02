@@ -16,7 +16,21 @@
 #undef NDEBUG
 #endif
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#define TEST_DUP _dup
+#define TEST_DUP2 _dup2
+#define TEST_CLOSE _close
+#define TEST_FILENO _fileno
+#else
+#include <unistd.h>
+#define TEST_DUP dup
+#define TEST_DUP2 dup2
+#define TEST_CLOSE close
+#define TEST_FILENO fileno
+#endif
 #include "malvado/malvado.h"
 #include "malvado/process.h"
 
@@ -38,6 +52,27 @@ static MvStepResult error_step(MvContext *ctx, MvProcessId id, void *user)
 
 static int destroyed;
 static void destroy_resource(void *data) { ++destroyed; (void)data; }
+static void check_context_diagnostic(MvContext *ctx)
+{
+    FILE *capture = tmpfile();
+    assert(capture);
+    fflush(stderr);
+    int saved = TEST_DUP(TEST_FILENO(stderr));
+    assert(saved >= 0);
+    assert(TEST_DUP2(TEST_FILENO(capture), TEST_FILENO(stderr)) >= 0);
+    assert(mv_diagnostic_log(ctx, MV_DIAG_INFO, MV_DIAG_ORIGIN_HOST, "context probe", 13) == MV_OK);
+    fflush(stderr);
+    assert(TEST_DUP2(saved, TEST_FILENO(stderr)) >= 0);
+    TEST_CLOSE(saved);
+    rewind(capture);
+    char record[1024];
+    size_t length = fread(record, 1, sizeof(record) - 1, capture);
+    record[length] = '\0';
+    fclose(capture);
+    assert(strstr(record, "[malvado][INFO][host]"));
+    assert(strstr(record, "[ctx=") && strstr(record, "[tick=0]"));
+    assert(strstr(record, "context probe"));
+}
 typedef struct {
     MvContext *ctx;
     MvResult set_result, get_result, log_result, snapshot_result;
@@ -74,6 +109,7 @@ int main(void)
     MvContext *ctx = mv_context_create(10, 1);
     MvContext *other = mv_context_create(10, 1);
     assert(ctx && other);
+    check_context_diagnostic(ctx);
     assert(mv_diagnostic_set_level(ctx, MV_DIAG_ERROR) == MV_OK);
     assert(mv_diagnostic_set_level(ctx, (MvDiagnosticLevel)99) == MV_INVALID_ARGUMENT);
     MvDiagnosticLevel level = MV_DIAG_OFF;

@@ -22,7 +22,9 @@
 #include "malvado/platform.h"
 #include "input_internal.h"
 #include "render_internal.h"
+#include "log_internal.h"
 #include "../core/camera_internal.h"
+#include "../core/context_internal.h"
 #include "../core/process.h"
 #include "raylib.h"
 #ifdef MV_DESKTOP_GLFW
@@ -37,8 +39,14 @@
 #include <math.h>
 #include <float.h>
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 struct MvImage {
     Texture2D texture;
@@ -94,6 +102,16 @@ static MvCameraViewport current_clip;
 static float current_scroll_x, current_scroll_y;
 static uint64_t window_end_calls, live_images, live_fonts, live_sound_samples;
 static uint64_t live_music_streams, live_sound_instances;
+static int backend_log_configured;
+static int backend_log_native;
+static atomic_flag backend_log_lock = ATOMIC_FLAG_INIT;
+static atomic_int lua_backend_log_override = ATOMIC_VAR_INIT(-1);
+static atomic_int backend_effective_log_threshold = ATOMIC_VAR_INIT(MV_DIAG_WARN);
+static atomic_int backend_base_log_threshold = ATOMIC_VAR_INIT(MV_DIAG_WARN);
+static _Thread_local struct {
+    int active, captured, emitted, ray_level;
+    char message[1024];
+} backend_startup_scope;
 /* These markers are thread-local. A snapshot on another thread must not query
  * raylib or read counters that belong to the window/audio owner. */
 static _Thread_local int sdk_window_session, sdk_audio_session;
@@ -102,6 +120,208 @@ static void
 diagnostic_increment(uint64_t *value)
 {
     if (*value != UINT64_MAX) ++*value;
+}
+
+static int
+backend_level(const char *name)
+{
+    static const char *const names[] = {"trace", "debug", "info", "warn", "error", "off"};
+    for (int level = MV_DIAG_TRACE; level <= MV_DIAG_OFF; ++level) {
+        const char *expected = names[level];
+        size_t i = 0;
+        while (name[i] && expected[i] &&
+               (name[i] == expected[i] ||
+                (name[i] >= 'A' && name[i] <= 'Z' && name[i] - 'A' + 'a' == expected[i]))) ++i;
+        if (!name[i] && !expected[i]) return level;
+    }
+    return MV_DIAG_WARN;
+}
+
+#ifdef __ANDROID__
+static void
+backend_android_sink(const char *record, size_t length, void *user)
+{
+    (void)length;
+    __android_log_write(*(const int *)user, "raylib", record);
+}
+#endif
+
+static void
+backend_emit(MvDiagnosticLevel level, const char *prefix, const char *message,
+             size_t message_length, int android_priority)
+{
+    char text[1200];
+    int formatted = snprintf(text, sizeof(text), "%s%.*s", prefix,
+                             (int)message_length, message ? message : "");
+    if (formatted < 0) return;
+    size_t length = (size_t)formatted;
+    if (length >= sizeof(text)) length = sizeof(text) - 1;
+#ifdef __ANDROID__
+    malvado_diagnostic_backend_emit(level, text, length, backend_android_sink,
+                                    &android_priority);
+#else
+    (void)android_priority;
+    malvado_diagnostic_backend_emit(level, text, length, NULL, NULL);
+#endif
+}
+
+static void
+backend_trace_log(int ray_level, const char *format, va_list args)
+{
+    MvDiagnosticLevel level;
+    switch (ray_level) {
+    case LOG_TRACE: level = MV_DIAG_TRACE; break;
+    case LOG_DEBUG: level = MV_DIAG_DEBUG; break;
+    case LOG_INFO: level = MV_DIAG_INFO; break;
+    case LOG_WARNING: level = MV_DIAG_WARN; break;
+    case LOG_ERROR: level = MV_DIAG_ERROR; break;
+    case LOG_FATAL: level = MV_DIAG_ERROR; break;
+    default: return;
+    }
+    int threshold = atomic_load_explicit(&backend_effective_log_threshold, memory_order_relaxed);
+    int filtered = ray_level != LOG_FATAL &&
+        (threshold == MV_DIAG_OFF || level < threshold);
+    int capture_startup = backend_startup_scope.active &&
+        ray_level >= LOG_WARNING && ray_level <= LOG_ERROR &&
+        (!backend_startup_scope.captured || ray_level > backend_startup_scope.ray_level);
+    if (filtered && !capture_startup) return;
+
+    char message[1024];
+    int formatted = vsnprintf(message, sizeof(message), format, args);
+    size_t length = formatted < 0 ? 0 : (size_t)formatted;
+    if (length >= sizeof(message)) length = sizeof(message) - 1;
+    if (filtered) {
+        /* Keep the first cause at each severity. Raylib can follow it with a
+         * more general warning as the error unwinds through its init code. */
+        memcpy(backend_startup_scope.message, message, length);
+        backend_startup_scope.message[length] = '\0';
+        backend_startup_scope.ray_level = ray_level;
+        backend_startup_scope.captured = 1;
+        return;
+    }
+    if (backend_startup_scope.active && ray_level >= LOG_WARNING)
+        backend_startup_scope.emitted = 1;
+#ifdef __ANDROID__
+    int priority = ANDROID_LOG_WARN;
+    if (ray_level == LOG_TRACE) priority = ANDROID_LOG_VERBOSE;
+    else if (ray_level == LOG_DEBUG) priority = ANDROID_LOG_DEBUG;
+    else if (ray_level == LOG_INFO) priority = ANDROID_LOG_INFO;
+    else if (ray_level == LOG_ERROR) priority = ANDROID_LOG_ERROR;
+    else if (ray_level == LOG_FATAL) priority = ANDROID_LOG_FATAL;
+#endif
+    backend_emit(level, ray_level == LOG_FATAL ? "raylib: FATAL: " : "raylib: ",
+                 message, length,
+#ifdef __ANDROID__
+                 priority
+#else
+                 0
+#endif
+    );
+    if (ray_level == LOG_FATAL) exit(EXIT_FAILURE);
+}
+
+/* Raylib exposes mutable process globals for its callback and level. The lock
+ * serializes first use by independent SDK window/audio owners. The host must
+ * not use raylib concurrently while this installation is made. */
+static void
+backend_log_configure(void)
+{
+    while (atomic_flag_test_and_set_explicit(&backend_log_lock, memory_order_acquire)) { }
+    if (backend_log_configured) {
+        atomic_flag_clear_explicit(&backend_log_lock, memory_order_release);
+        return;
+    }
+    const char *setting = getenv("MALVADO_LOG_LEVEL");
+    /* `native` leaves raylib's global callback/level under the embedder's
+     * control. Other values select the backend-only threshold. */
+    if (setting && strcmp(setting, "native") == 0) {
+        backend_log_native = 1;
+        backend_log_configured = 1;
+        atomic_flag_clear_explicit(&backend_log_lock, memory_order_release);
+        return;
+    }
+    int base_threshold = setting ? backend_level(setting) : MV_DIAG_WARN;
+    atomic_store_explicit(&backend_base_log_threshold, base_threshold, memory_order_relaxed);
+    int override = atomic_load_explicit(&lua_backend_log_override, memory_order_relaxed);
+    int threshold = override >= MV_DIAG_TRACE && override <= MV_DIAG_OFF ? override : base_threshold;
+    atomic_store_explicit(&backend_effective_log_threshold, threshold,
+                          memory_order_release);
+    SetTraceLogCallback(backend_trace_log);
+    /* Raylib's earlier native threshold check would otherwise discard logs
+     * before our callback, including fatal records that must still exit. */
+    SetTraceLogLevel(LOG_TRACE);
+    backend_log_configured = 1;
+    atomic_flag_clear_explicit(&backend_log_lock, memory_order_release);
+}
+
+static void
+backend_startup_begin(void)
+{
+    backend_startup_scope.active = 1;
+    backend_startup_scope.captured = 0;
+    backend_startup_scope.emitted = 0;
+    backend_startup_scope.ray_level = 0;
+    backend_startup_scope.message[0] = '\0';
+}
+
+static void
+backend_startup_finish(const char *service, int succeeded, int preserve_warning)
+{
+    int captured = backend_startup_scope.captured;
+    int emitted = backend_startup_scope.emitted;
+    int ray_level = backend_startup_scope.ray_level;
+    char detail[sizeof(backend_startup_scope.message)];
+    memcpy(detail, backend_startup_scope.message, sizeof(detail));
+    backend_startup_scope.active = 0;
+
+    int threshold = atomic_load_explicit(&backend_effective_log_threshold, memory_order_relaxed);
+    if (backend_log_native || threshold < MV_DIAG_ERROR) return;
+    if (captured && !emitted && (!succeeded || preserve_warning)) {
+        backend_emit(MV_DIAG_ERROR, ray_level == LOG_ERROR ? "raylib: startup error: " :
+                     "raylib: startup warning: ", detail, strlen(detail),
+#ifdef __ANDROID__
+                     ANDROID_LOG_ERROR
+#else
+                     0
+#endif
+        );
+    } else if (!succeeded && !emitted && !captured) {
+        char message[128];
+        int formatted = snprintf(message, sizeof(message), "%s initialization failed", service);
+        if (formatted < 0) return;
+        size_t length = (size_t)formatted;
+        if (length >= sizeof(message)) length = sizeof(message) - 1;
+        backend_emit(MV_DIAG_ERROR, "raylib: ", message, length,
+#ifdef __ANDROID__
+                     ANDROID_LOG_ERROR
+#else
+                     0
+#endif
+        );
+    }
+}
+
+void
+malvado_platform_lua_log_level_set(int level)
+{
+    if (level < MV_DIAG_TRACE || level > MV_DIAG_OFF) return;
+    while (atomic_flag_test_and_set_explicit(&backend_log_lock, memory_order_acquire)) { }
+    atomic_store_explicit(&lua_backend_log_override, level, memory_order_relaxed);
+    if (backend_log_configured && !backend_log_native)
+        atomic_store_explicit(&backend_effective_log_threshold, level, memory_order_release);
+    atomic_flag_clear_explicit(&backend_log_lock, memory_order_release);
+}
+
+void
+malvado_platform_lua_log_level_reset(void)
+{
+    while (atomic_flag_test_and_set_explicit(&backend_log_lock, memory_order_acquire)) { }
+    atomic_store_explicit(&lua_backend_log_override, -1, memory_order_relaxed);
+    if (backend_log_configured && !backend_log_native)
+        atomic_store_explicit(&backend_effective_log_threshold,
+            atomic_load_explicit(&backend_base_log_threshold, memory_order_relaxed),
+            memory_order_release);
+    atomic_flag_clear_explicit(&backend_log_lock, memory_order_release);
 }
 
 #ifdef MV_DESKTOP_GLFW
@@ -178,8 +398,11 @@ mv_audio_open(void)
         sdk_audio_session = 1;
         return 1;
     }
+    backend_log_configure();
+    backend_startup_begin();
     InitAudioDevice();
     int opened = IsAudioDeviceReady();
+    backend_startup_finish("audio device", opened, 0);
     sdk_audio_session = opened;
 #ifdef __ANDROID__
     if (opened) mv_android_audio_attach();
@@ -451,11 +674,23 @@ int mv_window_open(int width, int height, const char *title)
 #ifdef __ANDROID__
     if (!mv_android_window_wait_surface()) return 0;
 #endif
+    backend_log_configure();
 #ifdef MV_DESKTOP_GLFW
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
 #endif
+    backend_startup_begin();
     InitWindow(width, height, title);
-    if (!IsWindowReady()) return 0;
+    int opened = IsWindowReady();
+    backend_startup_finish("window", opened,
+#ifdef __ANDROID__
+                           1
+#else
+                           0
+#endif
+    );
+    if (!opened) {
+        return 0;
+    }
     sdk_window_session = 1;
     window_end_calls = 0;
     mv_input_open();

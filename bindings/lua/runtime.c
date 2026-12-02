@@ -15,6 +15,7 @@
 
 #include "malvado/text.h"
 #include "platform/render_internal.h"
+#include "platform/log_internal.h"
 #include <stdint.h>
 #include <inttypes.h>
 #include <float.h>
@@ -145,6 +146,8 @@ diagnostic_set_level(lua_State *L)
     int level = diagnostic_level(L, 1, 1);
     MvResult result = mv_diagnostic_set_level(engine.context, (MvDiagnosticLevel)level);
     if (result != MV_OK) return luaL_error(L, "set log level failed (%d)", result);
+    if (!engine.headless)
+        malvado_platform_lua_log_level_set(level);
     return 0;
 }
 
@@ -8025,5 +8028,7 @@ malvado_run(int argc, char **argv)
         mv_audio_close();
     if (engine.window)
         mv_window_close();
+    if (!engine.headless)
+        malvado_platform_lua_log_level_reset();
     return engine.failed ? 1 : 0;
 }
