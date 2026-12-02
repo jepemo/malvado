@@ -27,6 +27,8 @@ HEADLESS = {
     'mailbox': (r'Score: 10', r'Score: 15', r'Final score: 15'),
     'reference-cameras': (r'Camera moved to 15, 15', r'Camera followed to 70, 40'),
     'reference-collision': (r'Rectangle tests passed', r'Shape tests passed', r'Process collision found'),
+    'reference-diagnostics': (r'Logging threshold:\s+off', r'pcall caught:\s+.*caught Lua error',
+                              r'Runtime:\s+[0-9a-f]{48}', r'Ticks:\s+0\s+Processes:\s+0'),
     'reference-fades': (r'Overlay: 0 0 0 0', r'Reached opaque blue', r'Overlay: 0 0 0 0', r'Fade queue finished'),
     'reference-fpg-metadata': (r'Sprite 7: 2x2, .+', r'Sprite 42: 2x1, .+'),
     'reference-import-globals': (r'Malvado globals installed',),
