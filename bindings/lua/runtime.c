@@ -109,6 +109,143 @@ static MvStepResult lua_process_step(MvContext *ctx, MvProcessId id, void *user)
 static void lua_process_destroy(void *user);
 static void update_cameras(lua_State *L);
 
+static const char *const diagnostic_levels[] = {"trace", "debug", "info", "warn", "error", "off"};
+
+static int
+diagnostic_level(lua_State *L, int index, int allow_off)
+{
+    luaL_checktype(L, index, LUA_TSTRING);
+    size_t length;
+    const char *name = lua_tolstring(L, index, &length);
+    for (int i = 0; i < (allow_off ? 6 : 5); ++i)
+        if (strlen(diagnostic_levels[i]) == length &&
+            memcmp(name, diagnostic_levels[i], length) == 0) return i;
+    luaL_argerror(L, index, allow_off ? "expected trace, debug, info, warn, error, or off" : "expected trace, debug, info, warn, or error");
+    return -1;
+}
+
+static int
+diagnostic_log(lua_State *L)
+{
+    luaL_argcheck(L, lua_gettop(L) == 2, 3, "expected level and message");
+    int level = diagnostic_level(L, 1, 0);
+    luaL_checktype(L, 2, LUA_TSTRING);
+    size_t length;
+    const char *message = lua_tolstring(L, 2, &length);
+    MvResult result = mv_diagnostic_log(engine.context, (MvDiagnosticLevel)level,
+                                       MV_DIAG_ORIGIN_GAME_LUA, message, length);
+    if (result != MV_OK) return luaL_error(L, "diagnostic log failed (%d)", result);
+    return 0;
+}
+
+static int
+diagnostic_set_level(lua_State *L)
+{
+    luaL_argcheck(L, lua_gettop(L) == 1, 2, "expected one log level");
+    int level = diagnostic_level(L, 1, 1);
+    MvResult result = mv_diagnostic_set_level(engine.context, (MvDiagnosticLevel)level);
+    if (result != MV_OK) return luaL_error(L, "set log level failed (%d)", result);
+    return 0;
+}
+
+static void
+diagnostic_push_uint(lua_State *L, uint64_t value)
+{
+    lua_pushinteger(L, value > (uint64_t)LUA_MAXINTEGER ? LUA_MAXINTEGER : (lua_Integer)value);
+}
+
+static int
+diagnostic_level_get(lua_State *L)
+{
+    luaL_argcheck(L, lua_gettop(L) == 0, 1, "expected no arguments");
+    MvDiagnosticLevel level;
+    MvResult result = mv_diagnostic_get_level(engine.context, &level);
+    if (result != MV_OK) return luaL_error(L, "get log level failed (%d)", result);
+    lua_pushstring(L, diagnostic_levels[level]);
+    return 1;
+}
+
+static int
+diagnostic_stats(lua_State *L)
+{
+    luaL_argcheck(L, lua_gettop(L) == 0, 1, "expected no arguments");
+    MvDiagnosticSnapshot core = {.size = sizeof(core), .version = 1};
+    MvPlatformDiagnosticSnapshot platform = {.size = sizeof(platform), .version = 1};
+    MvResult result = mv_diagnostic_snapshot(engine.context, &core);
+    if (result != MV_OK) return luaL_error(L, "diagnostic snapshot failed (%d)", result);
+    result = mv_platform_diagnostic_snapshot(&platform);
+    if (result != MV_OK) return luaL_error(L, "platform diagnostic snapshot failed (%d)", result);
+    lua_createtable(L, 0, 7);
+    lua_createtable(L, 0, 3);
+    char identity[49];
+    (void)snprintf(identity, sizeof(identity), "%016" PRIx64 "%016" PRIx64 "%016" PRIx64,
+                   core.runtime.high, core.runtime.low, core.runtime.sequence);
+    lua_pushstring(L, identity); lua_setfield(L, -2, "id");
+    diagnostic_push_uint(L, core.monotonic_time_ms); lua_setfield(L, -2, "time_ms");
+    lua_pushboolean(L, core.timestamp_available != 0); lua_setfield(L, -2, "timestamp_available");
+    lua_setfield(L, -2, "runtime");
+    lua_createtable(L, 0, 2);
+    diagnostic_push_uint(L, core.planned_ticks); lua_setfield(L, -2, "planned");
+    diagnostic_push_uint(L, core.actual_ticks); lua_setfield(L, -2, "actual");
+    lua_setfield(L, -2, "tick");
+    lua_createtable(L, 0, 4);
+    diagnostic_push_uint(L, core.live_processes); lua_setfield(L, -2, "total");
+    diagnostic_push_uint(L, core.running_processes); lua_setfield(L, -2, "running");
+    diagnostic_push_uint(L, core.sleeping_processes); lua_setfield(L, -2, "sleeping");
+    diagnostic_push_uint(L, core.frozen_processes); lua_setfield(L, -2, "frozen");
+    lua_setfield(L, -2, "processes");
+    if (core.callback_active && core.current_process != 0) {
+        MvProcessRef reference = {core.runtime, core.current_process};
+        MvProcessInfo process;
+        if (mv_process_info(engine.context, reference, &process) == MV_OK) {
+            lua_createtable(L, 0, 4);
+            diagnostic_push_uint(L, process.id); lua_setfield(L, -2, "id");
+            diagnostic_push_uint(L, process.parent); lua_setfield(L, -2, "parent");
+            diagnostic_push_uint(L, process.type); lua_setfield(L, -2, "type");
+            static const char *const statuses[] = {"running", "sleeping", "frozen"};
+            if (process.status >= MV_PROCESS_RUNNING && process.status <= MV_PROCESS_FROZEN) {
+                lua_pushstring(L, statuses[process.status]); lua_setfield(L, -2, "status");
+            }
+            lua_setfield(L, -2, "process");
+        }
+    }
+    lua_createtable(L, 0, 5);
+    diagnostic_push_uint(L, core.successful_publications); lua_setfield(L, -2, "spawned");
+    diagnostic_push_uint(L, core.logical_deaths); lua_setfield(L, -2, "terminated");
+    diagnostic_push_uint(L, core.native_callbacks); lua_setfield(L, -2, "native_callbacks");
+    diagnostic_push_uint(L, core.planned_ticks); lua_setfield(L, -2, "planned_ticks");
+    lua_pushnumber(L, core.dropped_seconds * 1000.0); lua_setfield(L, -2, "dropped_ms");
+    lua_setfield(L, -2, "scheduler");
+    lua_createtable(L, 0, 1);
+    diagnostic_push_uint(L, core.queued_messages); lua_setfield(L, -2, "pending");
+    lua_setfield(L, -2, "messages");
+    lua_createtable(L, 0, 7);
+    diagnostic_push_uint(L, core.owned_resources); lua_setfield(L, -2, "managed");
+    if (platform.availability & MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE) {
+        lua_createtable(L, 0, 2);
+        diagnostic_push_uint(L, platform.textures); lua_setfield(L, -2, "textures");
+        diagnostic_push_uint(L, platform.fonts); lua_setfield(L, -2, "fonts");
+        lua_setfield(L, -2, "window");
+    }
+    if (platform.availability & MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE) {
+        lua_createtable(L, 0, 3);
+        diagnostic_push_uint(L, platform.decoded_sound_samples); lua_setfield(L, -2, "decoded_sound_samples");
+        diagnostic_push_uint(L, platform.music_streams); lua_setfield(L, -2, "music_streams");
+        diagnostic_push_uint(L, platform.sound_instances); lua_setfield(L, -2, "sound_instances");
+        lua_setfield(L, -2, "audio");
+    }
+    lua_setfield(L, -2, "resources");
+    if (platform.availability & MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE) {
+        lua_createtable(L, 0, 2);
+        diagnostic_push_uint(L, platform.window_end_calls); lua_setfield(L, -2, "frames");
+        if (core.availability & MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE) {
+            diagnostic_push_uint(L, core.retained_commands); lua_setfield(L, -2, "retained_commands");
+        }
+        lua_setfield(L, -2, "rendering");
+    }
+    return 1;
+}
+
 typedef struct { lua_Integer id; } LuaProcessHandle;
 typedef struct {
     lua_Integer id, parent;
@@ -5872,6 +6009,11 @@ static const char *const global_names[] = {
     "change_text",
     "delete_text",
     "text_size",
+    "log",
+    "set_log_level",
+    "log_level",
+    "debug_stats",
+    "LOG_TRACE", "LOG_DEBUG", "LOG_INFO", "LOG_WARN", "LOG_ERROR", "LOG_OFF",
     "fade_off",
     "fade_on",
     "draw_rect",
@@ -7250,6 +7392,10 @@ open_module(lua_State *L)
         {"change_text", change_text},
         {"delete_text", delete_text},
         {"text_size", text_size},
+        {"log", diagnostic_log},
+        {"set_log_level", diagnostic_set_level},
+        {"log_level", diagnostic_level_get},
+        {"debug_stats", diagnostic_stats},
         {NULL, NULL}
     };
     for (size_t i = 0; global_names[i]; ++i) {
@@ -7613,6 +7759,21 @@ open_module(lua_State *L)
         }
     }
     lua_setfield(L, -2, "input");
+    lua_newtable(L);
+    lua_pushcfunction(L, diagnostic_log); lua_setfield(L, -2, "log");
+    lua_pushcfunction(L, diagnostic_set_level); lua_setfield(L, -2, "set_log_level");
+    lua_pushcfunction(L, diagnostic_level_get); lua_setfield(L, -2, "log_level");
+    lua_pushcfunction(L, diagnostic_stats); lua_setfield(L, -2, "stats");
+    static const char *const log_names[] = {"trace", "debug", "info", "warn", "error", "off"};
+    static const char *const log_constants[] = {"LOG_TRACE", "LOG_DEBUG", "LOG_INFO", "LOG_WARN", "LOG_ERROR", "LOG_OFF"};
+    for (size_t i = 0; i < 6; ++i) {
+        lua_pushstring(L, log_names[i]); lua_setfield(L, -2, log_constants[i]);
+    }
+    lua_setfield(L, -2, "debug");
+    lua_pushcfunction(L, diagnostic_stats); lua_setfield(L, -2, "debug_stats");
+    for (size_t i = 0; i < 6; ++i) {
+        lua_pushstring(L, log_names[i]); lua_setfield(L, -2, log_constants[i]);
+    }
     register_fade_switches(L, fade_switch);
     lua_getglobal(L, "math");
     lua_getfield(L, -1, "random");

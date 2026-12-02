@@ -1,5 +1,9 @@
 # malvado-gui: Malvado project, asset, and process workshop
 
+Runtime diagnostics contracts are proposed in [diagnostics](diagnostics.md);
+the shipped logging/counter API is documented in the
+[API guide](../../api/diagnostics.md).
+
 Status: an unassigned future proposal. The tool is not implemented. GUI work is outside the 2.0 release gates. Reference research date: 2026-10-29. G0 is an independent prototype; the first runtime-facing work is an opt-in live inspector/workbench.
 
 ## Product proposal

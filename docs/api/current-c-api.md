@@ -153,6 +153,10 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_context_game_dir`
 - `mv_context_runtime_id`
 - `mv_context_ticks`
+- `mv_diagnostic_get_level`
+- `mv_diagnostic_log`
+- `mv_diagnostic_set_level`
+- `mv_diagnostic_snapshot`
 - `mv_get_assets_dir`
 - `mv_message_release`
 - `mv_process_angle`
@@ -265,6 +269,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_pad_button_pressed`
 - `mv_pad_button_released`
 - `mv_pad_connected`
+- `mv_platform_diagnostic_snapshot`
 - `mv_platform_time`
 - `mv_platform_wait`
 - `mv_process_draw_image_region`

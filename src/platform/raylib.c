@@ -92,6 +92,17 @@ text_input_clear(void)
 static int drawing_active, clip_active, scroll_active;
 static MvCameraViewport current_clip;
 static float current_scroll_x, current_scroll_y;
+static uint64_t window_end_calls, live_images, live_fonts, live_sound_samples;
+static uint64_t live_music_streams, live_sound_instances;
+/* These markers are thread-local. A snapshot on another thread must not query
+ * raylib or read counters that belong to the window/audio owner. */
+static _Thread_local int sdk_window_session, sdk_audio_session;
+
+static void
+diagnostic_increment(uint64_t *value)
+{
+    if (*value != UINT64_MAX) ++*value;
+}
 
 #ifdef MV_DESKTOP_GLFW
 /* A non-NULL pointer also identifies the owner thread without reading
@@ -163,10 +174,13 @@ mv_pad_axis(int slot, MvPadAxis axis)
 int
 mv_audio_open(void)
 {
-    if (IsAudioDeviceReady())
+    if (IsAudioDeviceReady()) {
+        sdk_audio_session = 1;
         return 1;
+    }
     InitAudioDevice();
     int opened = IsAudioDeviceReady();
+    sdk_audio_session = opened;
 #ifdef __ANDROID__
     if (opened) mv_android_audio_attach();
 #endif
@@ -176,11 +190,12 @@ mv_audio_open(void)
 void
 mv_audio_close(void)
 {
-    if (!IsAudioDeviceReady()) return;
+    if (!IsAudioDeviceReady()) { sdk_audio_session = 0; return; }
 #ifdef __ANDROID__
     mv_android_audio_detach();
 #endif
     CloseAudioDevice();
+    sdk_audio_session = 0;
 }
 
 MvSound *
@@ -204,6 +219,8 @@ mv_sound_load(const char *path)
     sound->alias = 0;
     sound->paused = 0;
     *shared = (SharedSound){loaded, 1};
+    diagnostic_increment(&live_sound_samples);
+    diagnostic_increment(&live_sound_instances);
     return sound;
 }
 
@@ -222,6 +239,7 @@ mv_sound_clone(const MvSound *sound)
     }
     sound->shared->references++;
     *copy = (MvSound){alias, sound->shared, 1, 0};
+    diagnostic_increment(&live_sound_instances);
     return copy;
 }
 
@@ -238,7 +256,9 @@ mv_sound_destroy(MvSound *sound)
     if (--shared->references == 0) {
         UnloadSound(shared->original);
         free(shared);
+        if (live_sound_samples) --live_sound_samples;
     }
+    if (live_sound_instances) --live_sound_instances;
     free(sound);
 }
 
@@ -324,6 +344,7 @@ mv_music_load(const char *path, int loop)
     music->paused = music->active = 0;
     music->next = music_streams;
     music_streams = music;
+    diagnostic_increment(&live_music_streams);
     return music;
 }
 
@@ -337,6 +358,7 @@ mv_music_destroy(MvMusic *music)
     if (*link) *link = music->next;
     UnloadMusicStream(music->stream);
     free(music);
+    if (live_music_streams) --live_music_streams;
 }
 
 int
@@ -434,6 +456,8 @@ int mv_window_open(int width, int height, const char *title)
 #endif
     InitWindow(width, height, title);
     if (!IsWindowReady()) return 0;
+    sdk_window_session = 1;
+    window_end_calls = 0;
     mv_input_open();
 #ifdef MV_DESKTOP_GLFW
     owned_window = glfwGetCurrentContext();
@@ -513,6 +537,7 @@ mv_window_size(int *width, int *height)
 
 void mv_window_close(void)
 {
+    sdk_window_session = 0;
 #ifdef __ANDROID__
     (void)mv_android_keyboard_request(0);
     mv_android_window_detach();
@@ -873,6 +898,7 @@ mv_font_load_codepoints(const char *path, int base_size, const uint32_t *codepoi
     }
     font->font = loaded;
     font->references = 1;
+    diagnostic_increment(&live_fonts);
     return font;
 }
 
@@ -896,6 +922,7 @@ mv_font_destroy(MvFont *font)
         rlDrawRenderBatchActive();
     UnloadFont(font->font);
     free(font);
+    if (live_fonts) --live_fonts;
 }
 
 int
@@ -1236,6 +1263,7 @@ mv_image_load(const char *path)
     image->path = resolved;
     image->next = image_cache;
     image_cache = image;
+    diagnostic_increment(&live_images);
     return image;
 }
 
@@ -1257,6 +1285,7 @@ mv_image_from_rgba(int width, int height, const uint8_t *pixels, size_t length)
     }
     image->texture = texture;
     image->references = 1;
+    diagnostic_increment(&live_images);
     return image;
 }
 
@@ -1286,6 +1315,7 @@ mv_image_from_png(const uint8_t *data, size_t length)
     }
     image->texture = texture;
     image->references = 1;
+    diagnostic_increment(&live_images);
     return image;
 }
 
@@ -1311,6 +1341,7 @@ mv_image_destroy(MvImage *image)
     }
     UnloadTexture(image->texture);
     free(image);
+    if (live_images) --live_images;
 }
 
 int
@@ -1353,6 +1384,7 @@ void mv_window_end(void)
     changed_pad_slots = 0;
 #endif
     EndDrawing();
+    if (drawing_active) diagnostic_increment(&window_end_calls);
     drawing_active = 0;
     capture_text_input();
     capture_keyboard();
@@ -1360,4 +1392,28 @@ void mv_window_end(void)
     capture_mouse();
 #endif
     capture_pads();
+}
+
+MvResult
+mv_platform_diagnostic_snapshot(MvPlatformDiagnosticSnapshot *out)
+{
+    if (!out || out->size != sizeof(*out) || out->version != 1)
+        return MV_INVALID_ARGUMENT;
+    MvPlatformDiagnosticSnapshot snapshot = {0};
+    snapshot.size = sizeof(snapshot);
+    snapshot.version = 1;
+    if (sdk_window_session) {
+        snapshot.availability |= MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE;
+        snapshot.window_end_calls = window_end_calls;
+        snapshot.textures = live_images;
+        snapshot.fonts = live_fonts;
+    }
+    if (sdk_audio_session) {
+        snapshot.availability |= MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE;
+        snapshot.decoded_sound_samples = live_sound_samples;
+        snapshot.music_streams = live_music_streams;
+        snapshot.sound_instances = live_sound_instances;
+    }
+    *out = snapshot;
+    return MV_OK;
 }

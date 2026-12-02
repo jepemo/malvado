@@ -27,6 +27,16 @@ int mv_window_open(int width, int height, const char *title)
     (void)width; (void)height; (void)title;
     return 0;
 }
+MvResult
+mv_platform_diagnostic_snapshot(MvPlatformDiagnosticSnapshot *out)
+{
+    if (!out || out->size != sizeof(*out) || out->version != 1)
+        return MV_INVALID_ARGUMENT;
+    *out = (MvPlatformDiagnosticSnapshot){
+        .size = sizeof(*out), .version = 1
+    };
+    return MV_OK;
+}
 void mv_window_close(void) { mv_input_reset(); }
 int mv_window_set_title(const char *title) { (void)title; return 0; }
 int

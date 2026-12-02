@@ -1,5 +1,8 @@
 # Resource lifetime contract
 
+Copied resource counts and their scopes are described in the
+[diagnostics guide](diagnostics.md). These counts do not extend resource lifetime.
+
 These rules apply to the delivered C, Lua and Rust resource APIs. The
 [API reference](README.md) links the language-specific contracts.
 

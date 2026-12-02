@@ -1,5 +1,10 @@
 # Local runtime protocol (MRP)
 
+This protocol is a possible consumer of the
+[diagnostics workstreams](diagnostics.md), not a prerequisite for in-process
+metrics. Current shipped counters are in the
+[diagnostics API guide](../../api/diagnostics.md).
+
 Status: future proposal. **MRP** is a working name only. No transport,
 wire-format, command schema or public runtime service is selected. This proposal
 coordinates the diagnostic work in [#47](https://github.com/jepemo/malvado/issues/47),

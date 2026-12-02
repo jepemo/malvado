@@ -19,6 +19,7 @@ existing APIs, not a selection of additional 2.0 features.
 | Retained registry text | `mv_text_entry_font`, `mv_text_entry_font_owned`, `mv_text_entry_font_clear`, `mv_window_draw_texts` | Lua live font descriptors; Rust retained text handles and explicit frame pass | `text_font`, `text_registry`, `input`, `visual_font` |
 | [Fade](fades.md) | `mv_fade_start`, `mv_fade_step`, `mv_fade_active`, `mv_fade_queue_push`, `mv_fade_queue_step`, `mv_fade_queue_active`, `mv_window_draw_fade` | `mv.fade_to`, `mv.fade_on`, `mv.fade_off` take milliseconds; `mv.fade_active` and `mv.fade_color` query the queue and overlay | `fade_queue`, `lua_fade`, `lua_legacy_globals`, `alpha7_fade_parity`, `visual_fade` |
 | Platform time | `mv_platform_time`, `mv_platform_wait`, `mv_monotonic_time` | `mv.time_seconds` reads monotonic wall time. See [process timing](lua-processes.md#process-timing) for logical activation time. | `platform_wait`, `headless_platform_time`, `lua_monotonic_time`, `lua_delta_sleep` |
+| Platform diagnostics | `mv_platform_diagnostic_snapshot` | `mv.debug_stats().resources` includes available window/audio gauges; `mv.debug_stats().rendering` exists only when window metrics are available and includes completed frames plus standard-context retained commands when available. | `platform_diagnostics`, `lua_api_validation`, Rust `diagnostics` |
 | Pseudorandom integers | — | `mv.rand` draws from the shared Lua math generator. `mv.rand_seed()` and `mv.rand_seed(seed)` reseed it. | `lua_rand` |
 
 ## C platform types
@@ -30,6 +31,7 @@ existing APIs, not a selection of additional 2.0 features.
 | `MvImageAnimationFrame` | Copied image descriptor and duration for retained native process animations. |
 | `MvImageGraphic` | Copied native process image selection with a retained image and signed pivot. Lua still owns its image graph descriptors separately. |
 | `MvFont` | Opaque reference-counted C font. Lua font descriptions retain managed font resources. |
+| `MvPlatformDiagnosticSnapshot` | Copied shared window/audio gauges. Lua includes only available scopes in `mv.debug_stats()`. |
 
 C resources must be destroyed before closing their window. Lua resource wrappers
 retain their native resources. Direct C drawing is immediate; Lua drawing is

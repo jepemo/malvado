@@ -171,6 +171,9 @@ The queue is shared by all processes and stays available across frames until rea
 
 ## Process timing
 
+Runtime-wide counters and logging are documented in the
+[diagnostics guide](diagnostics.md); they are not per-process profiling.
+
 The Lua runner uses a fixed simulation step of 1/60 second. With a window,
 it can run up to five catch-up ticks per rendered frame. In headless mode it
 advances logical ticks without waiting for wall time.

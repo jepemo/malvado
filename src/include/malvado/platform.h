@@ -18,6 +18,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "malvado/malvado.h"
 #include "malvado/graphic.h"
 #include "malvado/animation.h"
 
@@ -90,9 +91,41 @@ int mv_window_draw_process_graphics(MvContext *ctx);
  * Return 0 outside a frame or for invalid/dead references, otherwise 1. */
 int mv_window_draw_process_commands(MvContext *ctx, MvProcessRef process);
 
-
-
-
+/** Version 1 copied platform diagnostics. Initialize size=sizeof(*snapshot)
+ * and version=1. A bad pointer, size, or version returns MV_INVALID_ARGUMENT
+ * and leaves the output unchanged. The call does not scan processes or retain
+ * resources. Counts are lifetime gauges or window-session counters and do not
+ * wrap. Availability is per shared platform service: window fields are valid
+ * only with MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE, and audio fields only
+ * with MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE. A valid snapshot succeeds with
+ * unavailable scopes represented by clear bits and zero values (including in
+ * the headless SDK).
+ *
+ * window_end_calls counts completed mv_window_begin/mv_window_end SDK frame
+ * pairs for the current successfully opened window; it resets on each
+ * successful reopen. textures counts unique live MvImage-backed GPU textures;
+ * fonts counts live MvFont objects; decoded_sound_samples counts shared WAV
+ * samples (not sound clones); music_streams and sound_instances count live
+ * objects of those types.
+ * These are shared window/audio scope, not per-context counts. They reflect
+ * allocations and final releases by this platform adapter, not external
+ * raylib allocations. No voice count is reported. Owner-thread only. */
+typedef struct {
+    uint32_t size, version;
+    uint32_t availability;
+    uint32_t reserved;
+    uint64_t window_end_calls;
+    uint64_t textures;
+    uint64_t fonts;
+    uint64_t decoded_sound_samples;
+    uint64_t music_streams;
+    uint64_t sound_instances;
+} MvPlatformDiagnosticSnapshot;
+enum {
+    MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE = 1u,
+    MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE = 2u
+};
+MvResult mv_platform_diagnostic_snapshot(MvPlatformDiagnosticSnapshot *out);
 typedef enum {
     MV_KEY_0 = '0', MV_KEY_1, MV_KEY_2, MV_KEY_3, MV_KEY_4,
     MV_KEY_5, MV_KEY_6, MV_KEY_7, MV_KEY_8, MV_KEY_9,

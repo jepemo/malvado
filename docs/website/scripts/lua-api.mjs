@@ -104,6 +104,11 @@ const groups = [
       'fade_on', 'fade_active', 'fade_color', 'rand', 'rand_seed'],
   },
   {
+    id: 'diagnostics', label: 'Diagnostics', guide: 'diagnostics',
+    summary: 'Write runtime log records and copy diagnostic counters.',
+    flat: ['log', 'set_log_level', 'log_level', 'debug_stats'],
+  },
+  {
     id: 'module', label: 'Module', guide: 'lua-processes',
     summary: 'Functions on the module table itself.',
     module: [
@@ -116,6 +121,10 @@ const groups = [
 // Short summaries for flat functions with no namespace entry. The namespace
 // table already describes the rest.
 const flatSummaries = {
+  log: 'Write one escaped runtime log record.',
+  set_log_level: 'Set the runtime log threshold.',
+  log_level: 'Read the runtime log threshold.',
+  debug_stats: 'Copy runtime and available platform counters.',
   process: 'Define a process. Call `process(fn, options)`; `mv.process` also holds the namespace functions.',
   collision: 'Find colliding processes. Call `collision(target)` to query the current process; `mv.collision` also holds the shape constructors.',
   draw_rect: 'Draw a filled or outlined rectangle.',
@@ -244,6 +253,9 @@ if (!revision) {
       ...entry.flat.flatMap(withImport),
       ...namespaceFunctions.filter(({ ns, name }) => ns === group.ns && name === entry.name)
         .flatMap(({ ns, name }) => withImport(`${ns}.${name}`)),
+      ...(group.id === 'diagnostics'
+        ? [`mv.debug.${entry.name === 'debug_stats' ? 'stats' : entry.name}`]
+        : []),
       ...(group.module?.some(({ name }) => name === entry.name) ? [`mv.${entry.name}`] : []),
     ],
   })));

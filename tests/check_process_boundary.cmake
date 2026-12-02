@@ -3,13 +3,13 @@ cmake_minimum_required(VERSION 3.20)
 
 # Check both scheduler/context sources and the full project-header closure.
 set(core_headers context_internal.h process_manager.h clock.h game_path.h entropy.h schedule.h)
-foreach(file IN ITEMS context.c context_process.c process.c ${core_headers}
+foreach(file IN ITEMS context.c context_process.c process.c diagnostic.c ${core_headers}
     ../include/malvado/malvado.h ../include/malvado/process.h)
   file(STRINGS "${SOURCE_DIR}/src/core/${file}" includes REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"]")
   foreach(include IN LISTS includes)
     string(REGEX REPLACE "^[^<\"]*[<\"]([^>\"]+)[>\"].*$" "\\1" header "${include}")
     if(NOT header IN_LIST core_headers AND NOT header MATCHES
-        "^(malvado/(malvado|process)|limits|math|stdatomic|stddef|stdint|stdlib|string)\\.h$")
+        "^(malvado/(malvado|process)|limits|math|stdatomic|stddef|stdint|stdlib|string|stdio|time|windows)\\.h$")
       message(FATAL_ERROR "Non-core include in ${file}: ${include}")
     endif()
   endforeach()
@@ -29,6 +29,6 @@ function(check_archive archive)
 endfunction()
 
 if(DEFINED ARCHIVER)
-  check_archive("${ARCHIVE}" clock.c.o context.c.o context_process.c.o entropy.c.o game_path.c.o process.c.o schedule.c.o version.c.o)
+  check_archive("${ARCHIVE}" clock.c.o context.c.o context_process.c.o diagnostic.c.o entropy.c.o game_path.c.o process.c.o schedule.c.o version.c.o)
   check_archive("${GRAPHICS_ARCHIVE}" animation.c.o collision.c.o context_process_graphics.c.o graphic.c.o process_graphics.c.o)
 endif()

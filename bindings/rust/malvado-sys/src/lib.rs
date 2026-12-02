@@ -35,6 +35,66 @@ pub struct MvRuntimeId {
     pub sequence: u64,
 }
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvDiagnosticSnapshot {
+    pub size: u32,
+    pub version: u32,
+    pub runtime: MvRuntimeId,
+    pub planned_ticks: u64,
+    pub actual_ticks: u64,
+    pub dropped_seconds: f64,
+    pub successful_publications: u64,
+    pub logical_deaths: u64,
+    pub status_changes: u64,
+    pub native_callbacks: u64,
+    pub messages_enqueued: u64,
+    pub messages_received: u64,
+    pub live_processes: u64,
+    pub running_processes: u64,
+    pub sleeping_processes: u64,
+    pub frozen_processes: u64,
+    pub queued_messages: u64,
+    pub owned_resources: u64,
+    pub retained_resource_references: u64,
+    pub retained_commands: u64,
+    pub monotonic_time_ms: u64,
+    pub current_process: u64,
+    pub callback_active: u32,
+    pub timestamp_available: u32,
+    pub availability: u32,
+    pub reserved: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvPlatformDiagnosticSnapshot {
+    pub size: u32,
+    pub version: u32,
+    pub availability: u32,
+    pub reserved: u32,
+    pub window_end_calls: u64,
+    pub textures: u64,
+    pub fonts: u64,
+    pub decoded_sound_samples: u64,
+    pub music_streams: u64,
+    pub sound_instances: u64,
+}
+pub const MV_DIAG_TRACE: c_int = 0;
+pub const MV_DIAG_DEBUG: c_int = 1;
+pub const MV_DIAG_INFO: c_int = 2;
+pub const MV_DIAG_WARN: c_int = 3;
+pub const MV_DIAG_ERROR: c_int = 4;
+pub const MV_DIAG_OFF: c_int = 5;
+pub const MV_DIAG_ORIGIN_GAME_RUST: c_int = 2;
+pub const MV_DIAG_ORIGIN_HOST: c_int = 0;
+pub const MV_DIAG_ORIGIN_GAME_LUA: c_int = 1;
+pub const MV_DIAG_ORIGIN_BINDING: c_int = 3;
+pub const MV_DIAG_ORIGIN_ENGINE: c_int = 4;
+pub const MV_DIAG_ORIGIN_BACKEND: c_int = 5;
+pub const MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE: u32 = 1;
+pub const MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE: u32 = 2;
+pub const MV_DIAGNOSTIC_CORE_AVAILABLE: u32 = 1;
+pub const MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE: u32 = 2;
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MvProcessRef {
     pub runtime: MvRuntimeId,
@@ -256,6 +316,16 @@ unsafe extern "C" {
     pub fn mv_context_runtime_id(ctx: *mut MvContext, out: *mut MvRuntimeId) -> c_int;
     pub fn mv_context_advance(ctx: *mut MvContext, elapsed: f64, steps: *mut u32) -> c_int;
     pub fn mv_context_ticks(ctx: *const MvContext) -> u64;
+    pub fn mv_diagnostic_set_level(ctx: *mut MvContext, level: c_int) -> c_int;
+    pub fn mv_diagnostic_get_level(ctx: *mut MvContext, out: *mut c_int) -> c_int;
+    pub fn mv_diagnostic_log(
+        ctx: *mut MvContext,
+        level: c_int,
+        origin: c_int,
+        bytes: *const c_void,
+        length: usize,
+    ) -> c_int;
+    pub fn mv_diagnostic_snapshot(ctx: *mut MvContext, out: *mut MvDiagnosticSnapshot) -> c_int;
     pub fn mv_context_dropped_seconds(ctx: *const MvContext) -> f64;
     pub fn mv_cadence_step(cadence: *mut MvCadence, fps: u32) -> c_int;
     pub fn mv_process_spawn(
@@ -497,6 +567,43 @@ const _: () = {
         offset_of!(MvProcessHandleInfo, alive),
         offset_of!(MvProcessHandleInfo, process),
         offset_of!(MvProcessHandleInfo, reason),
+        size_of::<MvDiagnosticSnapshot>(),
+        align_of::<MvDiagnosticSnapshot>(),
+        offset_of!(MvDiagnosticSnapshot, size),
+        offset_of!(MvDiagnosticSnapshot, runtime),
+        offset_of!(MvDiagnosticSnapshot, planned_ticks),
+        offset_of!(MvDiagnosticSnapshot, dropped_seconds),
+        offset_of!(MvDiagnosticSnapshot, queued_messages),
+        offset_of!(MvDiagnosticSnapshot, retained_commands),
+        offset_of!(MvDiagnosticSnapshot, callback_active),
+        offset_of!(MvDiagnosticSnapshot, timestamp_available),
+        offset_of!(MvDiagnosticSnapshot, availability),
+        size_of::<MvPlatformDiagnosticSnapshot>(),
+        align_of::<MvPlatformDiagnosticSnapshot>(),
+        offset_of!(MvPlatformDiagnosticSnapshot, availability),
+        offset_of!(MvPlatformDiagnosticSnapshot, window_end_calls),
+        offset_of!(MvPlatformDiagnosticSnapshot, textures),
+        offset_of!(MvPlatformDiagnosticSnapshot, fonts),
+        offset_of!(MvPlatformDiagnosticSnapshot, decoded_sound_samples),
+        offset_of!(MvPlatformDiagnosticSnapshot, music_streams),
+        offset_of!(MvPlatformDiagnosticSnapshot, sound_instances),
+        offset_of!(MvPlatformDiagnosticSnapshot, reserved),
+        MV_DIAG_TRACE as usize,
+        MV_DIAG_DEBUG as usize,
+        MV_DIAG_INFO as usize,
+        MV_DIAG_WARN as usize,
+        MV_DIAG_ERROR as usize,
+        MV_DIAG_OFF as usize,
+        MV_DIAG_ORIGIN_HOST as usize,
+        MV_DIAG_ORIGIN_GAME_LUA as usize,
+        MV_DIAG_ORIGIN_GAME_RUST as usize,
+        MV_DIAG_ORIGIN_BINDING as usize,
+        MV_DIAG_ORIGIN_ENGINE as usize,
+        MV_DIAG_ORIGIN_BACKEND as usize,
+        MV_DIAGNOSTIC_CORE_AVAILABLE as usize,
+        MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE as usize,
+        MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE as usize,
+        MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE as usize,
         MV_OK as usize,
         MV_INVALID_ARGUMENT as usize,
         MV_OVERFLOW as usize,

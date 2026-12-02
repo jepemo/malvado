@@ -27,6 +27,8 @@ typedef struct {
     MvResult (*end_tick)(MvContextComposition *, MvContext *, uint64_t tick);
     /* After all user destructors and generic resource cleanup. Releases composition. */
     void (*teardown)(MvContextComposition *);
+    /* Optional presentation gauge. Returns 1 when the scope is available. */
+    int (*retained_commands)(MvContext *, uint64_t *);
 } MvContextLifecycle;
 
 /* Hooks may be NULL or omitted. The table must outlive the context. On failure
@@ -34,4 +36,9 @@ typedef struct {
 MvContext *malvado_context_create(double ticks_per_second, unsigned max_steps,
     const char *directory, const MvContextLifecycle *lifecycle, MvContextComposition *composition);
 MvContextComposition *malvado_context_composition(MvContext *ctx);
+int malvado_diagnostic_callback_process(MvContext *ctx, MvProcessId *process);
+int malvado_context_diagnostic_level(const MvContext *ctx);
+MvResult malvado_context_diagnostic_set_level(MvContext *ctx, MvDiagnosticLevel level);
+int malvado_monotonic_time_ms(uint64_t *milliseconds);
+int malvado_context_retained_commands(MvContext *ctx, uint64_t *out);
 #endif

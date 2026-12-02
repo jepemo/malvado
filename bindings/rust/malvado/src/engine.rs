@@ -88,6 +88,19 @@ impl Game {
         Ok(unsafe { sys::mv_context_dropped_seconds(self.runtime.live()?) })
     }
 
+    pub fn set_log_level(&self, level: crate::LogLevel) -> Result<(), Error> {
+        diagnostic_set_level(&self.runtime, level)
+    }
+    pub fn log_level(&self) -> Result<crate::LogLevel, Error> {
+        diagnostic_log_level(&self.runtime)
+    }
+    pub fn log(&self, level: crate::LogLevel, message: &str) -> Result<(), Error> {
+        diagnostic_log(&self.runtime, level, message)
+    }
+    pub fn stats(&self) -> Result<crate::DebugStats, Error> {
+        diagnostic_stats(&self.runtime)
+    }
+
     /// Register host text until explicit removal or engine shutdown.
     pub fn create_text(
         &self,
@@ -328,6 +341,162 @@ impl Game {
         Resource::create(&self.runtime, None, value)
     }
 }
+
+fn diagnostic_set_level(runtime: &Rc<Runtime>, level: crate::LogLevel) -> Result<(), Error> {
+    // SAFETY: context is live on its owner thread; native validates level.
+    result(unsafe { sys::mv_diagnostic_set_level(runtime.live()?, log_level_native(level)) })
+}
+fn diagnostic_log_level(runtime: &Rc<Runtime>) -> Result<crate::LogLevel, Error> {
+    let mut level = 0;
+    // SAFETY: context is live on its owner thread and output is initialized.
+    result(unsafe { sys::mv_diagnostic_get_level(runtime.live()?, &mut level) })?;
+    log_level_from_native(level)
+}
+fn diagnostic_log(
+    runtime: &Rc<Runtime>,
+    level: crate::LogLevel,
+    message: &str,
+) -> Result<(), Error> {
+    if level == crate::LogLevel::Off {
+        return Err(Error::InvalidArgument);
+    }
+    // SAFETY: borrowed UTF-8 bytes are valid for this length-delimited call.
+    result(unsafe {
+        sys::mv_diagnostic_log(
+            runtime.live()?,
+            log_level_native(level),
+            sys::MV_DIAG_ORIGIN_GAME_RUST,
+            message.as_ptr().cast(),
+            message.len(),
+        )
+    })
+}
+fn diagnostic_stats(runtime: &Rc<Runtime>) -> Result<crate::DebugStats, Error> {
+    let ctx = runtime.live()?;
+    let mut core = sys::MvDiagnosticSnapshot {
+        size: std::mem::size_of::<sys::MvDiagnosticSnapshot>() as u32,
+        version: 1,
+        ..Default::default()
+    };
+    // SAFETY: initialized versioned output records and live owner-thread services.
+    result(unsafe { sys::mv_diagnostic_snapshot(ctx, &mut core) })?;
+    #[cfg(feature = "graphics")]
+    let platform = {
+        let mut platform = sys::MvPlatformDiagnosticSnapshot {
+            size: std::mem::size_of::<sys::MvPlatformDiagnosticSnapshot>() as u32,
+            version: 1,
+            ..Default::default()
+        };
+        // SAFETY: graphics feature links the platform adapter and this is its owner thread.
+        result(unsafe { sys::graphics::mv_platform_diagnostic_snapshot(&mut platform) })?;
+        platform
+    };
+    #[cfg(not(feature = "graphics"))]
+    let platform = sys::MvPlatformDiagnosticSnapshot::default();
+    let window = (platform.availability & sys::MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE != 0)
+        .then_some(crate::WindowResourceStats {
+            textures: platform.textures,
+            fonts: platform.fonts,
+        });
+    let audio = (platform.availability & sys::MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE != 0)
+        .then_some(crate::AudioResourceStats {
+            decoded_sound_samples: platform.decoded_sound_samples,
+            music_streams: platform.music_streams,
+            sound_instances: platform.sound_instances,
+        });
+    let process = if core.callback_active != 0 {
+        let reference = sys::MvProcessRef {
+            runtime: core.runtime,
+            id: core.current_process,
+        };
+        let mut info = sys::MvProcessInfo::default();
+        // SAFETY: active callback reports its live process; output is initialized.
+        if unsafe { sys::mv_process_info(ctx, reference, &mut info) } == sys::MV_OK {
+            let status = match info.status {
+                sys::MV_PROCESS_RUNNING => Some(crate::Status::Running),
+                sys::MV_PROCESS_SLEEPING => Some(crate::Status::Sleeping),
+                sys::MV_PROCESS_FROZEN => Some(crate::Status::Frozen),
+                _ => None,
+            };
+            status.map(|status| crate::CurrentProcessStats {
+                id: info.id,
+                parent: info.parent,
+                type_id: info.type_id,
+                status,
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    Ok(crate::DebugStats {
+        runtime: crate::RuntimeStats {
+            id: format!(
+                "{:016x}{:016x}{:016x}",
+                core.runtime.high, core.runtime.low, core.runtime.sequence
+            ),
+            time_ms: core.monotonic_time_ms,
+            timestamp_available: core.timestamp_available != 0,
+        },
+        tick: crate::TickStats {
+            planned: core.planned_ticks,
+            actual: core.actual_ticks,
+        },
+        processes: crate::ProcessStats {
+            total: core.live_processes,
+            running: core.running_processes,
+            sleeping: core.sleeping_processes,
+            frozen: core.frozen_processes,
+        },
+        process,
+        scheduler: crate::SchedulerStats {
+            spawned: core.successful_publications,
+            terminated: core.logical_deaths,
+            native_callbacks: core.native_callbacks,
+            planned_ticks: core.planned_ticks,
+            dropped_ms: core.dropped_seconds * 1000.0,
+        },
+        messages: crate::MessageStats {
+            pending: core.queued_messages,
+        },
+        resources: crate::ResourceStats {
+            managed: core.owned_resources,
+            window,
+            audio,
+        },
+        rendering: (platform.availability & sys::MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE != 0)
+            .then_some(crate::RenderingStats {
+                frames: platform.window_end_calls,
+                retained_commands: (core.availability
+                    & sys::MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE
+                    != 0)
+                    .then_some(core.retained_commands),
+            }),
+    })
+}
+
+fn log_level_native(level: crate::LogLevel) -> i32 {
+    match level {
+        crate::LogLevel::Trace => sys::MV_DIAG_TRACE,
+        crate::LogLevel::Debug => sys::MV_DIAG_DEBUG,
+        crate::LogLevel::Info => sys::MV_DIAG_INFO,
+        crate::LogLevel::Warn => sys::MV_DIAG_WARN,
+        crate::LogLevel::Error => sys::MV_DIAG_ERROR,
+        crate::LogLevel::Off => sys::MV_DIAG_OFF,
+    }
+}
+fn log_level_from_native(level: i32) -> Result<crate::LogLevel, Error> {
+    match level {
+        sys::MV_DIAG_TRACE => Ok(crate::LogLevel::Trace),
+        sys::MV_DIAG_DEBUG => Ok(crate::LogLevel::Debug),
+        sys::MV_DIAG_INFO => Ok(crate::LogLevel::Info),
+        sys::MV_DIAG_WARN => Ok(crate::LogLevel::Warn),
+        sys::MV_DIAG_ERROR => Ok(crate::LogLevel::Error),
+        sys::MV_DIAG_OFF => Ok(crate::LogLevel::Off),
+        other => Err(Error::UnexpectedNative(other)),
+    }
+}
 impl Drop for Game {
     fn drop(&mut self) {
         // Invalidate tokens before destructors run; none can reenter shutdown.
@@ -557,6 +726,23 @@ impl ProcessContext {
     }
     pub fn frame(&self) -> Frame {
         Frame::new()
+    }
+    /// Set the shared context logging threshold from this process.
+    pub fn set_log_level(&self, level: crate::LogLevel) -> Result<(), Error> {
+        diagnostic_set_level(&self.current.inner.runtime, level)
+    }
+    /// Read the shared context logging threshold from this process.
+    pub fn log_level(&self) -> Result<crate::LogLevel, Error> {
+        diagnostic_log_level(&self.current.inner.runtime)
+    }
+    /// Log from this process. Native records include this process ID while its
+    /// callback is active.
+    pub fn log(&self, level: crate::LogLevel, message: &str) -> Result<(), Error> {
+        diagnostic_log(&self.current.inner.runtime, level, message)
+    }
+    /// Copy the same context and platform counters available to `Game::stats`.
+    pub fn stats(&self) -> Result<crate::DebugStats, Error> {
+        diagnostic_stats(&self.current.inner.runtime)
     }
     pub fn position(&self) -> Result<(f64, f64), Error> {
         self.current.position()

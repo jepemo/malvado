@@ -170,6 +170,12 @@ main(int argc, char **argv)
     assert(!mv_sound_load("tests/fixtures/silence.mp3"));
     MvSound *sound = mv_sound_load("tests/fixtures/silence.wav");
     assert(sound && !mv_sound_paused(sound));
+    MvPlatformDiagnosticSnapshot diagnostics = {
+        .size = sizeof(diagnostics), .version = 1
+    };
+    assert(mv_platform_diagnostic_snapshot(&diagnostics) == MV_OK);
+    assert((diagnostics.availability & MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE) != 0);
+    assert(diagnostics.decoded_sound_samples == 1 && diagnostics.sound_instances == 1);
     assert(mv_sound_pause(sound) && !mv_sound_paused(sound));
     assert(mv_sound_set_volume(sound, 0));
     assert(mv_sound_set_volume(sound, 1));
@@ -189,13 +195,28 @@ main(int argc, char **argv)
     assert(mv_sound_stop(copy) && mv_sound_play(copy));
     MvSound *second_copy = mv_sound_clone(copy);
     assert(second_copy && mv_sound_play(second_copy));
+    diagnostics = (MvPlatformDiagnosticSnapshot){
+        .size = sizeof(diagnostics), .version = 1
+    };
+    assert(mv_platform_diagnostic_snapshot(&diagnostics) == MV_OK);
+    assert(diagnostics.decoded_sound_samples == 1 && diagnostics.sound_instances == 2);
     mv_sound_destroy(copy);
     mv_sound_destroy(second_copy);
+    diagnostics = (MvPlatformDiagnosticSnapshot){
+        .size = sizeof(diagnostics), .version = 1
+    };
+    assert(mv_platform_diagnostic_snapshot(&diagnostics) == MV_OK);
+    assert(diagnostics.decoded_sound_samples == 0 && diagnostics.sound_instances == 0);
     assert(!mv_music_load("tests/fixtures/silence.wav", 2));
     assert(!mv_music_load("tests/fixtures/missing.wav", 0));
     assert(!mv_music_load("tests/fixtures/empty.wav", 0));
     MvMusic *music = mv_music_load("tests/fixtures/silence.wav", 1);
     assert(music);
+    diagnostics = (MvPlatformDiagnosticSnapshot){
+        .size = sizeof(diagnostics), .version = 1
+    };
+    assert(mv_platform_diagnostic_snapshot(&diagnostics) == MV_OK);
+    assert(diagnostics.music_streams == 1);
     assert(mv_music_set_volume(music, 0.5f));
     assert(!mv_music_set_volume(music, NAN));
     assert(mv_music_play(music));

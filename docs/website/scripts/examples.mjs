@@ -69,6 +69,18 @@ const examples = {
     directory: 'examples/rand/',
     source: 'roll.lua',
   },
+  'reference-diagnostics': {
+    directory: 'examples/diagnostics/',
+    source: 'logging.lua',
+  },
+  'diagnostics-dashboard': {
+    directory: 'examples/diagnostics/',
+    source: 'dashboard.lua',
+  },
+  'diagnostics-resources': {
+    directory: 'examples/diagnostics/',
+    source: 'resources.lua',
+  },
   ...Object.fromEntries([
     'shapes', 'startup', 'title', 'fades', 'random-seed', 'import-globals',
     'cameras', 'collision', 'world', 'input', 'process-control', 'graphics',

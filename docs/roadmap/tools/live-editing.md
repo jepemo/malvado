@@ -1,5 +1,8 @@
 # malvado-gui live editing, scenes and reload
 
+See the [diagnostics proposal](diagnostics.md) for profiling and bounded copied
+inventory, and the [runtime protocol](runtime-protocol.md) for local opt-in IPC.
+
 Status: future planning only. No external runtime service, editor transport,
 scene format or reload API is implemented by this proposal. Existing runner
 hooks do not provide a general external editing service. Milestones below are

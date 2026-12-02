@@ -1,5 +1,8 @@
 # Process benchmark
 
+See the [diagnostics benchmark](diagnostics/README.md) for logging throughput
+measurements and their limits.
+
 This benchmark creates 100 Lua processes. Each process yields 60 times. A monitor process waits for all workers to finish. It prints the time to create workers and the time from the end of creation until they finish. The run time includes scheduling, Lua resumes, worker cleanup, and the monitor. It does not measure rendering, audio, memory, or CPU time separately.
 
 Build the headless debug runtime and run it from the repository root:

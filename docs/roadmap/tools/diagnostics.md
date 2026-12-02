@@ -1,5 +1,10 @@
 # Runtime diagnostics and process timing
 
+This proposal is not an implementation plan with assigned release numbers.
+Current logging and copied counters are documented in the
+[delivered API guide](../../api/diagnostics.md). The present C, headless,
+Rust, and LuaLS checks do not imply that these future workstreams are shipped.
+
 Status: future proposal coordinated with [#47](https://github.com/jepemo/malvado/issues/47),
 [the #98 GUI proposal](https://github.com/jepemo/malvado/issues/98), and
 [GUI G2](gui.md#g2-process-instrumentation). The two issue histories use
@@ -27,6 +32,128 @@ first activation, regular activation, cleanup and error. Show count, last,
 mean and maximum duration with bounded history. A snapshot should include its
 tick, runtime session, source identity where known, age and stale state. Keep
 per-process detail bounded; aggregate by type for larger populations.
+
+## Proposed workstreams (numbering follows #47)
+
+These are separate proposals. The names DBG2–DBG5 preserve the #47 source
+labels only; another history assigns those labels differently. No phase is
+approved, scheduled, or assigned a release number here.
+
+### DBG2 — process profiling
+
+- **Goal/use:** Find expensive activations and understand tick cost without
+  confusing cadence, idle time, or paused time with execution.
+- **Provisional API direction:** Opt-in profiler configuration and copied
+  snapshots with bounded aggregates by process type plus a small selected
+  process view. Include count, last, mean, maximum, completed/in-flight state,
+  phase, tick and runtime identity. Profiling is disabled by default; disabled
+  mode should not take timestamps or allocate.
+- **Languages:** C owns instrumentation and copied records. Lua and Rust should
+  read the same snapshot with idiomatic types; optional scoped handles may
+  select a process. Do not copy timing policy into bindings.
+- **Dependencies/ownership:** Stable runtime identity and process lifetime;
+  phase definitions; owner-thread snapshot APIs; safe-point collection; bounded
+  storage not retained by process handles.
+- **Accuracy/limits:** Distinguish wall and CPU time, first activation, regular
+  activation, cleanup/error and runner phases. Wall time includes waits. CPU
+  time is optional and platform-dependent. Cadence checks are not execution.
+- **Performance/platform:** Measure timestamp and aggregation overhead on each
+  supported platform. Define a numeric overhead budget before enabling any
+  instrumentation, and verify disabled mode is effectively free.
+- **Privacy/open decisions:** Decide whether source locations or labels are
+  opt-in; do not capture game fields. Decide selected-process retention and
+  whether CPU clocks are exposed where resolution is poor.
+- **Experiment/acceptance:** Compare profiling off/on under a repeatable process
+  workload. Inject slow callbacks and cadence gaps. Verify identity survives
+  snapshot transport, dead processes do not become live, aggregates stay within
+  fixed bounds, phases and units are correct, and overhead meets a published
+  measured budget.
+
+### DBG3 — authoritative visual debug overlays
+
+- **Goal/use:** Show where runtime objects actually are and how the engine sees
+  them, without changing simulation or collisions.
+- **Provisional API direction:** Explicit read-only overlay toggles and a
+  backend-neutral copied visual description for process bounds/collider
+  geometry, cameras/viewports/clips, and visible-state causes. Draw overlays in
+  a separate diagnostic pass; never mutate game objects.
+- **Languages:** Core C supplies geometry and camera state. Lua and Rust provide
+  opt-in controls or inspectors over the same authoritative data; avoid a
+  second collision or camera implementation.
+- **Dependencies/ownership:** Existing geometry, collision and camera contracts;
+  copied snapshots; render safe points; platform-independent data with optional
+  graphics presentation.
+- **Accuracy/limits:** Include transformed collider geometry, camera projection
+  and clipping, and actual visible/hidden state (sleeping, frozen, culled or
+  otherwise suppressed where known). Label unknown visibility causes rather
+  than infer them. Must not report intended geometry as actual geometry.
+- **Performance/platform:** Disabled by default. Bound copied shape counts and
+  draw cost. Headless tests validate geometry/state only; rendered checks need
+  each claimed backend.
+- **Privacy/open decisions:** Decide which internal visibility causes are
+  stable enough to expose. Overlay data must omit arbitrary Lua fields.
+- **Experiment/acceptance:** Create fixtures with rotated/scaled shapes,
+  multiple cameras, clipping, sleeping/frozen processes and invisible objects.
+  Assert copied geometry matches collision math, overlays do not change
+  snapshots or hit results, counts are bounded, and image checks cover the
+  rendered overlay.
+
+### DBG4 — copied resource inventories
+
+- **Goal/use:** Explain which resource families are live and identify growth,
+  without keeping resources alive or exposing private game data.
+- **Provisional API direction:** Copied inventories grouped by resource type,
+  with stable session-scoped identity, owner/process identity where safe,
+  lifetime/state and bounded optional event rings. Report ring capacity, drops,
+  and staleness explicitly. Inventory and history are separate opt-in choices.
+- **Languages:** C core/platform services provide copied records; Lua/Rust
+  expose typed read-only views. Keep backend-specific details optional.
+- **Dependencies/ownership:** Resource ownership contracts, cleanup safe points,
+  runtime/process identities, and adapter availability bits. Snapshots must not
+  retain resource handles or trigger destructors.
+- **Accuracy/limits:** Exact current inventory is preferable to inferred
+  allocation logs. Rings may drop records; report drop counts and sequence gaps.
+  Redact paths and game-provided labels by default or use explicit redaction.
+- **Performance/platform:** Bounded allocation-free capture where possible;
+  fixed ring sizes and sampling limits. Platform services may report only their
+  own allocations. Headless must report unavailable scopes, not fake zeros.
+- **Privacy/open decisions:** Choose default path/label redaction, identity
+  stability, ring sizes and whether history is enabled per run.
+- **Experiment/acceptance:** Exercise load/share/transfer/release and process
+  cleanup across resource families. Verify exact live counts, no extra retain,
+  no use-after-free, bounded memory, visible drop counts on overflow, and
+  redaction in exported records.
+
+### DBG5 — external tool integration
+
+- **Goal/use:** Let a local editor observe diagnostics and request explicitly
+  permitted controls while preserving the runner as the sole scheduler.
+- **Provisional API direction:** Versioned local IPC, opt-in per run, capability
+  negotiation and copied snapshots/commands. No default network listener and
+  no remote evaluation of C, Lua or Rust code. Process control and live editing
+  remain separate permission-gated capabilities.
+- **Languages:** Runner/core define identity and safe-point command execution;
+  C/Lua/Rust runtimes expose only shared capabilities. GUI is a client, not a
+  second engine path.
+- **Dependencies/ownership:** DBG2/DBG3/DBG4 data contracts as selected, runner
+  ownership, runtime-protocol framing, GUI permissions, and bounded message
+  handling. Commands execute at safe points, including a defined safe point
+  while paused; they never run inside arbitrary callbacks.
+- **Identity/safety:** Runtime session and process identity must prevent stale
+  keys from selecting a new process. Bound key and client lifetimes, reject
+  stale sessions, authenticate local peers where supported, and negotiate
+  permissions/capabilities. No remote eval and no default network listener.
+- **Performance/platform:** No blocking game tick on client reads. Bound queues,
+  payloads and clients. Select a local transport that works on target platforms;
+  unsupported platforms expose the capability as unavailable.
+- **Privacy/open decisions:** Choose pipe/socket transport, peer permission
+  model, release-build defaults, and which data needs redaction. Resolve paused
+  command semantics and stale key response before protocol freeze.
+- **Experiment/acceptance:** Test opt-in/off behavior, permissions, malformed
+  and oversized messages, stale runtime/process keys, paused safe-point
+  commands, disconnect/reconnect, queue overflow and shutdown. Confirm no
+  default listener, no game-thread blocking, no remote eval, and no mutation
+  outside authorized safe points.
 
 Publish an independent bounded in-flight record before each process activation
 and host-loop phase. Include runtime session, process identity when applicable,

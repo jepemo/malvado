@@ -31,6 +31,7 @@ typedef struct {
     void *(*detach)(MvContextComposition *, MvContext *, MvProcessId);
     void (*release)(void *);
     void (*retire_late)(MvContextComposition *, MvProcessId);
+    uint64_t (*retained_commands)(MvContextComposition *);
 } MvPresentationHooks;
 
 struct MvContextComposition {

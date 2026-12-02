@@ -76,6 +76,13 @@ retire_late(MvContextComposition *composition, MvProcessId id)
     malvado_text_service_retire(state->text, id);
 }
 
+static uint64_t
+retained_commands(MvContextComposition *composition)
+{
+    Presentation *state = composition->presentation;
+    return state ? malvado_draw_service_command_count(state->draw) : 0;
+}
+
 static void
 stop_presentation(MvContextComposition *composition)
 {
@@ -93,6 +100,7 @@ static const MvPresentationHooks presentation_hooks = {
     .detach = detach,
     .release = release,
     .retire_late = retire_late,
+    .retained_commands = retained_commands,
 };
 
 static MvResult

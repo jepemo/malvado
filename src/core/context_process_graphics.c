@@ -95,6 +95,16 @@ end_tick(MvContextComposition *state, MvContext *ctx, uint64_t tick)
     return malvado_graphics_advance(state->graphics, ctx, tick);
 }
 
+static int
+retained_commands(MvContext *ctx, uint64_t *out)
+{
+    MvContextComposition *state = malvado_context_composition(ctx);
+    if (!state || !state->presentation_hooks || !state->presentation_hooks->retained_commands || !out)
+        return 0;
+    *out = state->presentation_hooks->retained_commands(state);
+    return 1;
+}
+
 static void
 teardown(MvContextComposition *state)
 {
@@ -107,6 +117,7 @@ static const MvContextLifecycle lifecycle = {
     .retire_late = retire_late,
     .end_tick = end_tick,
     .teardown = teardown,
+    .retained_commands = retained_commands,
 };
 
 MvContext *

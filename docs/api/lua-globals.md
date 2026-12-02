@@ -252,6 +252,16 @@ See the [Malvado palette](drawing.md#malvado-palette) for channel values.
 | `PURPLE` | `mv.colors.PURPLE` |
 | `PINK` | `mv.colors.PINK` |
 | `BROWN` | `mv.colors.BROWN` |
+| `log` | `mv.log` |
+| `set_log_level` | `mv.set_log_level` |
+| `log_level` | `mv.log_level` |
+| `debug_stats` | `mv.debug_stats` |
+| `LOG_TRACE` | `mv.LOG_TRACE` |
+| `LOG_DEBUG` | `mv.LOG_DEBUG` |
+| `LOG_INFO` | `mv.LOG_INFO` |
+| `LOG_WARN` | `mv.LOG_WARN` |
+| `LOG_ERROR` | `mv.LOG_ERROR` |
+| `LOG_OFF` | `mv.LOG_OFF` |
 
 ## Module-only functions
 

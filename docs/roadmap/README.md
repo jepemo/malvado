@@ -16,6 +16,8 @@ not have a proposal document yet.
 | [Gameplay](gameplay/) | [Physics](gameplay/physics.md), [Spatial attachments](gameplay/spatial-attachments.md), [Input](gameplay/input.md), [Audio](gameplay/audio.md), [Timelines](gameplay/timelines.md), [Localization](gameplay/localization.md), [Observers](gameplay/observers.md) | Proposals; #36/#38 coordinate physics and attachments; #42 input, #40 audio and #41 timing remain pending. |
 | [Assets](assets/) | [Asset formats](assets/asset-formats.md), [Scenes and prefabs](assets/scenes-and-prefabs.md) | Proposals; #39, #44, #45 coordinate persistence, archives, dynamic libraries, and video. |
 | [Tools](tools/) | [External tool integration](tools/external-tool-integration.md), [GUI](tools/gui.md), [Live editing](tools/live-editing.md), [Runtime protocol](tools/runtime-protocol.md), [Diagnostics](tools/diagnostics.md), [Project tools](tools/project-tools.md) | Proposals/research; #47 coordinates instrumentation and diagnostics. #85 live editing; #93/#55/#54 project tools; #98 examples/GUI. |
+
+Current shipped counters and logging are in the [diagnostics API guide](../api/diagnostics.md); future work remains a proposal.
 | [Platforms](platforms/) | [WebAssembly](platforms/webassembly.md) | Proposal; validate platform capability before scheduling. |
 | Examples | [Examples and minigames](examples.md) | Proposal; #98 coordinates with GUI. |
 

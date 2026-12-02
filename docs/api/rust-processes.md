@@ -40,6 +40,11 @@ the window closes, the player presses Escape, a process calls `p.quit()`, or all
 processes end. See [managed and manual windows](rust-window.md) for service
 ownership and main-thread requirements.
 
+Use the process's `ProcessContext` for `log`, `log_level`, `set_log_level`, and
+`stats`. These methods read and update the same context state as `Game`; a log
+written during a callback includes that process's ID. See the
+[diagnostics guide](diagnostics.md#rust-api) for counter scopes and limits.
+
 Pass arguments through a closure such as `game.spawn(move |p| enemy(p, x, y))`.
 Use `game.spawn_with(options, worker)` to specify non-default priority,
 cadence, or a native type ID. The scheduler decides activation order using

@@ -13,6 +13,7 @@
  * See LICENSE for details.
  */
 #include "malvado/malvado.h"
+#include "malvado/platform.h"
 #include "malvado/collision.h"
 #include "malvado/camera.h"
 #include "malvado/animation.h"
@@ -29,6 +30,11 @@ _Static_assert(_Generic(&mv_context_destroy, void (*)(MvContext *): 1, default: 
 _Static_assert(_Generic(&mv_context_runtime_id, MvResult (*)(MvContext *, MvRuntimeId *): 1, default: 0), "mv_context_runtime_id signature");
 _Static_assert(_Generic(&mv_context_advance, MvResult (*)(MvContext *, double, unsigned *): 1, default: 0), "mv_context_advance signature");
 _Static_assert(_Generic(&mv_context_ticks, uint64_t (*)(const MvContext *): 1, default: 0), "mv_context_ticks signature");
+_Static_assert(_Generic(&mv_diagnostic_set_level, MvResult (*)(MvContext *, MvDiagnosticLevel): 1, default: 0), "mv_diagnostic_set_level signature");
+_Static_assert(_Generic(&mv_diagnostic_get_level, MvResult (*)(MvContext *, MvDiagnosticLevel *): 1, default: 0), "mv_diagnostic_get_level signature");
+_Static_assert(_Generic(&mv_diagnostic_log, MvResult (*)(MvContext *, MvDiagnosticLevel, MvDiagnosticOrigin, const void *, size_t): 1, default: 0), "mv_diagnostic_log signature");
+_Static_assert(_Generic(&mv_diagnostic_snapshot, MvResult (*)(MvContext *, MvDiagnosticSnapshot *): 1, default: 0), "mv_diagnostic_snapshot signature");
+_Static_assert(_Generic(&mv_platform_diagnostic_snapshot, MvResult (*)(MvPlatformDiagnosticSnapshot *): 1, default: 0), "mv_platform_diagnostic_snapshot signature");
 _Static_assert(_Generic(&mv_context_dropped_seconds, double (*)(const MvContext *): 1, default: 0), "mv_context_dropped_seconds signature");
 _Static_assert(_Generic(&mv_cadence_step, int (*)(MvCadence *, unsigned): 1, default: 0), "mv_cadence_step signature");
 _Static_assert(_Generic(&mv_process_spawn, MvResult (*)(MvContext *, uint64_t, int64_t, MvProcessStep, MvProcessDestroy, void *, uint64_t *): 1, default: 0), "mv_process_spawn signature");
@@ -148,6 +154,33 @@ int main(void) {
     printf("%zu ", offsetof(MvProcessHandleInfo, alive));
     printf("%zu ", offsetof(MvProcessHandleInfo, process));
     printf("%zu ", offsetof(MvProcessHandleInfo, reason));
+    printf("%zu %zu ", sizeof(MvDiagnosticSnapshot), _Alignof(MvDiagnosticSnapshot));
+    printf("%zu %zu %zu ", offsetof(MvDiagnosticSnapshot, size),
+           offsetof(MvDiagnosticSnapshot, runtime), offsetof(MvDiagnosticSnapshot, planned_ticks));
+    printf("%zu %zu %zu %zu %zu %zu ", offsetof(MvDiagnosticSnapshot, dropped_seconds),
+           offsetof(MvDiagnosticSnapshot, queued_messages), offsetof(MvDiagnosticSnapshot, retained_commands),
+           offsetof(MvDiagnosticSnapshot, callback_active), offsetof(MvDiagnosticSnapshot, timestamp_available),
+           offsetof(MvDiagnosticSnapshot, availability));
+    printf("%zu %zu ", sizeof(MvPlatformDiagnosticSnapshot), _Alignof(MvPlatformDiagnosticSnapshot));
+    printf("%zu %zu %zu %zu %zu %zu %zu %zu ",
+           offsetof(MvPlatformDiagnosticSnapshot, availability),
+           offsetof(MvPlatformDiagnosticSnapshot, window_end_calls),
+           offsetof(MvPlatformDiagnosticSnapshot, textures), offsetof(MvPlatformDiagnosticSnapshot, fonts),
+           offsetof(MvPlatformDiagnosticSnapshot, decoded_sound_samples),
+           offsetof(MvPlatformDiagnosticSnapshot, music_streams),
+           offsetof(MvPlatformDiagnosticSnapshot, sound_instances),
+           offsetof(MvPlatformDiagnosticSnapshot, reserved));
+    printf("%u %u %u %u %u %u ", (unsigned)MV_DIAG_TRACE, (unsigned)MV_DIAG_DEBUG,
+           (unsigned)MV_DIAG_INFO, (unsigned)MV_DIAG_WARN, (unsigned)MV_DIAG_ERROR,
+           (unsigned)MV_DIAG_OFF);
+    printf("%u %u %u %u %u %u ", (unsigned)MV_DIAG_ORIGIN_HOST,
+           (unsigned)MV_DIAG_ORIGIN_GAME_LUA, (unsigned)MV_DIAG_ORIGIN_GAME_RUST,
+           (unsigned)MV_DIAG_ORIGIN_BINDING, (unsigned)MV_DIAG_ORIGIN_ENGINE,
+           (unsigned)MV_DIAG_ORIGIN_BACKEND);
+    printf("%u %u %u %u ", (unsigned)MV_DIAGNOSTIC_CORE_AVAILABLE,
+           (unsigned)MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE,
+           (unsigned)MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE,
+           (unsigned)MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE);
     _Static_assert(sizeof(MvResult) == sizeof(int), "enum size");
     printf("%u ", (unsigned)MV_OK);
     printf("%u ", (unsigned)MV_INVALID_ARGUMENT);

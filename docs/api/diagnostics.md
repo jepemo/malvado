@@ -1,0 +1,222 @@
+# Runtime diagnostics
+
+This guide describes delivered logging and copied runtime/platform counters. It
+does not describe profiling, live overlays, inventory history, or remote
+control. Those are proposals in the [diagnostics roadmap](../roadmap/tools/diagnostics.md).
+
+## Lua API
+
+The flat functions are available after
+`require("malvado").import_globals()`. Module calls are `mv.log`,
+`mv.set_log_level`, `mv.log_level`, and `mv.debug_stats`. The `mv.debug`
+namespace provides `log`, `set_log_level`, `log_level`, and `stats`. These
+forms share implementations.
+
+Runnable examples in [`examples/diagnostics/`](../../examples/diagnostics/)
+show all log levels and dynamic filters, live scheduler counters, and native
+image ownership with explicit garbage collection. See the shared
+[example guide](../../examples/diagnostics/README.md) for commands, expected
+output, headless behavior, and asset licensing.
+
+```lua
+local mv = require("malvado")
+mv.log("info", "level started")
+mv.set_log_level("warn")
+assert(mv.log_level() == "warn")
+local stats = mv.debug.stats()
+print(stats.tick.actual, stats.processes.total)
+```
+
+```text
+log(level: string, message: string) -> no values
+set_log_level(level: string) -> no values
+log_level() -> string
+debug_stats() -> table
+mv.debug.log(level: string, message: string) -> no values
+mv.debug.set_log_level(level: string) -> no values
+mv.debug.log_level() -> string
+mv.debug.stats() -> table
+```
+
+Record levels are `trace`, `debug`, `info`, `warn`, and `error`; the threshold
+also accepts `off`. Invalid types, arity, levels, or runtime operations raise
+a Lua error. Strings are length-delimited. At most 4096 bytes are examined
+and output is escaped ASCII on stderr. NUL, controls, newline, backslash, and
+non-ASCII bytes are escaped; formatting is never interpreted. Output is best
+effort, may block, and does not report write errors.
+
+The named Lua constants are `LOG_TRACE`, `LOG_DEBUG`, `LOG_INFO`, `LOG_WARN`,
+`LOG_ERROR`, and `LOG_OFF`. They are available as globals after
+`import_globals()`, as fields on the `malvado` module, and as fields on
+`mv.debug`. Use the first five as `log` levels and use `LOG_OFF` only as a
+threshold. Context creation initializes its threshold to INFO. Read the current
+threshold with `log_level()`; filtering is internal and has no separate check
+function. `set_log_level` changes the context threshold; there is no counter
+reset or separate logger initialization call. A call with no context in the C
+API uses the fixed INFO threshold.
+`error`/`LOG_ERROR` is only a severity. It does not terminate the game or
+change control flow.
+
+Each emitted record starts with `[malvado][LEVEL][origin]`, then includes
+`[ms=...]` when a monotonic timestamp is available. Context records also include
+`[ctx=...][tick=...]`, and records written during a process callback include
+`[process=...]`. The message follows a space and ends with a newline. Context,
+tick, and process fields are absent for a no-context call; unavailable time is
+omitted. The native logger writes escaped records to stderr. On Android this
+does not guarantee delivery to Logcat. The logger does not install a global
+raylib log hook.
+
+`debug_stats()` returns a fresh table. Integer counters saturate at Lua's
+maximum integer. `runtime.id` is a 48-character hexadecimal runtime identity;
+`runtime.time_ms` is monotonic milliseconds from an unspecified origin and is
+valid only when `runtime.timestamp_available` is true. `tick.planned` is the
+sum of logical steps returned by successful time-planning calls; it is not the
+number of calls. `tick.actual` counts successful scheduler tick entries,
+including explicit manual ticks. See [runner timing](runner-timing.md) for how
+planned steps differ from executed ticks. `processes` contains `total`,
+`running`, `sleeping`, and `frozen` current counts. `process`, when present,
+contains the active callback's `id`, `parent`, `type`, and `status`. The
+snapshot is taken during the call, so this field describes that callback; it is
+omitted outside a process callback.
+
+`scheduler` contains lifetime
+`spawned`, `terminated`, `native_callbacks`, `planned_ticks`, and `dropped_ms`
+(milliseconds). `messages.pending` and `resources.managed` are current gauges.
+When available, `resources.window` has `textures` and `fonts`; `resources.audio`
+has `decoded_sound_samples`, `music_streams`, and `sound_instances`. These are
+shared platform adapter counts, not counts per context or external backend
+allocations. `rendering.frames` counts completed SDK frame pairs for the open
+window session and resets on successful reopen. `rendering.retained_commands`
+is available only in the standard context. Unavailable scopes are omitted,
+not represented as zero. There is no explicit counter reset. Context counters
+end with context lifetime; platform gauges change with allocation/release.
+All integer counters saturate at their maximum instead of wrapping. A native
+callback is counted once after it returns, including callbacks that return an
+error. Context scheduler counters and current process/message/resource gauges
+are per context. Window and audio gauges are shared platform-service counts;
+frame counts are for the open window session. There are no logical visual
+counts or playing-voice counts: these APIs do not report estimates for them.
+The C snapshot availability bits identify supported scopes. In Rust, optional
+platform scopes are `None` when unavailable. Lua omits unavailable scopes.
+Use the [resource lifetime guide](resource-lifetime.md) to understand who keeps
+an image or draw command alive, and the [process guide](lua-processes.md) for
+sleeping and frozen processes.
+
+## C API
+
+Include `malvado/malvado.h`; include `malvado/platform.h` for platform counts.
+
+```c
+#include <stdio.h>
+#include <malvado/malvado.h>
+#include <malvado/platform.h>
+
+static int report_diagnostics(MvContext *ctx) {
+    MvDiagnosticSnapshot core = {.size = sizeof(core), .version = 1};
+    MvPlatformDiagnosticSnapshot platform = {.size = sizeof(platform), .version = 1};
+    if (mv_diagnostic_set_level(ctx, MV_DIAG_WARN) != MV_OK) return 0;
+    if (mv_diagnostic_log(ctx, MV_DIAG_INFO, MV_DIAG_ORIGIN_HOST,
+                          "ready", 5) != MV_OK) return 0;
+    if (mv_diagnostic_snapshot(ctx, &core) != MV_OK) return 0;
+    if (mv_platform_diagnostic_snapshot(&platform) != MV_OK) return 0;
+    printf("ticks=%llu processes=%llu\n",
+           (unsigned long long)core.actual_ticks,
+           (unsigned long long)core.live_processes);
+    return 1;
+}
+```
+
+```c
+MvResult mv_diagnostic_set_level(MvContext *ctx, MvDiagnosticLevel level);
+MvResult mv_diagnostic_get_level(MvContext *ctx, MvDiagnosticLevel *out);
+MvResult mv_diagnostic_log(MvContext *ctx, MvDiagnosticLevel level,
+                           MvDiagnosticOrigin origin,
+                           const void *bytes, size_t length);
+MvResult mv_diagnostic_snapshot(MvContext *ctx, MvDiagnosticSnapshot *out);
+MvResult mv_platform_diagnostic_snapshot(MvPlatformDiagnosticSnapshot *out);
+```
+
+Severity constants are `MV_DIAG_TRACE`, `MV_DIAG_DEBUG`, `MV_DIAG_INFO`,
+`MV_DIAG_WARN`, `MV_DIAG_ERROR`, and `MV_DIAG_OFF`. Origins are
+`MV_DIAG_ORIGIN_HOST`, `MV_DIAG_ORIGIN_GAME_LUA`,
+`MV_DIAG_ORIGIN_GAME_RUST`, `MV_DIAG_ORIGIN_BINDING`,
+`MV_DIAG_ORIGIN_ENGINE`, and `MV_DIAG_ORIGIN_BACKEND`. Availability bits are
+`MV_DIAGNOSTIC_CORE_AVAILABLE`, `MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE`,
+`MV_PLATFORM_DIAGNOSTIC_WINDOW_AVAILABLE`, and
+`MV_PLATFORM_DIAGNOSTIC_AUDIO_AVAILABLE`.
+
+Set snapshot `size` to the exact structure size and `version` to 1. A bad size
+or version returns `MV_INVALID_ARGUMENT` and leaves output unchanged. Core
+context operations are owner-thread-only and return `MV_BUSY` during shutdown.
+The core snapshot has `runtime`, `planned_ticks`, `actual_ticks`,
+`dropped_seconds`, `successful_publications`, `logical_deaths`,
+`status_changes`, `native_callbacks`, `messages_enqueued`, `messages_received`,
+`live_processes`, `running_processes`, `sleeping_processes`,
+`frozen_processes`, `queued_messages`, `owned_resources`,
+`retained_resource_references`, `retained_commands`, `monotonic_time_ms`,
+`current_process`, `callback_active`, `timestamp_available`, and `availability`.
+Counters saturate at `UINT64_MAX`. The time is monotonic milliseconds from an
+unspecified origin. Retained commands are valid only when their availability
+bit is set; selective compositions do not provide this gauge.
+
+The platform snapshot has `availability`, `window_end_calls`, `textures`,
+`fonts`, `decoded_sound_samples`, `music_streams`, and `sound_instances`.
+Unavailable fields have clear availability bits and zero values, including in
+headless builds. Platform counts are shared-service counts, not context counts;
+they represent allocations made by the adapter. `window_end_calls` resets on
+successful window reopen. No explicit reset function exists. Logging has
+bounded 4096-byte input and escaped stderr records. A NULL context uses a fixed
+INFO threshold and is thread-safe; non-NULL context requires its owner thread.
+New contexts start at INFO. A NULL-context log record has no context, tick, or
+process metadata. ERROR is a severity and does not terminate the process.
+Native callback counts increment after each callback returns, including errors.
+Android stderr output has no guaranteed Logcat destination, and Malvado does
+not install a global raylib log hook. The snapshot does not estimate logical
+visual objects or playing voices; those counts are not exposed.
+
+## Rust API
+
+These calls use the headless-compatible Rust gameplay API; no graphics feature
+is needed for core stats.
+
+```rust
+use malvado::{Game, LogLevel};
+
+let game = Game::new()?;
+game.set_log_level(LogLevel::Warn)?;
+game.log(LogLevel::Info, "ready")?;
+let stats = game.stats()?;
+println!("{} ticks", stats.tick.actual);
+Ok::<(), malvado::Error>(())
+```
+
+`LogLevel` variants are `Trace`, `Debug`, `Info`, `Warn`, `Error`, and `Off`.
+`Game` provides `set_log_level`, `log_level`, `log`, and `stats`, returning
+`Result`. `DebugStats` contains copied runtime, tick, process, scheduler,
+message, resource, and rendering values. Platform scopes are `Option` values
+when available; builds without graphics report no platform services. `log`
+accepts UTF-8 text. These calls are owner-thread-bound and do not reset counters.
+`ProcessContext` provides the same `set_log_level`, `log_level`, `log`, and
+`stats` operations by calling the same native-backed helpers as `Game`. Use
+these in a process callback; the callback runs as a native process and cannot
+borrow its owning `Game`. A process log includes the current process ID, and
+`ProcessContext::stats()` reports that process while the callback is active.
+The exact signatures are:
+
+```rust
+fn set_log_level(&self, level: LogLevel) -> Result<(), Error>
+fn log_level(&self) -> Result<LogLevel, Error>
+fn log(&self, level: LogLevel, message: &str) -> Result<(), Error>
+fn stats(&self) -> Result<DebugStats, Error>
+```
+
+`LogLevel::Off` is valid for the threshold but invalid for a log record.
+`stats()` returns copied values; it does not reset or retain resources.
+
+## Limits
+
+These APIs expose counters and one clock sample. They do not measure
+per-process duration, CPU time, frame latency, rendering cost, or resource
+history. They cannot identify why a tick was slow. See
+[runner timing](runner-timing.md) for logical and wall-clock timing. Further
+profiling and inspection are proposals, not delivered APIs.

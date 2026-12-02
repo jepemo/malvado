@@ -24,5 +24,6 @@ MvDrawService **malvado_process_draw_service_slot(MvContext *ctx);
 void malvado_draw_service_destroy(MvDrawService *service);
 DrawNode *malvado_draw_service_detach(MvDrawService *service, MvProcessId id);
 void malvado_draw_service_release(DrawNode *commands);
+uint64_t malvado_draw_service_command_count(const MvDrawService *service);
 
 #endif

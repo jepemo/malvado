@@ -89,10 +89,68 @@ struct MvProcesses {
     MvProcessId next_id;
     MvRuntimeId runtime_id;
     uint64_t ticks;
+    uint64_t publications, logical_deaths, status_changes, native_callbacks;
+    uint64_t messages_enqueued, messages_received, live_processes, queued_messages;
+    int queued_messages_saturated;
+    uint64_t owned_resources, retained_resource_references;
+    int retained_resource_references_saturated;
+    uint64_t running_processes, sleeping_processes, frozen_processes;
     int busy, closing;
 };
 
+static void sat_inc(uint64_t *value) { if (*value != UINT64_MAX) ++*value; }
+
+static void
+queued_messages_remove(MvProcesses *p, Process *item)
+{
+    if (!p->queued_messages_saturated) {
+        if (p->queued_messages >= item->messages) p->queued_messages -= item->messages;
+        else p->queued_messages = 0;
+    }
+    item->messages = 0;
+}
+
+static uint64_t *
+status_gauge(MvProcesses *p, MvProcessStatus status)
+{
+    switch (status) {
+    case MV_PROCESS_RUNNING: return &p->running_processes;
+    case MV_PROCESS_SLEEPING: return &p->sleeping_processes;
+    case MV_PROCESS_FROZEN: return &p->frozen_processes;
+    }
+    return NULL;
+}
+
+static void
+status_change(MvProcesses *p, Process *item, MvProcessStatus status)
+{
+    if (item->status == status) return;
+    uint64_t *old_gauge = status_gauge(p, item->status);
+    uint64_t *new_gauge = status_gauge(p, status);
+    if (old_gauge && *old_gauge) --*old_gauge;
+    if (new_gauge) sat_inc(new_gauge);
+    item->status = status;
+    sat_inc(&p->status_changes);
+}
+
+static void
+status_remove(MvProcesses *p, Process *item)
+{
+    uint64_t *gauge = status_gauge(p, item->status);
+    if (gauge && *gauge) --*gauge;
+}
+
 static _Atomic uint64_t next_runtime_id = 1;
+static _Thread_local MvContext *callback_context;
+static _Thread_local MvProcessId callback_process;
+
+int
+malvado_diagnostic_callback_process(MvContext *ctx, MvProcessId *process)
+{
+    if (callback_context != ctx || !ctx || !process) return 0;
+    *process = callback_process;
+    return 1;
+}
 
 MvProcesses *mv_processes_create(MvContext *ctx, const MvContextLifecycle *lifecycle,
                                 MvContextComposition *composition)
@@ -355,6 +413,9 @@ unlink_resource(MvResource *resource)
     if (resource->previous) resource->previous->next = resource->next;
     else p->resources = resource->next;
     if (resource->next) resource->next->previous = resource->previous;
+    if (p->owned_resources) --p->owned_resources;
+    if (!p->retained_resource_references_saturated)
+        p->retained_resource_references -= resource->references;
     resource->manager = NULL;
     resource->next = resource->previous = NULL;
 }
@@ -392,6 +453,7 @@ mv_resource_create(MvContext *ctx, const MvProcessRef *owner, void *data,
     resource->next = p->resources;
     if (p->resources) p->resources->previous = resource;
     p->resources = resource;
+    sat_inc(&p->owned_resources);
     *out = resource;
     return MV_OK;
 }
@@ -419,6 +481,12 @@ mv_resource_retain(MvResource *resource)
     if (!resource) return MV_INVALID_ARGUMENT;
     if (resource->references == SIZE_MAX) return MV_OVERFLOW;
     ++resource->references;
+    MvProcesses *p = resource->manager;
+    if (p) {
+        if (p->retained_resource_references == UINT64_MAX)
+            p->retained_resource_references_saturated = 1;
+        else ++p->retained_resource_references;
+    }
     return MV_OK;
 }
 
@@ -427,6 +495,9 @@ mv_resource_release(MvResource *resource)
 {
     if (!resource || !resource->references) return MV_INVALID_ARGUMENT;
     --resource->references;
+    MvProcesses *p = resource->manager;
+    if (p && !p->retained_resource_references_saturated)
+        --p->retained_resource_references;
     if (!resource->references && !resource->owner_reference) free_resource(resource);
     return MV_OK;
 }
@@ -477,12 +548,18 @@ void mv_processes_destroy(MvProcesses *p)
     if (!p) return;
     p->closing = 1;
     for (size_t i = 0; i < p->count; ++i)
-        p->items[i].killed = 1;
+        if (!p->items[i].killed) {
+            p->items[i].killed = 1;
+            sat_inc(&p->logical_deaths);
+            if (p->live_processes) --p->live_processes;
+            status_remove(p, &p->items[i]);
+        }
     for (size_t i = 0; i < p->count; ++i)
         retire_handles(p, &p->items[i]);
     for (size_t i = 0; i < p->count; ++i) {
         MvProcessId id = p->items[i].id;
         MessageNode *node = p->items[i].head;
+        queued_messages_remove(p, &p->items[i]);
         while (node) {
             MessageNode *next = node->next;
             mv_message_release(&node->message);
@@ -565,6 +642,9 @@ static MvResult spawn_related(MvContext *ctx, MvProcessId creator_id, MvProcessI
     if (p->lineage) p->lineage->previous = lineage;
     p->lineage = lineage;
     p->items[p->count++] = item;
+    sat_inc(&p->publications);
+    sat_inc(&p->live_processes);
+    sat_inc(&p->running_processes);
     *id = next;
     return MV_OK;
 }
@@ -624,6 +704,9 @@ MvResult mv_process_send(MvContext *ctx, MvProcessId id, const MvMessage *messag
     else item->head = node;
     item->tail = node;
     item->messages++;
+    sat_inc(&p->messages_enqueued);
+    if (p->queued_messages != UINT64_MAX) ++p->queued_messages;
+    else p->queued_messages_saturated = 1;
     return MV_OK;
 }
 
@@ -639,6 +722,8 @@ MvResult mv_process_receive(MvContext *ctx, MvProcessId id, MvMessage *message)
     item->head = node->next;
     if (!item->head) item->tail = NULL;
     item->messages--;
+    sat_inc(&p->messages_received);
+    if (!p->queued_messages_saturated && p->queued_messages) --p->queued_messages;
     *message = node->message;
     free(node);
     return MV_OK;
@@ -666,14 +751,22 @@ static int descendant(Process *item, MvProcessId id)
 static void kill_owned(MvProcesses *p, MvProcessId id)
 {
     Process *root = find(p, id, 1);
-    if (!root) return;
+    if (!root || root->killed) return;
     root->killed = 1;
+    queued_messages_remove(p, root);
+    sat_inc(&p->logical_deaths);
+    if (p->live_processes) --p->live_processes;
+    status_remove(p, root);
     root->lineage->terminating = 1;
     for (size_t i = 0; i < p->count; ++i) {
         Process *item = &p->items[i];
         if (!item->killed && item->attached && item->lineage->owner &&
             item->lineage->owner->terminating) {
             item->killed = 1;
+            queued_messages_remove(p, item);
+            sat_inc(&p->logical_deaths);
+            if (p->live_processes) --p->live_processes;
+            status_remove(p, item);
             item->lineage->terminating = 1;
         }
     }
@@ -684,9 +777,9 @@ apply_signal(MvProcesses *p, Process *item, MvSignal signal)
 {
     if (item->killed) return;
     switch (signal) {
-    case MV_SIGNAL_SLEEP: item->status = MV_PROCESS_SLEEPING; break;
-    case MV_SIGNAL_FREEZE: item->status = MV_PROCESS_FROZEN; break;
-    case MV_SIGNAL_WAKEUP: item->status = MV_PROCESS_RUNNING; break;
+    case MV_SIGNAL_SLEEP: status_change(p, item, MV_PROCESS_SLEEPING); break;
+    case MV_SIGNAL_FREEZE: status_change(p, item, MV_PROCESS_FROZEN); break;
+    case MV_SIGNAL_WAKEUP: status_change(p, item, MV_PROCESS_RUNNING); break;
     case MV_SIGNAL_KILL: kill_owned(p, item->id); break;
     }
 }
@@ -1166,7 +1259,14 @@ MvResult mv_process_tick(MvContext *ctx)
         MvProcessStep step = item->step;
         MvProcessId id = item->id;
         void *user = item->user;
+        MvContext *previous_context = callback_context;
+        MvProcessId previous_process = callback_process;
+        callback_context = ctx;
+        callback_process = id;
         MvStepResult outcome = step(ctx, id, user);
+        callback_context = previous_context;
+        callback_process = previous_process;
+        sat_inc(&p->native_callbacks);
         /* A callback may spawn and reallocate the array. */
         if (outcome != MV_STEP_YIELD) {
             if (!p->items[slot].killed)
@@ -1188,6 +1288,7 @@ MvResult mv_process_tick(MvContext *ctx)
         MvProcessDestroy destroy = p->items[i].destroy;
         void *user = p->items[i].user;
         MessageNode *node = p->items[i].head;
+        queued_messages_remove(p, &p->items[i]);
         Genealogy *lineage = p->items[i].lineage;
         p->ended[p->ended_count++] = (EndedProcess){p->items[i].id, p->items[i].reason};
         retire_handles(p, &p->items[i]);
@@ -1224,4 +1325,43 @@ MvResult mv_process_tick(MvContext *ctx)
     }
     p->busy = 0;
     return result;
+}
+
+MvResult
+mv_diagnostic_snapshot(MvContext *ctx, MvDiagnosticSnapshot *out)
+{
+    if (!ctx || !out || out->size != sizeof(*out) || out->version != 1)
+        return MV_INVALID_ARGUMENT;
+    MvProcesses *p = mv_context_processes(ctx);
+    if (!p) return MV_INVALID_ARGUMENT;
+    if (p->closing) return MV_BUSY;
+    MvDiagnosticSnapshot snapshot = {0};
+    snapshot.size = sizeof(snapshot);
+    snapshot.version = 1;
+    snapshot.runtime = p->runtime_id;
+    snapshot.planned_ticks = mv_context_ticks(ctx);
+    snapshot.actual_ticks = p->ticks;
+    snapshot.dropped_seconds = mv_context_dropped_seconds(ctx);
+    snapshot.successful_publications = p->publications;
+    snapshot.logical_deaths = p->logical_deaths;
+    snapshot.status_changes = p->status_changes;
+    snapshot.native_callbacks = p->native_callbacks;
+    snapshot.messages_enqueued = p->messages_enqueued;
+    snapshot.messages_received = p->messages_received;
+    snapshot.live_processes = p->live_processes;
+    snapshot.running_processes = p->running_processes;
+    snapshot.sleeping_processes = p->sleeping_processes;
+    snapshot.frozen_processes = p->frozen_processes;
+    snapshot.queued_messages = p->queued_messages;
+    snapshot.owned_resources = p->owned_resources;
+    snapshot.retained_resource_references = p->retained_resource_references;
+    if (malvado_context_retained_commands(ctx, &snapshot.retained_commands)) {
+        snapshot.availability |= MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE;
+    }
+    snapshot.timestamp_available = malvado_monotonic_time_ms(&snapshot.monotonic_time_ms);
+    snapshot.callback_active = callback_context == ctx;
+    snapshot.current_process = snapshot.callback_active ? callback_process : 0;
+    snapshot.availability |= MV_DIAGNOSTIC_CORE_AVAILABLE;
+    *out = snapshot;
+    return MV_OK;
 }

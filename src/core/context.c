@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdatomic.h>
 
 struct MvContext {
     MalvadoClock clock;
@@ -28,6 +29,8 @@ struct MvContext {
     MvProcesses *processes;
     char *game_dir;
     char *assets_dir;
+    atomic_int diagnostic_level;
+    int (*retained_commands)(MvContext *, uint64_t *);
 };
 
 MvContext *
@@ -48,6 +51,8 @@ malvado_context_create(double ticks_per_second, unsigned max_steps, const char *
     }
     ctx->assets_dir = NULL;
     ctx->ticks = 0;
+    atomic_init(&ctx->diagnostic_level, MV_DIAG_INFO);
+    ctx->retained_commands = lifecycle ? lifecycle->retained_commands : NULL;
     ctx->processes = mv_processes_create(ctx, lifecycle, composition);
     if (!ctx->processes) {
         free(ctx->game_dir);
@@ -136,4 +141,24 @@ double
 mv_context_dropped_seconds(const MvContext *ctx)
 {
     return ctx ? ctx->clock.dropped_seconds : 0;
+}
+
+int malvado_context_diagnostic_level(const MvContext *ctx)
+{
+    return ctx ? atomic_load_explicit(&ctx->diagnostic_level, memory_order_relaxed) : MV_DIAG_INFO;
+}
+
+MvResult malvado_context_diagnostic_set_level(MvContext *ctx, MvDiagnosticLevel level)
+{
+    if (!ctx || level < MV_DIAG_TRACE || level > MV_DIAG_OFF) return MV_INVALID_ARGUMENT;
+    if (malvado_process_is_closing(ctx)) return MV_BUSY;
+    atomic_store_explicit(&ctx->diagnostic_level, level, memory_order_relaxed);
+    return MV_OK;
+}
+
+int
+malvado_context_retained_commands(MvContext *ctx, uint64_t *out)
+{
+    if (!ctx || !out || !ctx->retained_commands) return 0;
+    return ctx->retained_commands(ctx, out);
 }

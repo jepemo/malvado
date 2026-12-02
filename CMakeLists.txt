@@ -63,7 +63,7 @@ endif()
 
 add_library(malvado_process_objects OBJECT
   src/core/version.c src/core/clock.c src/core/schedule.c src/core/context.c
-  src/core/game_path.c src/core/process.c src/core/entropy.c)
+  src/core/game_path.c src/core/process.c src/core/entropy.c src/core/diagnostic.c)
 target_include_directories(malvado_process_objects PRIVATE src/include src/core)
 target_compile_definitions(malvado_process_objects PRIVATE MALVADO_VERSION_STRING="${MALVADO_VERSION_STRING}")
 add_library(malvado_process_graphics_objects OBJECT
@@ -602,6 +602,14 @@ else()
   target_link_libraries(platform-wait-test PRIVATE malvado_platform_headless)
 endif()
 add_test(NAME platform_wait COMMAND platform-wait-test)
+
+add_executable(platform-diagnostics-test tests/platform_diagnostics.c)
+if(MALVADO_BUILD_RAYLIB)
+  target_link_libraries(platform-diagnostics-test PRIVATE malvado_platform_raylib)
+else()
+  target_link_libraries(platform-diagnostics-test PRIVATE malvado_platform_headless)
+endif()
+add_test(NAME platform_diagnostics COMMAND platform-diagnostics-test)
 set_tests_properties(platform_wait PROPERTIES TIMEOUT 15)
 if(NOT MALVADO_BUILD_RAYLIB)
   add_executable(platform-time-test tests/platform_time.c)
@@ -743,6 +751,9 @@ add_test(NAME c_camera COMMAND camera-test)
 
 add_executable(context-test tests/context.c)
 target_link_libraries(context-test PRIVATE malvado_core)
+add_executable(diagnostics-test tests/diagnostics.c)
+target_link_libraries(diagnostics-test PRIVATE malvado_core)
+add_test(NAME c_diagnostics COMMAND diagnostics-test)
 add_executable(game-asset-directories-test tests/game_asset_directories.c)
 target_link_libraries(game-asset-directories-test PRIVATE malvado_core)
 add_test(NAME c_game_asset_directories COMMAND game-asset-directories-test "${CMAKE_CURRENT_BINARY_DIR}/game dir")
