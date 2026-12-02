@@ -1,7 +1,9 @@
 # malvado-gui live editing, scenes and reload
 
-See the [diagnostics proposal](diagnostics.md) for profiling and bounded copied
-inventory, and the [runtime protocol](runtime-protocol.md) for local opt-in IPC.
+See the [diagnostics roadmap](diagnostics.md) for profiling and bounded copied
+inventory. Live editing can reuse the local opt-in [DBG3 protocol](runtime-protocol.md)
+through [DBG6 GUI integration](diagnostics.md#dbg6--gui-integration). The DBG3
+CLI console does not depend on these editing milestones.
 
 Status: future planning only. No external runtime service, editor transport,
 scene format or reload API is implemented by this proposal. Existing runner

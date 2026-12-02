@@ -1,7 +1,7 @@
 # Visual properties, effects and shaders
 
 Authoritative debug overlays are a separate future workstream in the
-[diagnostics proposal](../tools/diagnostics.md#dbg3--authoritative-visual-debug-overlays).
+[DBG2 diagnostics proposal](../tools/diagnostics.md#dbg2--visual-debug-overlay).
 
 Status: future proposal. Nothing on this page is implemented or assigned a
 release. The [roadmap promotion rule](../README.md#promotion-into-a-release) applies:

@@ -13,6 +13,9 @@
  * See LICENSE for details.
  */
 #include "malvado/platform.h"
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <assert.h>
 #include <string.h>
 

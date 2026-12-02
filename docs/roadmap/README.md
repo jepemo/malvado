@@ -15,11 +15,11 @@ not have a proposal document yet.
 | [Graphics](graphics/) | [Visual effects](graphics/visual-effects.md), [Graphics modes](graphics/graphics-modes.md) | Proposals; #35 coordinates graphics candidates A2–A5. |
 | [Gameplay](gameplay/) | [Physics](gameplay/physics.md), [Spatial attachments](gameplay/spatial-attachments.md), [Input](gameplay/input.md), [Audio](gameplay/audio.md), [Timelines](gameplay/timelines.md), [Localization](gameplay/localization.md), [Observers](gameplay/observers.md) | Proposals; #36/#38 coordinate physics and attachments; #42 input, #40 audio and #41 timing remain pending. |
 | [Assets](assets/) | [Asset formats](assets/asset-formats.md), [Scenes and prefabs](assets/scenes-and-prefabs.md) | Proposals; #39, #44, #45 coordinate persistence, archives, dynamic libraries, and video. |
-| [Tools](tools/) | [External tool integration](tools/external-tool-integration.md), [GUI](tools/gui.md), [Live editing](tools/live-editing.md), [Runtime protocol](tools/runtime-protocol.md), [Diagnostics](tools/diagnostics.md), [Project tools](tools/project-tools.md) | Proposals/research; #47 coordinates instrumentation and diagnostics. #85 live editing; #93/#55/#54 project tools; #98 examples/GUI. |
+| [Tools](tools/) | [External tool integration](tools/external-tool-integration.md), [GUI](tools/gui.md), [Live editing](tools/live-editing.md), [Runtime protocol](tools/runtime-protocol.md), [Diagnostics](tools/diagnostics.md), [Project tools](tools/project-tools.md) | #47 logging and statistics; #98 visual debug overlay; #85 live editing; #93/#55/#54 project tools. |
 
 Current shipped counters and logging are in the [diagnostics API guide](../api/diagnostics.md); future work remains a proposal.
 | [Platforms](platforms/) | [WebAssembly](platforms/webassembly.md) | Proposal; validate platform capability before scheduling. |
-| Examples | [Examples and minigames](examples.md) | Proposal; #98 coordinates with GUI. |
+| Examples | [Examples and minigames](examples.md) | Proposal; the visual debug overlay (#98) supports collision examples. |
 
 ## Cross-domain proposals and evaluations
 
@@ -63,7 +63,7 @@ renamed to [E1: live inspection and built-in property editing](tools/live-editin
 | Issue | Topic mapping |
 | --- | --- |
 | #110–112 | Modular architecture and modular experiments |
-| #98 | Examples and GUI |
+| #98 | [DBG2 visual debug overlay](tools/diagnostics.md#dbg2--visual-debug-overlay) |
 | #93, #55, #54 | Project tools |
 | #85 | Live editing |
 | #47 | GUI process instrumentation; live editing; diagnostics (pending coordination) |
