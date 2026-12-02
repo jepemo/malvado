@@ -1,6 +1,7 @@
 ---
 import { Code } from 'astro:components';
 import CodeShowcase from '../components/CodeShowcase.astro';
+import CopyButton from '../components/CopyButton.astro';
 import ProcessField from '../components/ProcessField.astro';
 import '../styles/home.css';
 import helloWorld from '../../../../examples/helloworld/main.lua?raw';
@@ -21,6 +22,7 @@ const examples = [
 const sdkVersion = version || stable || prerelease;
 const installCommand = `curl -fsSL https://malvado.dev/install.sh | bash -s -- --version ${sdkVersion}`;
 const releaseUrl = `${repository}/releases/tag/v${sdkVersion}`;
+const installGuide = `${base}docs/start/installation/`;
 const nav = [
   { label: 'Docs', href: `${base}docs/` },
   { label: 'Examples', href: `${base}docs/examples/` },
@@ -37,11 +39,13 @@ const nav = [
          ThemeProvider, so the preference is shared with the docs pages. -->
     <script is:inline>
       (() => {
-        const stored = localStorage.getItem('starlight-theme');
-        const theme =
-          stored ||
-          (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-        document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+        try {
+          const stored = localStorage.getItem('starlight-theme');
+          const theme = stored === 'light' || stored === 'dark' ? stored : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+        } catch {
+          document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
       })();
     </script>
     <meta name="description" content={description} />
@@ -63,16 +67,19 @@ const nav = [
         <div class="header-nav">
           <nav aria-label="Main navigation">
             {nav.map((item) => <a href={item.href}>{item.label}</a>)}
-            <a class="nav-github" href={repository} aria-label="GitHub">
-              <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-            </a>
           </nav>
-          <div class="theme-select" role="group" aria-label="Theme">
-            <button type="button" data-theme-option="light" aria-pressed="false">Light</button>
-            <button type="button" data-theme-option="dark" aria-pressed="false">Dark</button>
-            <button type="button" data-theme-option="auto" aria-pressed="true">System</button>
-          </div>
         </div>
+        <button type="button" class="icon-control theme-toggle" data-theme-toggle aria-label="Switch theme">
+          <svg class="theme-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg>
+          <svg class="theme-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20.5 15A9 9 0 0 1 9 3.5 9 9 0 1 0 20.5 15Z"/></svg>
+        </button>
+        <a class="icon-control nav-github" href={repository} aria-label="GitHub">
+              <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        </a>
+        <details class="mobile-nav">
+          <summary class="icon-control" aria-label="Main navigation"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></summary>
+          <nav class="mobile-menu" aria-label="Main navigation">{nav.map((item) => <a href={item.href}>{item.label}</a>)}</nav>
+        </details>
       </div>
     </header>
     <main id="main">
@@ -94,19 +101,15 @@ const nav = [
         <div class="shell install-grid">
           <div>
             <h2 id="install-title">Install Malvado</h2>
-            <p class="section-lead">Get started with Malvado in seconds. The installer downloads a prebuilt SDK, verifies its SHA-256 checksum and prepares the <code>malvado</code> command. No compiler or repository checkout is needed.</p>
+            <p class="section-lead">Install Malvado with a single command.</p>
+            <p class="section-note">macOS (Apple Silicon) and Linux (x86_64). For Windows, see the <a href={installGuide}>installation guide</a>.</p>
+            {sdkVersion !== stable && <p class="section-note">Requires an SDK from <a href={releaseUrl}>release {sdkVersion}</a>.</p>}
           </div>
-          <div class="terminal" data-copy-block>
-            <div class="terminal-bar">
-              <span class="terminal-label">bash</span>
-              <button type="button" class="code-copy" data-copy>Copy</button>
-            </div>
+          <div class="terminal" data-copy-block data-install-command>
             <Code code={installCommand} lang="bash" themes={{ light: 'github-light', dark: 'github-dark' }} defaultColor={false} />
+            <CopyButton label="Copy install command" />
           </div>
         </div>
-        <p class="section-note shell">This command installs Malvado <strong>{sdkVersion}</strong> when its SDK is available. Requires macOS arm64 or Linux x86_64. On Windows,
-          download the matching SDK from the <a href={releaseUrl}>GitHub release</a>.
-          See the <a href={`${base}docs/start/installation/`}>installation guide</a> for setup.</p>
       </section>
       <section class="section features" aria-labelledby="why-title">
         <div class="shell">
@@ -144,17 +147,12 @@ const nav = [
       </div>
     </footer>
     <script>
-      for (const button of document.querySelectorAll('[data-copy]')) {
-        button.addEventListener('click', async () => {
-          const block = button.closest('[data-copy-block]');
-          const code = block ? block.querySelector('pre code')?.textContent ?? '' : '';
-          try {
-            await navigator.clipboard.writeText(code);
-            button.textContent = 'Copied!';
-          } catch {
-            button.textContent = 'Press Ctrl/⌘ + C';
-          }
-          setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+      for (const disclosure of document.querySelectorAll('.mobile-nav')) {
+        if (!(disclosure instanceof HTMLDetailsElement)) continue;
+        disclosure.addEventListener('keydown', (event) => {
+          if (event.key !== 'Escape' || !disclosure.open) return;
+          disclosure.open = false;
+          disclosure.querySelector('summary')?.focus();
         });
       }
     </script>
@@ -163,40 +161,34 @@ const nav = [
       // same storage key, same 'light' | 'dark' | '' (System) values.
       {
         const storageKey = 'starlight-theme';
-        const group = document.querySelector('.theme-select');
-        const buttons = group
-          ? Array.from(group.querySelectorAll('button[data-theme-option]'))
-          : [];
         const media = matchMedia('(prefers-color-scheme: light)');
+        const toggle = document.querySelector('[data-theme-toggle]');
 
         const parse = (value) => (value === 'light' || value === 'dark' ? value : 'auto');
         const load = () => {
           try { return parse(localStorage.getItem(storageKey)); } catch { return 'auto'; }
         };
         const systemTheme = () => (media.matches ? 'light' : 'dark');
-        const apply = (theme) => {
-          document.documentElement.dataset.theme = theme === 'auto' ? systemTheme() : theme;
+        let preference = load();
+        const apply = () => {
+          const effective = preference === 'auto' ? systemTheme() : preference;
+          document.documentElement.dataset.theme = effective;
+          const label = `Switch to ${effective === 'light' ? 'dark' : 'light'} theme`;
+          toggle?.setAttribute('aria-label', label);
+          toggle?.setAttribute('title', label);
         };
-        const mark = (theme) => {
-          for (const button of buttons) {
-            button.setAttribute('aria-pressed', String(button.dataset.themeOption === theme));
-          }
-        };
-        const select = (theme) => {
-          try { localStorage.setItem(storageKey, theme === 'auto' ? '' : theme); } catch {}
-          apply(theme);
-          mark(theme);
-        };
-
-        for (const button of buttons) {
-          button.addEventListener('click', () => select(parse(button.dataset.themeOption)));
-        }
-        // Follow OS scheme changes while System is selected.
-        media.addEventListener('change', () => {
-          if (load() === 'auto') apply('auto');
+        toggle?.addEventListener('click', () => {
+          preference = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+          try { localStorage.setItem(storageKey, preference); } catch {}
+          apply();
         });
-        // The inline head script already resolved data-theme; sync the buttons.
-        select(load());
+        const sync = () => { preference = load(); apply(); };
+        media.addEventListener('change', () => { if (preference === 'auto') apply(); });
+        window.addEventListener('storage', (event) => {
+          if (event.key === storageKey || event.key === null) sync();
+        });
+        window.addEventListener('pageshow', (event) => { if (event.persisted) sync(); });
+        apply();
       }
     </script>
   </body>

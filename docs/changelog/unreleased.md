@@ -8,6 +8,10 @@
 
 ## Changed
 
+- The landing page adapts its header, hero, code examples and install command to
+  narrow screens. The mobile menu and theme control support keyboard use, and
+  code copy reports success or failure. The example panels keep their source
+  text intact while wrapping long lines.
 - The installed C SDK now provides selective `Malvado::process` and
   `Malvado::process_graphics` targets alongside the self-contained standard
   `Malvado::core`. The graphics profile adds animation and collision, not

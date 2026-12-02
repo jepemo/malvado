@@ -10,8 +10,8 @@ C, or experimental Rust to write a game.
 
 Use the installer on macOS arm64 (Apple silicon) or Linux x86_64. You need
 an internet connection, Bash, curl, tar, and a SHA-256 tool such as
-`shasum` or `sha256sum`. The prebuilt SDK creates, checks and runs Lua games
-without a compiler, Cargo or rustc.
+`shasum` or `sha256sum`. You do not need a repository checkout. The prebuilt
+SDK creates, checks and runs Lua games without a compiler, Cargo or rustc.
 
 ```sh
 curl -fsSL https://malvado.dev/install.sh | bash
