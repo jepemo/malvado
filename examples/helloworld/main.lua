@@ -16,8 +16,6 @@ local HelloWorld = process(function()
 end)
 
 start(
-  function()
-    HelloWorld()
-  end,
+  function() HelloWorld() end,
   {title = "Hello world"}
 )

@@ -24,7 +24,7 @@ const current = Math.max(0, examples.findIndex((example) => example.id === defau
     </div>
     <div class="code-panels">
     {examples.map((example, index) => (
-      <div role="tabpanel" id={`panel-${example.id}`} aria-labelledby={`tab-${example.id}`} data-active={index === current ? '' : undefined} aria-hidden={index !== current ? 'true' : 'false'} inert={index !== current} tabindex="0">
+      <div role="tabpanel" id={`panel-${example.id}`} aria-labelledby={`tab-${example.id}`} data-size-reference={index === current ? '' : undefined} data-active={index === current ? '' : undefined} aria-hidden={index !== current ? 'true' : 'false'} inert={index !== current} tabindex="0">
         <Code code={example.code} lang={lang} themes={{ light: 'github-light', dark: 'github-dark' }} defaultColor={false} />
       </div>
     ))}

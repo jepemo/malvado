@@ -237,6 +237,7 @@ completed implementation reports.
 - Organize the selected teaching catalog by topic. Each selected example must have aligned C, Lua, and Rust versions with the same learning objective, observable behavior, controls, and assets where applicable.
 - Use the idiomatic API of each language. Alignment does not require identical source structure or extra API styles.
 - Keep examples simple, clear, small, and minimal. Feature examples teach one main concept. A few small minigames show how concepts work together.
+- In Lua examples, keep single-statement anonymous functions and small tables compact when readable. Expand multi-statement functions, control blocks, and complex tables. Use line length as a readability guide, not a hard limit.
 - Write useful English comments that explain intent, process timing, ownership, and cleanup where needed. Avoid comments that only repeat the code.
 - Give each example one shared README with the objective, language entry points, requirements, commands, expected behavior, controls, and asset licenses. Share assets without keeping divergent copies.
 - Verify the aligned versions with compilation and bounded execution, shared traces or behavior checks, and automated graphics/input checks when applicable. Tests are not a substitute for runnable teaching examples.

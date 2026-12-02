@@ -137,10 +137,13 @@ export async function migrateGuides(writePage, conceptNames, processModelTitle, 
     }
     if (route === 'docs/start/installation') {
       const sdk = version || stable || prerelease;
+      if (version || !stable) {
+        body = body
+          .replace('curl -fsSL https://malvado.dev/install.sh | bash\n',
+            `curl -fsSL https://malvado.dev/install.sh | bash -s -- --version ${sdk}\n`)
+          .replace('downloads the latest stable SDK', `downloads the ${sdk} SDK`);
+      }
       body = body
-        .replace('curl -fsSL https://malvado.dev/install.sh | bash\n',
-          `curl -fsSL https://malvado.dev/install.sh | bash -s -- --version ${sdk}\n`)
-        .replace('downloads the latest stable SDK', `downloads the ${sdk} SDK`)
         .replace(/malvado-sdk-2\.[\w.-]+-windows-AMD64\.tar\.gz/g,
           `malvado-sdk-${sdk}-windows-AMD64.tar.gz`)
         .replaceAll(`${repository}/releases)`, `${repository}/releases/tag/v${sdk})`);
