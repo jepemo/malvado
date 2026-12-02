@@ -105,9 +105,9 @@ static uint64_t live_music_streams, live_sound_instances;
 static int backend_log_configured;
 static int backend_log_native;
 static atomic_flag backend_log_lock = ATOMIC_FLAG_INIT;
-static atomic_int lua_backend_log_override = ATOMIC_VAR_INIT(-1);
-static atomic_int backend_effective_log_threshold = ATOMIC_VAR_INIT(MV_DIAG_WARN);
-static atomic_int backend_base_log_threshold = ATOMIC_VAR_INIT(MV_DIAG_WARN);
+static atomic_int lua_backend_log_override = -1;
+static atomic_int backend_effective_log_threshold = MV_DIAG_WARN;
+static atomic_int backend_base_log_threshold = MV_DIAG_WARN;
 static _Thread_local struct {
     int active, captured, emitted, ray_level;
     char message[1024];

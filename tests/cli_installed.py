@@ -629,9 +629,10 @@ local game = mv.process(function()
 end)
 mv.start(function() game() end)
 """)
-        output = run(cli, "run", project, cwd=work, env=env)
-        if "Initializing raylib" not in output.stdout + output.stderr:
-            raise RuntimeError("The installed runner did not initialize graphics")
+        # Raylib startup is an info message; the default threshold is warn.
+        output = run(cli, "run", project, cwd=work, env=dict(env, MALVADO_LOG_LEVEL="info"))
+        if "raylib: Initializing raylib" not in output.stderr:
+            raise RuntimeError(f"The installed runner did not log graphics startup:\n{output.stderr}")
 
 
 def main():

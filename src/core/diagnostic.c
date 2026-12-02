@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { MAX_INPUT = 4096, RECORD_CAPACITY = MAX_INPUT * 4 + 512 };
+enum { DIAGNOSTIC_MAX_INPUT = 4096, RECORD_CAPACITY = DIAGNOSTIC_MAX_INPUT * 4 + 512 };
 static const char *const level_names[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"};
 static const char *const origin_names[] = {"host", "game.lua", "game.rust", "binding", "engine", "backend"};
 static size_t diagnostic_format(char *record, size_t capacity,
@@ -104,8 +104,8 @@ diagnostic_format(char *record, size_t capacity, MvDiagnosticLevel level,
     if (!record || capacity == 0 || level < MV_DIAG_TRACE || level >= MV_DIAG_OFF ||
         origin < MV_DIAG_ORIGIN_HOST || origin > MV_DIAG_ORIGIN_BACKEND ||
         (length && !bytes)) return 0;
-    int truncated = length > MAX_INPUT;
-    if (truncated) length = MAX_INPUT;
+    int truncated = length > DIAGNOSTIC_MAX_INPUT;
+    if (truncated) length = DIAGNOSTIC_MAX_INPUT;
     int prefix = snprintf(record, capacity, "[malvado][%s][%s]",
                           level_names[level], origin_names[origin]);
     size_t used = prefix > 0 && (size_t)prefix < capacity ? (size_t)prefix : 0;
