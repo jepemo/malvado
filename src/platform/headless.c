@@ -15,6 +15,7 @@
 
 #define _POSIX_C_SOURCE 199309L
 #include "malvado/platform.h"
+#include "log_internal.h"
 #include "input_internal.h"
 #include "render_internal.h"
 #include <time.h>
@@ -75,6 +76,8 @@ int mv_text_input_next(uint32_t *codepoint) { (void)codepoint; return 0; }
 int mv_text_input_set_keyboard(int visible) { (void)visible; return 0; }
 int mv_audio_open(void) { return 0; }
 void mv_audio_close(void) {}
+void malvado_platform_lua_log_level_set(int level) { (void)level; }
+void malvado_platform_lua_log_level_reset(void) {}
 MvSound *mv_sound_load(const char *path) { (void)path; return NULL; }
 MvSound *mv_sound_clone(const MvSound *sound) { (void)sound; return NULL; }
 void mv_sound_destroy(MvSound *sound) { (void)sound; }

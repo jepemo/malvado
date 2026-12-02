@@ -611,6 +611,17 @@ else()
 endif()
 add_test(NAME platform_diagnostics COMMAND platform-diagnostics-test)
 set_tests_properties(platform_wait PROPERTIES TIMEOUT 15)
+if(MALVADO_BUILD_RAYLIB AND NOT ANDROID)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_executable(backend-diagnostics-test tests/backend_diagnostics.c)
+    target_include_directories(backend-diagnostics-test PRIVATE src)
+    target_link_libraries(backend-diagnostics-test PRIVATE malvado_platform_raylib)
+    add_test(NAME backend_diagnostics COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_diagnostics.py $<TARGET_FILE:backend-diagnostics-test>)
+    set_tests_properties(backend_diagnostics PROPERTIES TIMEOUT 90)
+  endif()
+endif()
 if(NOT MALVADO_BUILD_RAYLIB)
   add_executable(platform-time-test tests/platform_time.c)
   target_link_libraries(platform-time-test PRIVATE malvado_platform_headless)
@@ -1128,6 +1139,16 @@ set_tests_properties(scheduler error_propagation clock process_lifecycle text si
 
 option(MALVADO_VISUAL_TESTS "Enable tests that open a window" OFF)
 if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
+  if(TARGET backend-diagnostics-test)
+    set(backend_diagnostics_args $<TARGET_FILE:backend-diagnostics-test>)
+    if(TARGET malvado)
+      list(APPEND backend_diagnostics_args ${MALVADO_CLI_FILE})
+    endif()
+    add_test(NAME visual_backend_diagnostics COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_window_diagnostics.py
+      ${backend_diagnostics_args})
+    set_tests_properties(visual_backend_diagnostics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  endif()
   add_test(NAME visual_game_launcher COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:malvado-game>
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/visual-launcher-test -DVISUAL=ON
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/game_launcher.cmake)

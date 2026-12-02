@@ -30,6 +30,17 @@ Managed C and Rust games use the project root for assets. The CLI passes the abs
 
 The Lua template returns a game table. The runner also supports `mv.start()`. Exported Lua games load `main.lua` with the same entry rules. See the [Lua process guide](../api/lua-processes.md).
 
+Raylib backend logging is separate from CLI output. Set `MALVADO_LOG_LEVEL`
+before `malvado run` to configure the process-global backend threshold, for
+example `MALVADO_LOG_LEVEL=info malvado run`. Set the same variable before
+launching an exported game or a C/Rust game. The backend reads it at the first
+valid SDK graphics or audio initialization. See the
+[runtime diagnostics guide](../api/diagnostics.md#runtime-diagnostics) for the
+levels, platform output, the managed Lua runner override, and embedding
+constraints. C and Rust context-level settings do not change the process-global
+backend threshold. Do not rely on the host shell's environment being passed
+into an Android APK.
+
 `malvado new --lang c NAME` creates a minimal C game and `CMakeLists.txt`. On macOS, Linux and Windows x64 MSVC, an installed graphical SDK can build it with `malvado build` or build and start it with `malvado run`. Both commands also accept the project directory as an argument. CMake and a C compiler must be available. The client uses `.malvado/build` and rejects an existing build directory that it does not recognize. C projects use a CMake target named `game`. `--headless` is only available for Lua games.
 
 `check` in a C project directory configures, compiles and links the `game`
