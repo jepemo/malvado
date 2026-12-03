@@ -49,6 +49,23 @@ export default {
     ...referenceExample('diagnostics', 'The program prints copied tick and process counters.'),
     notes: 'This is not per-process profiling.',
   },
+  'diagnostics/set_debug': {
+    description: 'Select visual debug layers.',
+    signatures: ['mv.set_debug(options)', 'set_debug(options)', 'mv.debug.set(options)'],
+    params: [
+      ['options', 'Required table. Each key is a layer name from `fps`, `stats`, `colliders`, `world`, `bounds`, `pivots` and `process_ids`, and each value is a boolean. Omitted keys stay unchanged.'],
+    ],
+    returns: 'No values. Unknown names, non-boolean values or a runtime error raise a Lua error and leave the selection unchanged.',
+    ...referenceExample('collision_debugger', 'With the colliders layer on, the program outlines the moving player and an automatic collider, toggles the colliders, bounds and pivots layers at runtime, and exits on Escape.', true),
+    notes: 'With the `world` layer on, the managed runner outlines each live process\'s `self.world` obstacles. Headless runs store the selection but draw nothing.',
+  },
+  'diagnostics/debug_config': {
+    description: 'Copy the selected visual debug layers.',
+    signatures: ['mv.debug_config()', 'debug_config()', 'mv.debug.config()'],
+    params: [],
+    returns: 'A new table with the seven layer names as boolean keys.',
+    ...referenceExample('collision_debugger', 'The program reads the current layers, toggles colliders, bounds and pivots at runtime, and exits on Escape.', true),
+  },
   'platform/start': {
     description: 'Initialize the game and run its processes. Call this from the entry script when you want to start the game explicitly.',
     signatures: ['mv.start(init, options?)', 'start(init, options?)'],

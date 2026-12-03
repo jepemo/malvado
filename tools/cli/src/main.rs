@@ -24,7 +24,7 @@ fn usage() -> String {
         ""
     };
     format!(
-        "Usage: malvado COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --target android-arm64 --format apk|aab [--release] --runtime-sdk SDK --android-sdk SDK --output FILE\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version"
+        "Usage: malvado COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [--debug[=LAYERS]|--no-debug] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --target android-arm64 --format apk|aab [--release] --runtime-sdk SDK --android-sdk SDK --output FILE\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version\n\nLua debug layers: fps,stats,colliders,world,bounds,pivots,process_ids.\n--debug enables fps, stats, colliders and world. --no-debug disables all layers.\nC and Rust runners do not support CLI debug overrides; configure them in game code."
     )
 }
 
@@ -47,6 +47,7 @@ enum Request {
     Run {
         path: Option<PathBuf>,
         headless: bool,
+        debug: Option<u32>,
     },
     Check(Option<PathBuf>),
 }
@@ -95,24 +96,63 @@ impl Request {
             [command, path] if command == "build" => Some(Self::Build(Some(path.into()))),
             [command] if command == "check" => Some(Self::Check(None)),
             [command, path] if command == "check" => Some(Self::Check(Some(path.into()))),
-            [command, flag, path] if command == "run" && flag == "--headless" => Some(Self::Run {
-                path: Some(path.into()),
-                headless: true,
-            }),
-            [command, flag] if command == "run" && flag == "--headless" => Some(Self::Run {
-                path: None,
-                headless: true,
-            }),
-            [command, path] if command == "run" => Some(Self::Run {
-                path: Some(path.into()),
-                headless: false,
-            }),
-            [command] if command == "run" => Some(Self::Run {
-                path: None,
-                headless: false,
-            }),
+            [command, options @ ..] if command == "run" => Self::run_request(options),
             _ => None,
         }
+    }
+
+    fn run_request(options: &[OsString]) -> Option<Self> {
+        let mut path = None;
+        let mut headless = false;
+        let mut debug = None;
+        let mut debug_seen = false;
+        for option in options {
+            if option == "--headless" && !headless {
+                headless = true;
+            } else if option == "--no-debug" && !debug_seen {
+                debug = Some(0);
+                debug_seen = true;
+            } else if option == "--debug" && !debug_seen {
+                // Match MV_DEBUG_DEFAULT in the native diagnostics API.
+                debug = Some(1 | 2 | 4 | 8);
+                debug_seen = true;
+            } else if let Some(value) = option.to_str().and_then(|s| s.strip_prefix("--debug=")) {
+                if debug_seen {
+                    return None;
+                }
+                let mut mask = 0u32;
+                for name in value.split(',') {
+                    let bit = match name {
+                        "fps" => 1,
+                        "stats" => 2,
+                        "colliders" => 4,
+                        "world" => 8,
+                        "bounds" => 16,
+                        "pivots" => 32,
+                        "process_ids" => 64,
+                        _ => return None,
+                    };
+                    if mask & bit != 0 {
+                        return None;
+                    }
+                    mask |= bit;
+                }
+                if mask == 0 {
+                    return None;
+                }
+                debug = Some(mask);
+                debug_seen = true;
+            } else if option.as_encoded_bytes().starts_with(b"-") || path.is_some() {
+                return None;
+            } else {
+                path = Some(option.into());
+            }
+        }
+        Some(Self::Run {
+            path,
+            headless,
+            debug,
+        })
     }
 
     fn fpg(input: &OsString, output: &OsString, transparent: bool) -> Option<Self> {
@@ -144,7 +184,7 @@ fn build_rust(sdk: &Sdk, directory: &Path, action: cargo_project::Action) -> Res
         .map_err(|error| fail(1, error))
 }
 
-fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool) -> Result<i32, i32> {
+fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool, debug: Option<u32>) -> Result<i32, i32> {
     let implicit = path.is_none();
     let path = path.unwrap_or_else(|| PathBuf::from("main.lua"));
     let (directory, script) = if path.is_dir() {
@@ -155,10 +195,22 @@ fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool) -> Result<i32, i32> {
     if let Some(root) = directory.or_else(|| implicit.then(|| Path::new("."))) {
         match detect(root)? {
             Language::Lua => {}
+            Language::C if debug.is_some() => {
+                return Err(fail(
+                    2,
+                    "CLI debug overrides are only supported for Lua; configure debug layers in C game code",
+                ));
+            }
             Language::C if headless => {
                 return Err(fail(2, "Headless mode is not available for C projects"));
             }
             Language::C => return native::run(sdk, root).map_err(|error| fail(1, error)),
+            Language::Rust if debug.is_some() => {
+                return Err(fail(
+                    2,
+                    "CLI debug overrides are only supported for Lua; configure debug layers with Game::set_debug",
+                ));
+            }
             Language::Rust if headless => {
                 return Err(fail(
                     2,
@@ -171,6 +223,10 @@ fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool) -> Result<i32, i32> {
     let mut command = sdk.runner();
     if headless {
         command.arg("--headless");
+    }
+    if let Some(flags) = debug {
+        // This private argument is sent only to the installed Lua companion.
+        command.arg(format!("--authoring-debug={flags}"));
     }
     if let Some(directory) = directory {
         command.current_dir(directory);
@@ -354,9 +410,13 @@ fn execute(request: Request) -> Result<i32, i32> {
                 Language::C | Language::Lua => build_c(&sdk, directory),
             };
         }
-        Request::Run { path, headless } => {
+        Request::Run {
+            path,
+            headless,
+            debug,
+        } => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
-            return run(&sdk, path, headless);
+            return run(&sdk, path, headless, debug);
         }
         Request::Check(path) => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
@@ -373,5 +433,48 @@ fn main() {
     };
     match execute(request) {
         Ok(code) | Err(code) => process::exit(code),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn run_debug_options_are_exact_and_exclusive() {
+        assert!(matches!(
+            Request::parse(&args(&["run", "--debug"])),
+            Some(Request::Run { debug: Some(15), .. })
+        ));
+        assert!(matches!(
+            Request::parse(&args(&["run", "--debug=fps,colliders", "my game.lua"])),
+            Some(Request::Run {
+                path: Some(_),
+                debug: Some(5),
+                ..
+            })
+        ));
+        assert!(matches!(
+            Request::parse(&args(&["run", "--no-debug"])),
+            Some(Request::Run { debug: Some(0), .. })
+        ));
+        for invalid in [
+            "--debug=",
+            "--debug,",
+            "--debug=fps,",
+            "--debug=fps,fps",
+            "--debug=unknown",
+        ] {
+            assert!(
+                Request::parse(&args(&["run", invalid])).is_none(),
+                "{invalid}"
+            );
+        }
+        assert!(Request::parse(&args(&["run", "--debug", "--no-debug"])).is_none());
+        assert!(Request::parse(&args(&["run", "--debug=fps", "--debug=stats"])).is_none());
     }
 }

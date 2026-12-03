@@ -22,6 +22,19 @@ function set_log_level(level) end
 function log_level() end
 ---@return MvDebugStats
 function debug_stats() end
+---@param options MvDebugOptions
+function set_debug(options) end
+---@return MvDebugOptions
+function debug_config() end
+MV_DEBUG_FPS = 1
+MV_DEBUG_STATS = 2
+MV_DEBUG_COLLIDERS = 4
+MV_DEBUG_WORLD = 8
+MV_DEBUG_BOUNDS = 16
+MV_DEBUG_PIVOTS = 32
+MV_DEBUG_PROCESS_IDS = 64
+MV_DEBUG_ALL = 127
+MV_DEBUG_DEFAULT = 0
 LOG_TRACE = "trace"
 LOG_DEBUG = "debug"
 LOG_INFO = "info"

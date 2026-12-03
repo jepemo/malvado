@@ -6,8 +6,31 @@
   assignment that cannot allocate native state reports the error and keeps
   the old collider.
 
+## Added
+
+- The `world` visual debug layer now draws stored standalone collision world
+  obstacles as orange outlines. In C, call the explicit synchronous
+  `mv_window_draw_world(ctx, world, projection)` inside an active frame;
+  the world is borrowed for that call only, an optional live process
+  reference projects and clips the outlines through its camera, and the pass
+  stops after 4096 obstacles. The new `mv_collision_world_visit` walks the
+  same authoritative world storage the collision queries use. Rust exposes
+  `frame.debug_world(&game, &world, projection)` on an active frame guard.
+  The managed Lua runner draws the layer automatically: it collects each
+  live process's `self.world` at its per-process preparation safe point,
+  deduplicates one world pointer, and draws right after the scene pass while
+  the borrowed pointers are still alive. Worlds retained by no live process
+  are not drawn automatically in Lua; use the explicit C or Rust frame call.
+
 ## Changed
 
+- The process renderer can show colliders, graphic bounds, pivots, and process
+  IDs and types. The screen-space FPS/stats HUD is a separate pass: managed Lua
+  and Rust draw it after scene text and fades, and native hosts can call
+  `mv_window_draw_debug_hud` before presentation. FPS shows the last measured
+  frame interval and its reciprocal; stats show cumulative ticks and live
+  processes, because ticks per second are not measured. These layers are off
+  by default in C, Lua, and Rust.
 - Raylib backend logs now use the shared runtime diagnostic formatter and a
   process-global threshold configured with `MALVADO_LOG_LEVEL`. Desktop logs go
   to stderr; Android logs go to Logcat. The default threshold is `warn`, and

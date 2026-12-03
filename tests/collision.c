@@ -18,6 +18,37 @@
 #include <math.h>
 #include "malvado/collision.h"
 
+typedef struct {
+    size_t count;
+    size_t first_id, last_id;
+    MvRect first_rect;
+} VisitState;
+
+static int
+count_visitor(size_t id, MvRect rect, void *user)
+{
+    VisitState *state = user;
+    if (!state->count) {
+        state->first_id = id;
+        state->first_rect = rect;
+    }
+    state->last_id = id;
+    ++state->count;
+    return 1;
+}
+
+static int
+stop_after_two(size_t id, MvRect rect, void *user)
+{
+    (void)id;
+    (void)rect;
+    VisitState *state = user;
+    if (state->count >= 2)
+        return 0;
+    ++state->count;
+    return 1;
+}
+
 int
 main(void)
 {
@@ -86,6 +117,19 @@ main(void)
     }
     assert(mv_collision_world_query(world, rect, (MvCollisionTransform){2270, 2, 45, 1}, &id) == 1);
     assert(id == 130);
+    /* The authoritative visitor walks stored obstacles in ascending left-edge
+     * order with insertion IDs, and stops at the first zero return. */
+    VisitState visited = {0};
+    assert(mv_collision_world_visit(world, count_visitor, &visited) == 130);
+    assert(visited.count == 130);
+    assert(visited.first_id == 2 && visited.last_id == 130);
+    assert(visited.first_rect.x == 0 && visited.first_rect.width == 15 &&
+           visited.first_rect.height == 10);
+    visited = (VisitState){0};
+    assert(mv_collision_world_visit(world, stop_after_two, &visited) == 2);
+    assert(visited.count == 2);
+    assert(mv_collision_world_visit(NULL, count_visitor, &visited) == -1);
+    assert(mv_collision_world_visit(world, NULL, &visited) == -1);
     MvCollisionWorld *walls = mv_collision_world_create();
     assert(walls);
     assert(mv_collision_world_add_rect(walls, (MvRect){10, -10, 1, 20}, &id));

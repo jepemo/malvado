@@ -131,6 +131,7 @@ static void preparation_checks(MvContext *ctx, MvProcessRef *refs)
     assert(queued);
     Preparation state = {ctx,refs,queued,0};
     assert(mv_process_draw_box(ctx,refs[0],4,4,2,2,1,(MvColor){255,0,0,255}) == MV_OK);
+    assert(mv_debug_set(ctx, MV_DEBUG_PIVOTS, MV_DEBUG_PIVOTS) == MV_OK);
     assert(!malvado_window_draw_process_graphics(ctx,prepare_graph,&state) && !state.calls);
     mv_window_begin((MvColor){0,0,0,255});
     mv_image_draw(queued,50,50);
@@ -138,11 +139,133 @@ static void preparation_checks(MvContext *ctx, MvProcessRef *refs)
     assert(state.calls == 2 && !state.queued);
     pixel(4,4,255,0); /* Graph suppression must not hide stored commands. */
     pixel(20,20,0,0);
-    pixel(40,40,0,255); /* Native transform is read after preparation. */
+    pixel(40,40,YELLOW.r,YELLOW.g); /* The overlay uses the prepared transform. */
+    pixel(39,39,0,255);
     pixel(50,50,255,0); /* Queued texture was flushed before callback release. */
     mv_window_end();
+    assert(mv_debug_set(ctx, MV_DEBUG_PIVOTS, 0) == MV_OK);
     assert(mv_process_draw_clear(ctx,refs[0]) == MV_OK);
     assert(mv_process_set_position(ctx,refs[1],20,20) == MV_OK);
+}
+
+static int has_color(Image screen, int x, int y, int w, int h, Color expected)
+{
+    int sx = screen.width / GetScreenWidth(), sy = screen.height / GetScreenHeight();
+    for (int j = y * sy; j < (y + h) * sy; ++j) {
+        for (int i = x * sx; i < (x + w) * sx; ++i) {
+            Color c = GetImageColor(screen, i, j);
+            if (c.r == expected.r && c.g == expected.g && c.b == expected.b) return 1;
+        }
+    }
+    return 0;
+}
+
+static void debug_overlay_checks(void)
+{
+    MvContext *ctx = mv_context_create(60, 4);
+    assert(ctx);
+    MvProcessRef sprite, asleep;
+    MvProcessId id;
+    assert(mv_process_spawn(ctx, 0, 0, step, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_ref_create(ctx, id, &sprite) == MV_OK);
+    assert(mv_process_set_position(ctx, sprite, 30, 26) == MV_OK);
+    assert(mv_process_set_angle(ctx, sprite, 90) == MV_OK);
+    assert(mv_process_set_scale(ctx, sprite, 8) == MV_OK);
+    const uint8_t rgba[] = {255, 0, 0, 255};
+    MvImage *image = mv_image_from_rgba(1, 1, rgba, sizeof(rgba));
+    assert(image);
+    assert(mv_process_image_set(ctx, sprite, (MvImageGraphic){.image = image,
+        .region = {0, 0, 1, 1}, .pivot_x = 0.25, .pivot_y = 0.25}) == MV_OK);
+    mv_image_destroy(image);
+    assert(mv_process_collider_clear(ctx, sprite) == MV_OK);
+    assert(mv_process_spawn(ctx, 0, 0, step, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_ref_create(ctx, id, &asleep) == MV_OK);
+    assert(mv_process_set_position(ctx, asleep, 10, 34) == MV_OK);
+    MvCollisionShape collider = {.kind = MV_COLLISION_RECT, .width = 6, .height = 2, .offset_x = 2};
+    assert(mv_process_collider_set(ctx, asleep, collider, (MvCollisionTransform){40, 36, 90, 2}) == MV_OK);
+    assert(mv_process_signal(ctx, id, MV_SIGNAL_SLEEP, 0) == MV_OK);
+    MvCameraRef main;
+    MvCamera camera;
+    MvCameraViewport viewport = {8, 8, 50, 48};
+    assert(mv_camera_main(ctx, &main) == MV_OK);
+    assert(mv_camera_init(&camera, 4, 3, &viewport));
+    assert(mv_camera_put(ctx, main, camera) == MV_OK);
+    assert(mv_process_tick(ctx) == MV_OK);
+
+    /* World obstacles: one visible rect, plus two worlds that pin the
+     * overlay walk against its obstacle cap. */
+    MvCollisionWorld *world = mv_collision_world_create();
+    MvCollisionWorld *capped = mv_collision_world_create();
+    MvCollisionWorld *open = mv_collision_world_create();
+    assert(world && capped && open);
+    size_t obstacle;
+    assert(mv_collision_world_add_rect(world, (MvRect){4, 40, 6, 3}, &obstacle) && obstacle == 1);
+    for (size_t i = 0; i < MV_DEBUG_WORLD_OBSTACLE_CAP; ++i)
+        assert(mv_collision_world_add_rect(capped, (MvRect){1, 500 + (double)i, 1, 1}, &obstacle));
+    assert(mv_collision_world_add_rect(capped, (MvRect){2, 56, 4, 4}, &obstacle));
+    for (size_t i = 0; i < MV_DEBUG_WORLD_OBSTACLE_CAP - 1; ++i)
+        assert(mv_collision_world_add_rect(open, (MvRect){1, 500 + (double)i, 1, 1}, &obstacle));
+    assert(mv_collision_world_add_rect(open, (MvRect){20, 56, 4, 4}, &obstacle));
+
+    uint32_t cases[] = {0, MV_DEBUG_COLLIDERS, MV_DEBUG_BOUNDS, MV_DEBUG_PIVOTS,
+        MV_DEBUG_PROCESS_IDS, MV_DEBUG_FPS, MV_DEBUG_STATS, MV_DEBUG_ALL};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        uint32_t flags = cases[i];
+        assert(mv_debug_set(ctx, MV_DEBUG_ALL, flags) == MV_OK);
+        mv_window_begin((MvColor){0, 0, 0, 255});
+        assert(mv_window_clip_begin(0, 0, 43, 64));
+        assert(mv_window_scroll_begin(2, 1));
+        assert(mv_window_draw_process_graphics(ctx));
+        assert(mv_window_scroll_end());
+        assert(mv_window_clip_end());
+        assert(mv_window_draw_debug_hud(ctx));
+        /* Explicit borrowed-frame world overlay: invalid input never draws,
+         * a disabled layer returns 0, and the two projections match the
+         * process renderer (window coordinates and the sprite camera). */
+        assert(mv_window_draw_world(ctx, NULL, NULL) == 0);
+        assert(mv_window_draw_world(NULL, world, NULL) == 0);
+        MvProcessRef foreign = {0};
+        assert(mv_window_draw_world(ctx, world, &foreign) == 0);
+        assert(mv_window_draw_world(ctx, world, NULL) == !!(flags & MV_DEBUG_WORLD));
+        assert(mv_window_draw_world(ctx, world, &sprite) == !!(flags & MV_DEBUG_WORLD));
+        /* Queued outline drawing must be flushed before reading pixels. */
+        mv_window_flush();
+        Image screen = LoadImageFromScreen();
+        assert(screen.data);
+        assert(has_color(screen, 27, 33, 2, 2, (Color){255, 0, 0, 255}));
+        assert(has_color(screen, 39, 43, 2, 3, MAGENTA) == !!(flags & MV_DEBUG_COLLIDERS));
+        assert(!has_color(screen, 43, 37, 5, 15, MAGENTA));
+        assert(has_color(screen, 26, 33, 1, 2, SKYBLUE) == !!(flags & MV_DEBUG_BOUNDS));
+        assert(has_color(screen, 32, 27, 1, 2, YELLOW) == !!(flags & MV_DEBUG_PIVOTS));
+        assert(has_color(screen, 17, 43, 21, 10, LIME) == !!(flags & MV_DEBUG_PROCESS_IDS));
+        assert(has_color(screen, 4, 40, 2, 1, ORANGE) == !!(flags & MV_DEBUG_WORLD));
+        assert(has_color(screen, 8, 45, 2, 1, ORANGE) == !!(flags & MV_DEBUG_WORLD));
+        if (flags & MV_DEBUG_STATS)
+            assert(has_color(screen, 4, 4, 38, 22, WHITE));
+        if (!(flags & (MV_DEBUG_FPS | MV_DEBUG_STATS)))
+            assert(!has_color(screen, 4, 4, 38, 22, WHITE));
+        UnloadImage(screen);
+        mv_window_end();
+    }
+    /* Obstacle cap: the walk stops at MV_DEBUG_WORLD_OBSTACLE_CAP obstacles,
+     * so an on-screen obstacle stored past the cap stays undrawn. */
+    assert(mv_debug_set(ctx, MV_DEBUG_WORLD, MV_DEBUG_WORLD) == MV_OK);
+    mv_window_begin((MvColor){0, 0, 0, 255});
+    assert(mv_window_draw_world(ctx, capped, NULL) == 1);
+    assert(mv_window_draw_world(ctx, open, NULL) == 1);
+    mv_window_flush();
+    Image capped_screen = LoadImageFromScreen();
+    assert(capped_screen.data);
+    assert(!has_color(capped_screen, 2, 56, 6, 1, ORANGE));
+    assert(has_color(capped_screen, 20, 56, 2, 1, ORANGE));
+    UnloadImage(capped_screen);
+    mv_window_end();
+    mv_collision_world_destroy(capped);
+    mv_collision_world_destroy(open);
+    mv_collision_world_destroy(world);
+    MvDiagnosticSnapshot stats = {.size = sizeof(stats), .version = 1};
+    assert(mv_diagnostic_snapshot(ctx, &stats) == MV_OK && stats.actual_ticks == 1);
+    mv_context_destroy(ctx);
 }
 
 int main(void)
@@ -240,6 +363,7 @@ int main(void)
     assert(!mv_window_draw_process_graphics(ctx));
     command_checks(ctx, refs[0]);
     mv_context_destroy(ctx);
+    debug_overlay_checks();
     mv_window_close();
     return 0;
 }

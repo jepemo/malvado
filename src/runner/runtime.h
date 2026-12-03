@@ -43,6 +43,12 @@ int malvado_debug_step(void);
 /* Borrowed context, valid only while the runner is active on its owner thread. */
 MvContext *malvado_debug_context(void);
 
+/* Private runner-to-Lua startup hook. Applies this exact checked patch after
+ * game startup options and before the Lua initializer. The runner consumes
+ * the staged patch into its per-run state at entry, so a failed or no-start
+ * invocation never leaks it to a later run in the same host process. */
+int malvado_lua_debug_override(uint32_t mask, uint32_t enabled);
+
 int malvado_run(int argc, char **argv);
 
 #endif

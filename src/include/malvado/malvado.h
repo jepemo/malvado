@@ -75,6 +75,26 @@ typedef enum {
     MV_DIAG_TRACE = 0, MV_DIAG_DEBUG, MV_DIAG_INFO, MV_DIAG_WARN,
     MV_DIAG_ERROR, MV_DIAG_OFF
 } MvDiagnosticLevel;
+/** Context-owned visual-debug layers used by the window process renderer.
+ * Configuration does not open a window or require a graphics backend.
+ * MV_DEBUG_WORLD selects the standalone world obstacle overlay, which only
+ * the explicit frame call in platform.h draws. */
+typedef enum {
+    MV_DEBUG_FPS = UINT32_C(1) << 0,
+    MV_DEBUG_STATS = UINT32_C(1) << 1,
+    MV_DEBUG_COLLIDERS = UINT32_C(1) << 2,
+    MV_DEBUG_WORLD = UINT32_C(1) << 3,
+    MV_DEBUG_BOUNDS = UINT32_C(1) << 4,
+    MV_DEBUG_PIVOTS = UINT32_C(1) << 5,
+    MV_DEBUG_PROCESS_IDS = UINT32_C(1) << 6,
+    MV_DEBUG_ALL = (UINT32_C(1) << 7) - 1,
+    MV_DEBUG_DEFAULT = 0
+} MvDebugFlag;
+/** Patch selected debug flags atomically. Rejects unknown bits and enabled bits
+ * outside mask. Invalid calls leave the configuration unchanged. */
+MvResult mv_debug_set(MvContext *ctx, uint32_t mask, uint32_t enabled);
+/** Copy the enabled debug flags. Invalid calls leave enabled unchanged. */
+MvResult mv_debug_config(const MvContext *ctx, uint32_t *enabled);
 /** Stable source label for log records. */
 typedef enum {
     MV_DIAG_ORIGIN_HOST = 0, MV_DIAG_ORIGIN_GAME_LUA,

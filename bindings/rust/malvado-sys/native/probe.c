@@ -25,6 +25,8 @@ _Static_assert(_Generic(&mv_abi_version, uint32_t (*)(void): 1, default: 0), "mv
 _Static_assert(_Generic(&mv_version_string, const char * (*)(void): 1, default: 0), "mv_version_string signature");
 _Static_assert(_Generic(&mv_context_create, MvContext * (*)(double, unsigned): 1, default: 0), "mv_context_create signature");
 _Static_assert(_Generic(&mv_context_create_with_game_dir, MvContext * (*)(double, unsigned, const char *): 1, default: 0), "mv_context_create_with_game_dir signature");
+_Static_assert(_Generic(&mv_debug_set, MvResult (*)(MvContext *, uint32_t, uint32_t): 1, default: 0), "mv_debug_set signature");
+_Static_assert(_Generic(&mv_debug_config, MvResult (*)(const MvContext *, uint32_t *): 1, default: 0), "mv_debug_config signature");
 _Static_assert(_Generic(&mv_resolve_asset_path, MvResult (*)(const MvContext *, const char *, char *, size_t, size_t *): 1, default: 0), "mv_resolve_asset_path signature");
 _Static_assert(_Generic(&mv_context_destroy, void (*)(MvContext *): 1, default: 0), "mv_context_destroy signature");
 _Static_assert(_Generic(&mv_context_runtime_id, MvResult (*)(MvContext *, MvRuntimeId *): 1, default: 0), "mv_context_runtime_id signature");
@@ -82,6 +84,8 @@ _Static_assert(_Generic(&mv_process_world_move_selected, MvResult (*)(MvContext 
 _Static_assert(_Generic(&mv_process_world_query, MvResult (*)(MvContext *, MvProcessRef, const MvCollisionWorld *, const MvCollisionShape *, size_t *): 1, default: 0), "mv_process_world_query signature");
 _Static_assert(_Generic(&mv_process_world_move, MvResult (*)(MvContext *, MvProcessRef, const MvCollisionWorld *, const MvCollisionShape *, double, double, MvCollisionSweep *): 1, default: 0), "mv_process_world_move signature");
 _Static_assert(_Generic(&mv_collision_world_move, int (*)(const MvCollisionWorld *, MvCollisionShape, MvCollisionTransform *, double, double, MvCollisionSweep *): 1, default: 0), "mv_collision_world_move signature");
+_Static_assert(_Generic(&mv_collision_world_visit, int (*)(const MvCollisionWorld *, MvCollisionObstacleVisitor, void *): 1, default: 0), "mv_collision_world_visit signature");
+_Static_assert(_Generic(&mv_window_draw_world, int (*)(MvContext *, const MvCollisionWorld *, const MvProcessRef *): 1, default: 0), "mv_window_draw_world signature");
 _Static_assert(_Generic(&mv_process_region_set, MvResult (*)(MvContext *, MvProcessRef, const MvCameraViewport *): 1, default: 0), "mv_process_region_set signature");
 _Static_assert(_Generic(&mv_process_region_get, MvResult (*)(MvContext *, MvProcessRef, MvCameraViewport *, int *): 1, default: 0), "mv_process_region_get signature");
 _Static_assert(_Generic(&mv_process_scroll_set, MvResult (*)(MvContext *, MvProcessRef, float, float): 1, default: 0), "mv_process_scroll_set signature");

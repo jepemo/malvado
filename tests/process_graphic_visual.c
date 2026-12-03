@@ -37,9 +37,12 @@ static void frame(void *user)
     Image image = LoadImageFromScreen();
     assert(image.data);
     Color center = pixel(image, 12, 12), edge = pixel(image, 18, 12);
+    Color interior = pixel(image, 11, 11);
     UnloadImage(image);
     if (*stage == 0) {
-        assert(center.r > 240 && center.g < 10 && edge.r < 10);
+        assert(center.r == YELLOW.r && center.g == YELLOW.g && center.b == YELLOW.b);
+        assert(interior.r > 240 && interior.g < 10 && edge.r < 10);
+        assert(mv_debug_set(ctx, MV_DEBUG_PIVOTS, 0) == MV_OK);
         MvGraphic graphic = {.color = {0, 255, 0, 255}};
         assert(mv_graphic_circle(8, &graphic.shape));
         assert(mv_process_graphic_set(ctx, ref, graphic) == MV_OK);

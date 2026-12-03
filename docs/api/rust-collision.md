@@ -49,6 +49,34 @@ and can outlive a context. It cannot be sent to another thread. A completed
 world can be shared through the native `Resource<World>` manager; resource
 shared access does not permit later geometry mutation.
 
+## World debug overlay
+
+With the window feature, an active frame guard can draw a world's stored
+obstacle rectangles as the `world` debug layer:
+
+```rust
+# use malvado::{collision::World, graphic::BLACK, window::Window, DebugPatch, Game, Error};
+# let game = Game::new()?;
+# let world = World::new()?;
+# let window = Window::open(640, 480, "World debug")?;
+# let frame = window.frame(BLACK)?;
+game.set_debug(DebugPatch { world: Some(true), ..Default::default() })?;
+frame.process_graphics(&game)?;
+let drawn = frame.debug_world(&game, &world, None)?;
+# let _ = drawn;
+# Ok::<(), Error>(())
+```
+
+Enable the layer first with `Game::set_debug`; a disabled layer draws nothing
+and returns `false`. `None` draws in current window coordinates under the
+active clip/scroll scopes. A `Handle` projects and clips each obstacle through
+that process's camera and region like its own graph. The call is synchronous
+and frame-bound: the world and projection are borrowed for this call only, and
+no pointer is retained. At most 4096 obstacles are examined per call, in the
+world's internal order. This wrapper calls the native `mv_window_draw_world`
+through the same authoritative world storage as the collision queries. See
+[runtime diagnostics](diagnostics.md#world-obstacles).
+
 ## Process colliders
 
 `handle.set_collider(shape, transform)` copies explicit values into the native

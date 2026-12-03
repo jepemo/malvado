@@ -23,6 +23,7 @@
 typedef struct {
     int phase;
     int64_t id;
+    int expect_unstaged;
 } Probe;
 
 static void
@@ -33,6 +34,14 @@ inspect(void *user)
     size_t total;
     int64_t tick;
     assert(malvado_debug_snapshot(&info, 1, &total, &tick));
+    uint32_t debug_flags = 0;
+    assert(mv_debug_config(malvado_debug_context(), &debug_flags) == MV_OK);
+    if (probe->expect_unstaged)
+        /* Without a live override, only the game's own startup options
+         * remain: the probe game starts with fps on and colliders off. */
+        assert(debug_flags == MV_DEBUG_FPS);
+    else
+        assert(!(debug_flags & MV_DEBUG_FPS) && (debug_flags & MV_DEBUG_COLLIDERS));
     if (probe->phase == 0) {
         char *nested[] = {"malvado-run", "--headless", "unused.lua"};
         assert(malvado_run(3, nested) == 2);
@@ -63,22 +72,46 @@ inspect(void *user)
 int
 main(int argc, char **argv)
 {
-    assert(argc == 2);
+    assert(argc == 3);
     Probe probe = {0};
     char *args[] = {"malvado-run", "--headless", argv[1]};
     size_t total;
     int64_t tick;
     assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
     malvado_debug_set_hook(inspect, &probe);
+    assert(malvado_lua_debug_override(MV_DEBUG_FPS | MV_DEBUG_COLLIDERS,
+                                      MV_DEBUG_COLLIDERS));
     int status = malvado_run(3, args);
     malvado_debug_set_hook(NULL, NULL);
     assert(status == 0 && probe.phase == 5);
     assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
     Probe second = {0};
     malvado_debug_set_hook(inspect, &second);
+    assert(malvado_lua_debug_override(MV_DEBUG_FPS | MV_DEBUG_COLLIDERS,
+                                      MV_DEBUG_COLLIDERS));
     status = malvado_run(3, args);
     malvado_debug_set_hook(NULL, NULL);
     assert(status == 0 && second.phase == 5);
+    assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
+    /* Regression: a staged override must be consumed even by a run that never
+     * starts a game, and must not leak into the next same-host invocation. */
+    assert(malvado_lua_debug_override(MV_DEBUG_STATS, MV_DEBUG_STATS));
+    char *silent[] = {"malvado-run", "--headless", argv[2]};
+    assert(malvado_run(3, silent) == 0);
+    Probe unstaged = {0};
+    unstaged.expect_unstaged = 1;
+    malvado_debug_set_hook(inspect, &unstaged);
+    status = malvado_run(3, args);
+    malvado_debug_set_hook(NULL, NULL);
+    assert(status == 0 && unstaged.phase == 5);
+    assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
+    /* The private argv override path consumes into the same per-run state. */
+    Probe arg_override = {0};
+    char *flagged[] = {"malvado-run", "--headless", "--authoring-debug=4", argv[1]};
+    malvado_debug_set_hook(inspect, &arg_override);
+    status = malvado_run(4, flagged);
+    malvado_debug_set_hook(NULL, NULL);
+    assert(status == 0 && arg_override.phase == 5);
     assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
     return 0;
 }

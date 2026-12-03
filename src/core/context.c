@@ -30,6 +30,7 @@ struct MvContext {
     char *game_dir;
     char *assets_dir;
     atomic_int diagnostic_level;
+    atomic_uint_least32_t debug_flags;
     int (*retained_commands)(MvContext *, uint64_t *);
 };
 
@@ -52,6 +53,7 @@ malvado_context_create(double ticks_per_second, unsigned max_steps, const char *
     ctx->assets_dir = NULL;
     ctx->ticks = 0;
     atomic_init(&ctx->diagnostic_level, MV_DIAG_INFO);
+    atomic_init(&ctx->debug_flags, MV_DEBUG_DEFAULT);
     ctx->retained_commands = lifecycle ? lifecycle->retained_commands : NULL;
     ctx->processes = mv_processes_create(ctx, lifecycle, composition);
     if (!ctx->processes) {
@@ -146,6 +148,30 @@ mv_context_dropped_seconds(const MvContext *ctx)
 int malvado_context_diagnostic_level(const MvContext *ctx)
 {
     return ctx ? atomic_load_explicit(&ctx->diagnostic_level, memory_order_relaxed) : MV_DIAG_INFO;
+}
+
+MvResult
+mv_debug_set(MvContext *ctx, uint32_t mask, uint32_t enabled)
+{
+    if (!ctx || (mask & ~((uint32_t)MV_DEBUG_ALL)) || (enabled & ~mask))
+        return MV_INVALID_ARGUMENT;
+    if (malvado_process_is_closing(ctx)) return MV_BUSY;
+    uint_least32_t current = atomic_load_explicit(&ctx->debug_flags, memory_order_relaxed);
+    uint_least32_t updated;
+    do {
+        updated = (current & ~mask) | enabled;
+    } while (!atomic_compare_exchange_weak_explicit(&ctx->debug_flags, &current, updated,
+        memory_order_relaxed, memory_order_relaxed));
+    return MV_OK;
+}
+
+MvResult
+mv_debug_config(const MvContext *ctx, uint32_t *enabled)
+{
+    if (!ctx || !enabled) return MV_INVALID_ARGUMENT;
+    if (malvado_process_is_closing((MvContext *)ctx)) return MV_BUSY;
+    *enabled = (uint32_t)atomic_load_explicit(&ctx->debug_flags, memory_order_relaxed);
+    return MV_OK;
 }
 
 MvResult malvado_context_diagnostic_set_level(MvContext *ctx, MvDiagnosticLevel level)

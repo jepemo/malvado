@@ -256,12 +256,23 @@ See the [Malvado palette](drawing.md#malvado-palette) for channel values.
 | `set_log_level` | `mv.set_log_level` |
 | `log_level` | `mv.log_level` |
 | `debug_stats` | `mv.debug_stats` |
+| `set_debug` | `mv.set_debug` |
+| `debug_config` | `mv.debug_config` |
 | `LOG_TRACE` | `mv.LOG_TRACE` |
 | `LOG_DEBUG` | `mv.LOG_DEBUG` |
 | `LOG_INFO` | `mv.LOG_INFO` |
 | `LOG_WARN` | `mv.LOG_WARN` |
 | `LOG_ERROR` | `mv.LOG_ERROR` |
 | `LOG_OFF` | `mv.LOG_OFF` |
+| `MV_DEBUG_FPS` | `mv.MV_DEBUG_FPS` |
+| `MV_DEBUG_STATS` | `mv.MV_DEBUG_STATS` |
+| `MV_DEBUG_COLLIDERS` | `mv.MV_DEBUG_COLLIDERS` |
+| `MV_DEBUG_WORLD` | `mv.MV_DEBUG_WORLD` |
+| `MV_DEBUG_BOUNDS` | `mv.MV_DEBUG_BOUNDS` |
+| `MV_DEBUG_PIVOTS` | `mv.MV_DEBUG_PIVOTS` |
+| `MV_DEBUG_PROCESS_IDS` | `mv.MV_DEBUG_PROCESS_IDS` |
+| `MV_DEBUG_ALL` | `mv.MV_DEBUG_ALL` |
+| `MV_DEBUG_DEFAULT` | `mv.MV_DEBUG_DEFAULT` |
 
 ## Module-only functions
 

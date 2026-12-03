@@ -76,6 +76,8 @@ static void check_context_diagnostic(MvContext *ctx)
 typedef struct {
     MvContext *ctx;
     MvResult set_result, get_result, log_result, snapshot_result;
+    MvResult debug_set_result, debug_get_result;
+    uint32_t debug_output;
     MvDiagnosticLevel level;
     MvDiagnosticSnapshot output;
     MvDiagnosticSnapshot expected;
@@ -91,6 +93,9 @@ static void check_shutdown(void *data)
     probe->log_result = mv_diagnostic_log(probe->ctx, MV_DIAG_ERROR,
         MV_DIAG_ORIGIN_HOST, "shutdown", 8);
     probe->snapshot_result = mv_diagnostic_snapshot(probe->ctx, &probe->output);
+    probe->debug_output = UINT32_MAX;
+    probe->debug_set_result = mv_debug_set(probe->ctx, MV_DEBUG_ALL, MV_DEBUG_ALL);
+    probe->debug_get_result = mv_debug_config(probe->ctx, &probe->debug_output);
 }
 
 int main(void)
@@ -101,6 +106,15 @@ int main(void)
         .size = sizeof(selective_snapshot), .version = 1
     };
     assert(mv_diagnostic_snapshot(selective, &selective_snapshot) == MV_OK);
+    uint32_t debug_flags = UINT32_MAX;
+    assert(mv_debug_config(selective, &debug_flags) == MV_OK && debug_flags == MV_DEBUG_DEFAULT);
+    assert(mv_debug_set(selective, MV_DEBUG_FPS | MV_DEBUG_BOUNDS,
+                        MV_DEBUG_FPS) == MV_OK);
+    assert(mv_debug_config(selective, &debug_flags) == MV_OK && debug_flags == MV_DEBUG_FPS);
+    assert(mv_debug_set(selective, MV_DEBUG_FPS, MV_DEBUG_STATS) == MV_INVALID_ARGUMENT);
+    assert(mv_debug_set(selective, UINT32_C(0x80000000), 0) == MV_INVALID_ARGUMENT);
+    assert(mv_debug_config(selective, &debug_flags) == MV_OK && debug_flags == MV_DEBUG_FPS);
+    assert(mv_debug_config(selective, NULL) == MV_INVALID_ARGUMENT);
     assert((selective_snapshot.availability & MV_DIAGNOSTIC_CORE_AVAILABLE) != 0);
     assert((selective_snapshot.availability &
             MV_DIAGNOSTIC_RETAINED_COMMANDS_AVAILABLE) == 0);
@@ -109,6 +123,11 @@ int main(void)
     MvContext *ctx = mv_context_create(10, 1);
     MvContext *other = mv_context_create(10, 1);
     assert(ctx && other);
+    assert(mv_debug_set(ctx, MV_DEBUG_ALL, MV_DEBUG_COLLIDERS | MV_DEBUG_PROCESS_IDS) == MV_OK);
+    debug_flags = 0;
+    assert(mv_debug_config(ctx, &debug_flags) == MV_OK &&
+           debug_flags == (MV_DEBUG_COLLIDERS | MV_DEBUG_PROCESS_IDS));
+    assert(mv_debug_config(other, &debug_flags) == MV_OK && debug_flags == MV_DEBUG_DEFAULT);
     check_context_diagnostic(ctx);
     assert(mv_diagnostic_set_level(ctx, MV_DIAG_ERROR) == MV_OK);
     assert(mv_diagnostic_set_level(ctx, (MvDiagnosticLevel)99) == MV_INVALID_ARGUMENT);
@@ -198,9 +217,11 @@ int main(void)
                             &probe_process) == MV_OK);
     mv_context_destroy(closing);
     assert(probe.set_result == MV_BUSY && probe.get_result == MV_BUSY &&
-           probe.log_result == MV_BUSY && probe.snapshot_result == MV_BUSY);
+           probe.log_result == MV_BUSY && probe.snapshot_result == MV_BUSY &&
+           probe.debug_set_result == MV_BUSY && probe.debug_get_result == MV_BUSY);
     assert(probe.level == MV_DIAG_INFO);
     assert(memcmp(&probe.output, &probe.expected, sizeof(probe.output)) == 0);
+    assert(probe.debug_output == UINT32_MAX);
     mv_context_destroy(other);
     return 0;
 }

@@ -9,6 +9,15 @@ pub const MV_TEXT_ALIGN_LEFT: c_int = 0;
 pub const MV_TEXT_ALIGN_CENTER: c_int = 1;
 pub const MV_TEXT_ALIGN_RIGHT: c_int = 2;
 pub const MV_ABI_VERSION: u32 = 2;
+pub const MV_DEBUG_FPS: u32 = 1 << 0;
+pub const MV_DEBUG_STATS: u32 = 1 << 1;
+pub const MV_DEBUG_COLLIDERS: u32 = 1 << 2;
+pub const MV_DEBUG_WORLD: u32 = 1 << 3;
+pub const MV_DEBUG_BOUNDS: u32 = 1 << 4;
+pub const MV_DEBUG_PIVOTS: u32 = 1 << 5;
+pub const MV_DEBUG_PROCESS_IDS: u32 = 1 << 6;
+pub const MV_DEBUG_ALL: u32 = (1 << 7) - 1;
+pub const MV_DEBUG_DEFAULT: u32 = 0;
 pub type MvProcessId = u64;
 #[repr(C)]
 pub struct MvContext {
@@ -302,6 +311,8 @@ unsafe extern "C" {
         max_steps: u32,
         directory: *const c_char,
     ) -> *mut MvContext;
+    pub fn mv_debug_set(ctx: *mut MvContext, mask: u32, enabled: u32) -> c_int;
+    pub fn mv_debug_config(ctx: *const MvContext, enabled: *mut u32) -> c_int;
     pub fn mv_context_game_dir(ctx: *const MvContext) -> *const c_char;
     pub fn mv_set_assets_dir(ctx: *mut MvContext, path: *const c_char) -> c_int;
     pub fn mv_get_assets_dir(ctx: *const MvContext) -> *const c_char;

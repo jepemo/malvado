@@ -48,7 +48,7 @@
 ---@field fps integer Activations per 60 eligible logical ticks (0..60). Both 0 and 60 run every tick. The initial value comes from instance fields, definition defaults, or the game default.
 ---@field graph MvGraphic|MvAnimation|MvImage|nil Graphic, animation or standalone image to draw. Set nil to clear.
 ---@field file MvGraphicLibrary|nil Library for contextual graph and animation selection.
----@field world MvCollisionWorld|nil World for contextual movement and collision queries.
+---@field world MvCollisionWorld|nil World for contextual movement, collision queries and the `world` debug overlay.
 ---@field camera MvCamera|nil|false Camera to draw with. nil: main camera. false: screen space.
 ---@field region MvRegion|nil Drawing region descriptor.
 ---@field scroll MvScroll|nil Scroll descriptor.
@@ -91,6 +91,7 @@
 ---@field height integer? Initial window height in logical pixels. Default 600.
 ---@field title string? Window title. Default "Malvado".
 ---@field fps integer? Default process cadence (0..60). Defaults to 0 (every tick).
+---@field debug MvDebugOptions? Initial visual debug layer selections.
 
 ---Game table returned by a declarative entry script.
 ---@class MvGame : MvStartOptions

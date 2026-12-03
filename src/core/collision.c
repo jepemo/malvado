@@ -48,13 +48,11 @@ mv_rect_contains(MvRect r, double x, double y)
            y >= r.y && y < r.y + r.height;
 }
 
-typedef struct {
-    MvCollisionKind kind;
-    double x, y, ux, uy, hx, hy, radius, bound_x, bound_y;
-} WorldShape;
+typedef MvCollisionGeometry WorldShape;
 
-static int
-world_shape(MvCollisionShape shape, MvCollisionTransform transform, WorldShape *out)
+int
+malvado_collision_geometry(MvCollisionShape shape, MvCollisionTransform transform,
+                           MvCollisionGeometry *out)
 {
     if ((shape.kind != MV_COLLISION_CIRCLE && shape.kind != MV_COLLISION_RECT) ||
         !isfinite(shape.offset_x) || !isfinite(shape.offset_y) ||
@@ -100,7 +98,7 @@ mv_collision_bounds(MvCollisionShape shape, MvCollisionTransform transform,
                     MvCollisionBounds *bounds)
 {
     WorldShape world;
-    if (!bounds || !world_shape(shape, transform, &world))
+    if (!bounds || !malvado_collision_geometry(shape, transform, &world))
         return 0;
     *bounds = (MvCollisionBounds){world.x, world.y, world.bound_x, world.bound_y};
     return 1;
@@ -143,7 +141,8 @@ mv_collision_overlap(MvCollisionShape a, MvCollisionTransform transform_a,
                      MvCollisionShape b, MvCollisionTransform transform_b)
 {
     WorldShape first, second;
-    if (!world_shape(a, transform_a, &first) || !world_shape(b, transform_b, &second))
+    if (!malvado_collision_geometry(a, transform_a, &first) ||
+        !malvado_collision_geometry(b, transform_b, &second))
         return -1;
     double dx = second.x - first.x, dy = second.y - first.y;
     if (fabs(dx) >= first.bound_x + second.bound_x ||
@@ -191,7 +190,7 @@ mv_collision_world_add_rect(MvCollisionWorld *world, MvRect rect, size_t *id)
     MvCollisionShape shape = {.kind = MV_COLLISION_RECT, .width = rect.width, .height = rect.height};
     MvCollisionTransform transform = {rect.x + rect.width / 2, rect.y + rect.height / 2, 0, 1};
     WorldShape bounds;
-    if (!world_shape(shape, transform, &bounds))
+    if (!malvado_collision_geometry(shape, transform, &bounds))
         return 0;
     if (world->count == world->capacity) {
         size_t capacity = world->capacity ? world->capacity * 2 : 16;
@@ -218,7 +217,7 @@ mv_collision_world_query(const MvCollisionWorld *world, MvCollisionShape shape,
                          MvCollisionTransform transform, size_t *id)
 {
     WorldShape bounds;
-    if (!world || !id || !world_shape(shape, transform, &bounds))
+    if (!world || !id || !malvado_collision_geometry(shape, transform, &bounds))
         return -1;
     size_t first = SIZE_MAX;
     for (size_t i = 0; i < world->count; ++i) {
@@ -363,12 +362,12 @@ mv_collision_world_sweep(const MvCollisionWorld *world, MvCollisionShape shape,
     WorldShape start, end;
     if (!world || !out || !isfinite(dx) || !isfinite(dy) ||
         fabs(dx) > DBL_MAX / 16 || fabs(dy) > DBL_MAX / 16 ||
-        !world_shape(shape, transform, &start))
+        !malvado_collision_geometry(shape, transform, &start))
         return -1;
     MvCollisionTransform destination = transform;
     destination.x += dx;
     destination.y += dy;
-    if (!world_shape(shape, destination, &end))
+    if (!malvado_collision_geometry(shape, destination, &end))
         return -1;
     size_t overlapping;
     int initial = mv_collision_world_query(world, shape, transform, &overlapping);
@@ -391,7 +390,7 @@ mv_collision_world_sweep(const MvCollisionWorld *world, MvCollisionShape shape,
         MvCollisionTransform obstacle_transform = {item.rect.x + item.rect.width / 2,
                                                    item.rect.y + item.rect.height / 2, 0, 1};
         WorldShape obstacle;
-        if (!world_shape(obstacle_shape, obstacle_transform, &obstacle))
+        if (!malvado_collision_geometry(obstacle_shape, obstacle_transform, &obstacle))
             return -1;
         double time, nx, ny;
         if (shape.kind == MV_COLLISION_CIRCLE) {
@@ -439,4 +438,20 @@ mv_collision_world_move(const MvCollisionWorld *world, MvCollisionShape shape,
         result.fraction = nextafter(result.fraction, 0);
     }
     return -1;
+}
+
+int
+mv_collision_world_visit(const MvCollisionWorld *world,
+                         MvCollisionObstacleVisitor visit, void *user)
+{
+    if (!world || !visit)
+        return -1;
+    /* The world stores at most INT_MAX rectangles; the count fits an int. */
+    int offered = 0;
+    for (size_t i = 0; i < world->count; ++i) {
+        if (!visit(world->rects[i].id, world->rects[i].rect, user))
+            break;
+        ++offered;
+    }
+    return offered;
 }

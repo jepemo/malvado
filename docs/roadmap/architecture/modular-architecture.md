@@ -581,6 +581,12 @@ that data with metrics owned by each capability. The overlay consumes
 resolved collision and graphics state; transport belongs to the host.
 This does not implement diagnostics or its protocol.
 
+The related project-tool work in #93 is a development-only follow-up. It must
+not add authoring/debug overrides to exported launchers or make the host CLI a
+runtime dependency. The installed CLI test relocates the SDK, but the current
+debug-override work does not claim file watching, restart, or script-argument
+forwarding.
+
 See the [MOD2.1 verification record](../research/mod2-native-verification.md)
 for the link, size, allocation, and platform evidence. MOD3 must define how
 Rust features and Lua imports express capability availability and errors.

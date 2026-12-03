@@ -18,6 +18,7 @@ This is the process and startup baseline from alpha.5. It is an input to the com
 | Messages and cadence | `mv_process_send`, `mv_process_receive`, `mv_process_message_count`, `mv_message_release`, `mv_cadence_step`, `mv_process_tick` | `send`, `recv()` or `recv(handle)` (also `mv.process.recv`), `frame`, `self.fps`, startup `fps`, `set_fps` |
 | Resources | `mv_resource_create`, `mv_resource_transfer`, `mv_resource_retain`, `mv_resource_release`, `mv_resource_data` | Resource wrappers and ownership described in the resource contract |
 | Runtime diagnostics | `mv_diagnostic_set_level`, `mv_diagnostic_get_level`, `mv_diagnostic_log`, `mv_diagnostic_snapshot` | `mv.log`, `mv.set_log_level`, `mv.log_level`, `mv.debug_stats`; `mv.debug.stats` also provides the snapshot. Standard contexts include `retained_commands`; selective compositions mark that gauge unavailable. |
+| Visual debug layers | `mv_debug_set`, `mv_debug_config` | `mv.set_debug`, `mv.debug_config`; options use named layers. See [runtime diagnostics](diagnostics.md). |
 
 The table maps the public functions in `malvado.h`, not every future 2.0 API.
 `process_api_map` checks C function and type-name coverage when Python is available. It does
@@ -42,6 +43,7 @@ The check detects missing or extra type names, not changes to fields or semantic
 | `MvMessageType`, `MvMessage` | Native message tags and values. Lua exchanges primitive values and binary strings with C; Lua-only objects stay in the VM. |
 | `MvResource`, `MvResourceDestroy` | Native resource and destructor. Lua wrappers retain resources but do not expose C ownership transfer. |
 | `MvDiagnosticLevel`, `MvDiagnosticOrigin`, `MvDiagnosticSnapshot` | Native log levels/origins and copied core metrics. Lua returns a nested stats table. |
+| `MvDebugFlag` | Bit flags for visual debug layers. Lua recommends named options and also exports the numeric constants. |
 
 ## C process constants
 
@@ -54,6 +56,7 @@ The check detects missing or extra type names, not changes to fields or semantic
 | `MvStepResult` | `MV_STEP_YIELD`, `MV_STEP_DONE`, `MV_STEP_ERROR` | C callback results have no direct Lua enum; Lua yields, returns, or raises an error. |
 | `MvDiagnosticLevel` | `MV_DIAG_TRACE`, `MV_DIAG_DEBUG`, `MV_DIAG_INFO`, `MV_DIAG_WARN`, `MV_DIAG_ERROR`, `MV_DIAG_OFF` | Lua uses the six `LOG_*` string constants. `off` is a threshold only, not a record severity. |
 | `MvDiagnosticOrigin` | `MV_DIAG_ORIGIN_HOST`, `MV_DIAG_ORIGIN_GAME_LUA`, `MV_DIAG_ORIGIN_GAME_RUST`, `MV_DIAG_ORIGIN_BINDING`, `MV_DIAG_ORIGIN_ENGINE`, `MV_DIAG_ORIGIN_BACKEND` | Lua records use the `GAME_LUA` origin. |
+| `MvDebugFlag` | `MV_DEBUG_FPS`, `MV_DEBUG_STATS`, `MV_DEBUG_COLLIDERS`, `MV_DEBUG_WORLD`, `MV_DEBUG_BOUNDS`, `MV_DEBUG_PIVOTS`, `MV_DEBUG_PROCESS_IDS`, `MV_DEBUG_ALL`, `MV_DEBUG_DEFAULT` | Lua exposes named debug options and matching module constants. |
 | `MvMessageType` | `MV_MESSAGE_BOOLEAN`, `MV_MESSAGE_INTEGER`, `MV_MESSAGE_NUMBER`, `MV_MESSAGE_BYTES`, `MV_MESSAGE_OPAQUE` | Lua exchanges primitive values and byte strings with C; Lua objects stay in the VM. |
 
 `public_enum_map` checks C enum and constant names, not their numeric values or

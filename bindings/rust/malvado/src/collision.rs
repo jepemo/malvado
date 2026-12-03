@@ -360,6 +360,38 @@ impl Drop for World {
     }
 }
 
+#[cfg(feature = "graphics")]
+impl crate::window::Frame<'_> {
+    /// Draw this world's stored obstacle rectangles as the `world` debug layer.
+    /// Enable the layer first with `Game::set_debug`; a disabled layer draws
+    /// nothing and returns `false`. `None` draws in current window coordinates
+    /// under the active clip/scroll scopes; a `Handle` projects and clips each
+    /// obstacle through that process's camera and region like its own graph.
+    /// The call is synchronous and frame-bound: the world and projection are
+    /// borrowed for this call only and no pointer is retained. At most 4096
+    /// obstacles are examined per call, in the world's internal order.
+    pub fn debug_world(
+        &self,
+        engine: &crate::Game,
+        world: &World,
+        projection: Option<&Handle>,
+    ) -> Result<bool, Error> {
+        let reference = projection.map(|handle| handle.inner.reference);
+        // SAFETY: frame-bound call; the live engine and borrowed world stay on
+        // their owner thread and the native pass copies values only.
+        let drawn = unsafe {
+            sys::graphics::mv_window_draw_world(
+                engine.native_context()?,
+                world.native.as_ptr(),
+                reference
+                    .as_ref()
+                    .map_or(std::ptr::null(), |r| r as *const _),
+            )
+        };
+        Ok(drawn != 0)
+    }
+}
+
 impl Handle {
     /// Bind a copied local override to current native visual properties.
     /// ```

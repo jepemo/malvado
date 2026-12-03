@@ -528,6 +528,9 @@ inside the process to move with its existing collider. `collision(Enemy)` querie
 that process against a process constructor or handle. Both names are installed
 by `import_globals()`. Explicit calls remain available; see the
 [collision and world contract](collision.md#contextual-process-and-world-calls).
+With the `world` visual debug layer enabled, the managed runner also outlines
+this world's obstacle rectangles; see
+[runtime diagnostics](diagnostics.md#world-obstacles).
 
 
 ## Process graphics library

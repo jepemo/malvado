@@ -1,22 +1,101 @@
 # Runtime diagnostics
 
-This guide describes delivered logging and copied runtime/platform counters. It
-does not describe profiling, live overlays, inventory history, or remote
-control. Those are proposals in the [diagnostics roadmap](../roadmap/tools/diagnostics.md).
+This guide covers logging, runtime and platform counters, and visual debug layers.
+See the [diagnostics roadmap](../roadmap/tools/diagnostics.md) for future work.
+
+## Visual debug layers
+
+Layers are off by default. In Lua, call `mv.debug.set {colliders = true,
+pivots = true}` (or the flat `mv.set_debug { ... }`) to change selected layers.
+Omit keys to leave them unchanged, or set a key to `false` to disable it.
+`mv.debug.config()` (or `mv.debug_config()`) returns a copy of the current
+selections. Set the `debug` field in startup options to select layers before
+the first frame. In Rust, use `Game::set_debug` with
+a `DebugPatch` and read the selections with `Game::debug_config`. In C, use
+`mv_debug_set(ctx, mask, enabled)` and `mv_debug_config(ctx, &enabled)`.
+
+| Lua and Rust key | C flag | Shows |
+| --- | --- | --- |
+| `fps` | `MV_DEBUG_FPS` | The measured prior frame interval in milliseconds and its reciprocal in frames per second. It is omitted until a valid interval exists. |
+| `stats` | `MV_DEBUG_STATS` | Cumulative context ticks and the live process count. Ticks per second are not currently measured. |
+| `colliders` | `MV_DEBUG_COLLIDERS` | The effective collision shape, even on a sleeping process or one without a visible graphic. |
+| `bounds` | `MV_DEBUG_BOUNDS` | The screen-aligned bounds of the submitted primitive or image. |
+| `pivots` | `MV_DEBUG_PIVOTS` | The screen position of the submitted graphic's pivot. |
+| `process_ids` | `MV_DEBUG_PROCESS_IDS` | The native numeric process ID and type, including sleeping processes. |
+| `world` | `MV_DEBUG_WORLD` | Stored obstacle rectangles of a standalone collision world, as orange outlines. Drawn only by an explicit frame call that borrows the world (see below). |
+
+Lua exports `MV_DEBUG_FPS`, `MV_DEBUG_STATS`, `MV_DEBUG_COLLIDERS`,
+`MV_DEBUG_WORLD`, `MV_DEBUG_BOUNDS`, `MV_DEBUG_PIVOTS`,
+`MV_DEBUG_PROCESS_IDS`, `MV_DEBUG_ALL`, and `MV_DEBUG_DEFAULT` on the module
+and as globals after `import_globals()`. These are bit-mask constants for C
+interop; Lua's options-table API is the recommended form.
+
+Windowed Lua and Rust runners draw process geometry through the shared process
+renderer, then draw the screen-space FPS/stats HUD last, after scene text and
+fade and before presentation. Geometry uses each process's camera, scroll and
+clip. The standalone C API can draw the HUD at the same point with
+`mv_window_draw_debug_hud(ctx)`. Headless runs store the settings but draw
+nothing.
+
+### World obstacles
+
+A standalone collision world is not part of the context render frame, so no
+automatic pass knows it. The `world` layer therefore uses an explicit,
+synchronous frame call that borrows the world for one call and retains
+nothing:
+
+```c
+MvProcessRef *projection = NULL; /* or a live process to use its camera/clip */
+if (mv_window_draw_world(ctx, world, projection)) {
+    /* Orange obstacle outlines were drawn in the active frame. */
+}
+```
+
+`mv_window_draw_world(ctx, world, projection)` requires an active frame and
+`MV_DEBUG_WORLD` enabled; otherwise it returns 0 without drawing. With a
+non-NULL projection it projects and clips each obstacle through that
+process's camera and region like the process's own graph, and suspends and
+restores the host clip/scroll scopes. With NULL it draws in current window
+coordinates under the active clip and scroll scopes. The pass walks the
+authoritative world storage through `mv_collision_world_visit` and stops
+after `MV_DEBUG_WORLD_OBSTACLE_CAP` (4096) obstacles in the world's internal
+order. It does not tick, allocate, activate processes or change collision
+results, and it keeps no pointer, callback or resource after it returns.
+
+In Rust, `frame.debug_world(&game, &world, projection)` wraps this call for
+an active frame guard; `projection` is an `Option<&Handle>`. It returns
+whether the overlay pass ran.
+
+The managed Lua runner also draws this layer for you: at its per-process
+owner-thread preparation safe point it collects each live process's raw
+`self.world` userdata (deduplicating one world pointer, with the first
+process in draw order as its projection), and right after the scene pass it
+calls the same native overlay synchronously, while the borrowed pointers
+are still alive. No Lua code runs between collection and drawing. A process
+with no `world` field, a non-world value, or a closed world is skipped
+silently. Worlds that no live process retains are not drawn automatically
+in Lua; write an explicit C/Rust-style frame call if you need one.
 
 ## Lua API
 
 The flat functions are available after
 `require("malvado").import_globals()`. Module calls are `mv.log`,
 `mv.set_log_level`, `mv.log_level`, and `mv.debug_stats`. The `mv.debug`
-namespace provides `log`, `set_log_level`, `log_level`, and `stats`. These
-forms share implementations.
+namespace provides `log`, `set_log_level`, `log_level`, `stats`, `set`, and
+`config`. Visual debug also has flat module and global forms:
+`mv.set_debug(options)`, `mv.debug_config()`, `set_debug(options)`, and
+`debug_config()`. These forms share implementations.
 
 Runnable examples in [`examples/diagnostics/`](../../examples/diagnostics/)
 show all log levels and dynamic filters, live scheduler counters, and native
 image ownership with explicit garbage collection. See the shared
 [example guide](../../examples/diagnostics/README.md) for commands, expected
 output, headless behavior, and asset licensing.
+
+The [collision debugger](../../examples/collision_debugger/README.md) shows
+runtime collision overlays, an explicit and an automatic collider, camera
+movement, and live layer toggles. Only the Lua version is included; aligned C
+and Rust examples are not part of this milestone.
 
 ```lua
 local mv = require("malvado")

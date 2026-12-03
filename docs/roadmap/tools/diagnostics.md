@@ -23,6 +23,22 @@ counters in C, Lua and Rust.
 
 ### DBG2 — visual debug overlay
 
+**Current evidence (December 2026):** The Lua managed runner and C/Rust APIs
+provide the initial debug layers. The `examples/collision_debugger` runnable
+smoke is Lua-only; aligned C and Rust examples are not available. The managed
+CLI's `--debug`, exact `--debug=...` selection and `--no-debug` options are
+covered by its installed-SDK integration test, including precedence over
+declarative startup settings. The CLI does not support passing script arguments
+after a project path, so script-argument forwarding is not verified. File
+watching and automatic restart are not implemented. The
+[render benchmark](../../../tools/benchmarks/README.md) measures the HUD and
+geometry layers separately in synthetic scenes. It does not establish their
+cost in a game.
+
+The remaining #98 work is verification and example coverage, not a claim that
+all language variants or editor workflow are delivered. The related #93 project
+tool follow-up is dev-only; it is not an export/runtime feature.
+
 [#98](https://github.com/jepemo/malvado/issues/98) defines the proposed
 `set_debug` and `debug_config` API, CLI options and initial layer set: FPS,
 runtime stats, colliders, world obstacles, bounds, pivots and process IDs.

@@ -86,10 +86,36 @@ int mv_window_draw_graphic(MvCollisionShape shape, MvCollisionTransform transfor
  * Does not tick or activate processes. Return 0 for invalid context/frame or
  * snapshot allocation failure, otherwise 1. Queued image uses are flushed. */
 int mv_window_draw_process_graphics(MvContext *ctx);
+/* Draw the context's enabled FPS/stats HUD in screen coordinates. Call after
+ * all scene content (including text and fades), with clip/scroll scopes closed,
+ * and before mv_window_end, so the HUD stays above the scene. Requires an
+ * active frame and owner-thread context. FPS uses the last measured frame
+ * interval; no FPS line is drawn until that interval is valid. Stats report
+ * tick count, not ticks per second.
+ * Returns 1 for a valid active frame, 0 otherwise. */
+int mv_window_draw_debug_hud(MvContext *ctx);
 /* Draw only this process's stored commands in current clip/scroll scopes.
  * Caller chooses visibility and projection. Flushes borrowed texture uses.
  * Return 0 outside a frame or for invalid/dead references, otherwise 1. */
 int mv_window_draw_process_commands(MvContext *ctx, MvProcessRef process);
+/* Maximum obstacle outlines one mv_window_draw_world call draws. The world
+ * keeps every stored obstacle; the overlay stops its walk after this cap. */
+#define MV_DEBUG_WORLD_OBSTACLE_CAP 4096
+/* Draw a borrowed world's stored obstacle rectangles as the "world" debug
+ * layer. Explicit and synchronous: call inside an active frame; the world
+ * and projection are borrowed for this call only and no pointer, callback
+ * or resource is retained. Requires MV_DEBUG_WORLD enabled in ctx;
+ * otherwise returns 0 without drawing. A non-NULL projection draws each
+ * obstacle through that process's camera/region projection and clip, like
+ * its own graph, temporarily suspending and restoring host clip/scroll
+ * scopes; NULL draws in current window coordinates under the active
+ * scopes. At most MV_DEBUG_WORLD_OBSTACLE_CAP obstacles are examined per
+ * call, in the world's internal order. The pass does not tick, activate
+ * processes or allocate, and does not change collision results. Return 1
+ * when the overlay pass ran, 0 for invalid input, no window, no active
+ * frame or a disabled layer. */
+int mv_window_draw_world(MvContext *ctx, const MvCollisionWorld *world,
+                         const MvProcessRef *projection);
 
 /** Version 1 copied platform diagnostics. Initialize size=sizeof(*snapshot)
  * and version=1. A bad pointer, size, or version returns MV_INVALID_ARGUMENT

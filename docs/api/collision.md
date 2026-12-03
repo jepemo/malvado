@@ -312,6 +312,9 @@ This association does not move the process, register it as an obstacle, or
 make x/y assignments physical.
 The reference keeps the world alive while the process fields retain it.
 Changing or clearing the field changes only future contextual calls.
+When the `world` visual debug layer is enabled, the managed runner also
+draws each live process's retained world as orange obstacle outlines after
+the scene pass; see [runtime diagnostics](diagnostics.md#world-obstacles).
 
 `world_move(dx, dy)` resolves the actual running process and its `world` field.
 The explicit `world_move(world, player, dx, dy)` works without a running

@@ -31,13 +31,39 @@ One separate run at 1000 workers reported 1.706 ms for creation and 146.428 ms f
 
 ## Rendering
 
-The C render benchmark draws the same 50×50 PNG 1000 times per frame for 120 frames in an 800×600 window. Run it from the repository root after `mise run build`:
+The C render benchmark draws the same 50×50 PNG 1000 times per frame for 120 frames in an 800×600 window. It compares the screen-space FPS/stats HUD and process geometry overlays independently. Run from the repository root after `mise run build`:
 
 ```sh
 ./build/benchmark-render
+./build/benchmark-render --hud-on
+./build/benchmark-render --geometry-off
+./build/benchmark-render --geometry-on
 ```
 
-It reports average wall time for drawing calls and for the subsequent present and wait. The latter includes GPU submission, the display, and the 60 FPS frame limit; it is not a GPU timer. VSync is not explicitly requested. Close the window to stop early. Use the same hardware, display settings, backend, image, window size, and frame limit for comparisons.
+It reports average wall time for drawing calls and for the subsequent present and wait. The latter includes GPU submission, the display, and the 60 FPS frame limit; it is not a GPU timer. Geometry mode uses 100 native rectangle processes (half with automatically derived colliders and half with explicit colliders), plus 20 world obstacles, and enables collider, bounds, and world overlays. It does not measure Lua/Rust preparation, collision query throughput, or GPU-only time. The HUD comparison remains independent. VSync is not explicitly requested. Close the window to stop early. Use the same hardware, display settings, backend, image, window size, and frame limit for comparisons.
+
+Smoke runs use three frames. For geometry measurements, both settings draw
+the same scene and only the debug outlines change. One local macOS Debug run
+per setting (120 frames each) measured:
+
+| Geometry overlay | Draw calls (ms/frame) | Present and wait (ms/frame) |
+| --- | ---: | ---: |
+| Off | 23.740 | 1.889 |
+| Colliders, bounds, and world on | 23.768 | 2.610 |
+
+This pair is not enough to distinguish a small difference from run-to-run noise.
+
+One local Debug-build comparison on macOS 26.6.2 with an Apple M2 Pro,
+recorded 2026-12-03, measured:
+
+| HUD | Draw calls (ms/frame) | Present and wait (ms/frame) |
+| --- | ---: | ---: |
+| Off | 0.322 | 17.559 |
+| FPS and stats on | 0.410 | 17.223 |
+
+This is one run per setting. The measured 0.088 ms difference is the cost in
+this workload, not a general performance guarantee. Present and wait varies
+with the display and is not a useful comparison from this single pair.
 
 On the same macOS machine and a debug build, three runs measured 0.113, 0.111, and 0.112 ms for drawing calls per frame, and 17.511, 16.939, and 16.967 ms for present and wait per frame. These numbers do not include Lua processes or establish performance on other devices.
 

@@ -17,6 +17,9 @@ assert(not pcall(mv.start, init, {width = "320"}))
 assert(not pcall(mv.start, init, {title = 5}))
 assert(not pcall(mv.start, init, {title = "a\0b"}))
 assert(not pcall(mv.start, init, {unknown = true}))
+assert(not pcall(mv.start, init, {debug = {fps = 1}}))
+assert(not pcall(mv.start, init, {debug = {unknown = true}}))
+assert(not pcall(mv.start, init, {debug = {["fps\0x"] = true}}))
 assert(not pcall(mv.start, init, setmetatable({}, {})))
 local function unexpected_init() error("unexpected initializer") end
 for _, value in ipairs({false, "30", 30.5, -1, 61}) do
@@ -28,6 +31,7 @@ local function expect_size(width, height)
   assert(w == width and h == height)
 end
 local calls = 0
+local standard_debug = debug
 local Resize = mv.process(function()
   expect_size(360, 270)
   mv.set_window_size(640, 480)
@@ -36,6 +40,19 @@ local Resize = mv.process(function()
   calls = calls + 1
 end)
 mv.start(function()
+  assert(debug == standard_debug)
+  local initial = mv.debug_config()
+  assert(initial.fps and initial.stats and not initial.colliders)
+  initial.fps = false
+  assert(mv.debug_config().fps)
+  mv.set_debug {stats = false, colliders = true}
+  assert(mv.debug.config().colliders and not mv.debug.config().stats)
+  assert(not pcall(mv.set_debug, {world = "yes"}))
+  assert(mv.debug_config().colliders and not mv.debug_config().world)
+  mv.import_globals()
+  assert(debug_config().colliders)
+  set_debug {colliders = false}
+  assert(not debug_config().colliders)
   expect_size(320, 240)
   resize_error("width")
   resize_error("height", 320)
@@ -52,7 +69,7 @@ mv.start(function()
   mv.set_window_size(360, 270)
   expect_size(360, 270)
   Resize()
-end, {width = 320, height = 240})
+end, {width = 320, height = 240, debug = {fps = true, stats = true}})
 assert(calls == 1)
 resize_error("requires a running game", 320, 240)
 expect_size(640, 480)
