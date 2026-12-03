@@ -186,4 +186,52 @@ fn main() {
     frame.text("Hello", (5, 80), 20, green).unwrap();
     drop(frame);
     drop(window.frame(black).unwrap());
+
+    // World debug overlay: an explicit frame call borrows a caller-owned
+    // world and draws its obstacle outlines only while the layer is enabled.
+    let game = malvado::Game::new().unwrap();
+    let mut world = malvado::collision::World::new().unwrap();
+    world
+        .add_rect(malvado::collision::Rect {
+            x: 30.0,
+            y: 50.0,
+            width: 10.0,
+            height: 6.0,
+        })
+        .unwrap();
+    let walker = game
+        .spawn(|process| async move {
+            loop {
+                process.frame().await;
+            }
+        })
+        .unwrap();
+    let orange = Color {
+        r: 255,
+        g: 161,
+        b: 0,
+        a: 255,
+    };
+    let frame = window.frame(black).unwrap();
+    assert!(!frame.debug_world(&game, &world, None).unwrap());
+    game.set_debug(malvado::DebugPatch {
+        world: Some(true),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(frame.debug_world(&game, &world, None).unwrap());
+    assert!(frame.debug_world(&game, &world, Some(&walker)).unwrap());
+    pixel(30, 50, orange);
+    pixel(35, 53, black);
+    game.set_debug(malvado::DebugPatch {
+        world: Some(false),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(!frame.debug_world(&game, &world, Some(&walker)).unwrap());
+    drop(frame);
+    drop(window.frame(black).unwrap());
+    drop(walker);
+    drop(world);
+    drop(game);
 }

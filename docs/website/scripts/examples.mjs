@@ -73,6 +73,10 @@ const examples = {
     directory: 'examples/diagnostics/',
     source: 'logging.lua',
   },
+  'reference-collision_debugger': {
+    directory: 'examples/collision_debugger/',
+    source: 'main.lua',
+  },
   'diagnostics-dashboard': {
     directory: 'examples/diagnostics/',
     source: 'dashboard.lua',

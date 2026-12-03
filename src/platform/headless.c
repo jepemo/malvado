@@ -192,6 +192,12 @@ int mv_window_draw_process_graphics(MvContext *ctx)
     return 0;
 }
 
+int mv_window_draw_debug_hud(MvContext *ctx)
+{
+    (void)ctx;
+    return 0;
+}
+
 int
 mv_window_draw_graphic(MvCollisionShape shape, MvCollisionTransform transform, MvColor color)
 {
@@ -212,6 +218,18 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
     (void)ctx;
     (void)prepare;
     (void)user;
+    return 0;
+}
+
+int
+mv_window_draw_world(MvContext *ctx, const MvCollisionWorld *world,
+                     const MvProcessRef *projection)
+{
+    /* Headless builds store the debug layer selection but never open a
+     * window, so there is no frame to borrow the world in. */
+    (void)ctx;
+    (void)world;
+    (void)projection;
     return 0;
 }
 

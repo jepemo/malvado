@@ -26,6 +26,7 @@
 #include "../core/camera_internal.h"
 #include "../core/context_internal.h"
 #include "../core/process.h"
+#include "../core/process_graphics.h"
 #include "raylib.h"
 #ifdef MV_DESKTOP_GLFW
 #define GLFW_INCLUDE_NONE
@@ -39,6 +40,7 @@
 #include <math.h>
 #include <float.h>
 #include <limits.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1223,18 +1225,16 @@ mv_window_draw_graphic(MvCollisionShape shape, MvCollisionTransform transform, M
         top_left ? 0 : (float)(checked.height / 2), (float)transform.angle, color);
 }
 
-static void
+static int
 draw_selected_graph(MvGraphic graphic, const MvImageGraphic *image,
                     MvCollisionTransform transform)
 {
-    if (!image) {
-        (void)mv_window_draw_graphic(graphic.shape, transform, graphic.color);
-        return;
-    }
+    if (!image)
+        return mv_window_draw_graphic(graphic.shape, transform, graphic.color);
     MvImageTransform visual = {(float)transform.x, (float)transform.y,
         (float)image->pivot_x, (float)image->pivot_y,
         (float)transform.scale, (float)transform.angle};
-    (void)mv_image_draw_region(image->image, image->region, visual);
+    return mv_image_draw_region(image->image, image->region, visual);
 }
 
 static void
@@ -1297,6 +1297,264 @@ draw_projected_commands(MvContext *ctx, MvProcessRef process, double x, double y
     }
 }
 
+typedef struct {
+    const MvCameraViewport *host_clip;
+    int width, height;
+    float scroll_x, scroll_y;
+} ProcessRenderFrame;
+
+typedef struct {
+    MvCameraViewport clip;
+    double x, y;
+    int scissor;
+} ProcessRenderView;
+
+static int
+process_render_view(MvContext *ctx, MvProcessRef ref, ProcessRenderFrame frame,
+                    ProcessRenderView *view)
+{
+    MvCamera camera;
+    MvCameraViewport region;
+    int has_region;
+    if (mv_process_camera_resolve(ctx, ref, &camera) != MV_OK ||
+        mv_process_region_get(ctx, ref, &region, &has_region) != MV_OK ||
+        mv_process_view_clip(ctx, ref, frame.host_clip, frame.width, frame.height, &view->clip) != MV_OK ||
+        !view->clip.width || mv_process_view_offset(ctx, ref, &view->x, &view->y) != MV_OK)
+        return 0;
+    view->x -= frame.scroll_x;
+    view->y -= frame.scroll_y;
+    view->scissor = frame.host_clip || camera.viewport.width || has_region;
+    return 1;
+}
+
+static int
+begin_process_view(ProcessRenderView view)
+{
+    return !view.scissor || mv_window_clip_begin(view.clip.x, view.clip.y,
+                                                  view.clip.width, view.clip.height);
+}
+
+typedef struct {
+    ProcessRenderView view;
+    MvCollisionBounds bounds;
+    float pivot_x, pivot_y;
+    int has_bounds;
+} DebugGraph;
+
+/* Copy geometry at submission time. Later prepare/command calls may replace
+ * descriptors; the overlay must not keep an image or process pointer alive. */
+static DebugGraph
+debug_graph(ProcessRenderView view, MvGraphic graphic, const MvImageGraphic *image,
+            MvCollisionTransform transform, uint32_t flags)
+{
+    DebugGraph graph = {.view = view, .pivot_x = (float)transform.x, .pivot_y = (float)transform.y};
+    if (!(flags & MV_DEBUG_BOUNDS)) return graph;
+    MvCollisionShape shape = graphic.shape;
+    transform.x = graph.pivot_x;
+    transform.y = graph.pivot_y;
+    transform.angle = (float)transform.angle;
+    if (image) {
+        float scale = (float)transform.scale;
+        float width = image->region.width * scale, height = image->region.height * scale;
+        float px = (float)image->pivot_x * scale, py = (float)image->pivot_y * scale;
+        shape = (MvCollisionShape){.kind = MV_COLLISION_RECT, .width = width, .height = height,
+            .offset_x = (double)width / 2 - px, .offset_y = (double)height / 2 - py};
+    } else if (shape.kind == MV_COLLISION_RECT) {
+        shape.width = (float)(shape.width * transform.scale);
+        shape.height = (float)(shape.height * transform.scale);
+        if (shape.offset_x != 0 || shape.offset_y != 0) {
+            shape.offset_x = shape.width / 2;
+            shape.offset_y = shape.height / 2;
+        }
+    } else {
+        shape.radius = (float)(shape.radius * transform.scale);
+    }
+    transform.scale = 1;
+    graph.has_bounds = mv_collision_bounds(shape, transform, &graph.bounds);
+    return graph;
+}
+
+static int
+debug_extent_visible(MvCameraViewport clip, double x, double y, double hx, double hy)
+{
+    return fabs(x) + hx <= FLT_MAX / 16 && fabs(y) + hy <= FLT_MAX / 16 &&
+           x + hx >= clip.x && x - hx <= (double)clip.x + clip.width &&
+           y + hy >= clip.y && y - hy <= (double)clip.y + clip.height;
+}
+
+static void
+draw_debug_graph(DebugGraph graph, uint32_t flags)
+{
+    if (!begin_process_view(graph.view)) return;
+    MvCollisionBounds b = graph.bounds;
+    if (graph.has_bounds && debug_extent_visible(graph.view.clip, b.x, b.y, b.half_width, b.half_height))
+        DrawRectangleLinesEx((Rectangle){b.x - b.half_width, b.y - b.half_height,
+            2 * b.half_width, 2 * b.half_height}, 1, SKYBLUE);
+    float x = graph.pivot_x, y = graph.pivot_y;
+    if ((flags & MV_DEBUG_PIVOTS) && debug_extent_visible(graph.view.clip, x, y, 4, 4)) {
+        DrawRectangleRec((Rectangle){x - 4, y, 9, 1}, YELLOW);
+        DrawRectangleRec((Rectangle){x, y - 4, 1, 9}, YELLOW);
+    }
+    if (graph.view.scissor) (void)mv_window_clip_end();
+}
+
+static void
+draw_debug_collider(MvCollisionGeometry g, ProcessRenderView view)
+{
+    double x = g.x + view.x, y = g.y + view.y;
+    if (!debug_extent_visible(view.clip, x, y, g.bound_x, g.bound_y)) return;
+    if (g.kind == MV_COLLISION_CIRCLE) {
+        DrawCircleLinesV((Vector2){x, y}, (float)g.radius, MAGENTA);
+        return;
+    }
+    double ax = g.ux * g.hx, ay = g.uy * g.hx;
+    double bx = -g.uy * g.hy, by = g.ux * g.hy;
+    Vector2 corners[] = {{x - ax - bx, y - ay - by}, {x + ax - bx, y + ay - by},
+                         {x + ax + bx, y + ay + by}, {x - ax + bx, y - ay + by}};
+    for (size_t i = 0; i < 4; ++i)
+        DrawLineEx(corners[i], corners[(i + 1) % 4], 1, MAGENTA);
+}
+
+static void
+draw_debug_live(MvContext *ctx, ProcessRenderFrame frame, uint32_t flags)
+{
+    size_t cursor = 0;
+    MvLiveProcess live;
+    while (malvado_process_live_next(ctx, &cursor, &live)) {
+        MvCollisionGeometry collider;
+        int has_collider = (flags & MV_DEBUG_COLLIDERS) &&
+            malvado_process_collider_geometry(ctx, live, &collider);
+        ProcessRenderView view;
+        if ((!has_collider && !(flags & MV_DEBUG_PROCESS_IDS)) ||
+            !process_render_view(ctx, live.ref, frame, &view) || !begin_process_view(view))
+            continue;
+        if (has_collider) draw_debug_collider(collider, view);
+        double x = live.x + view.x + 5, y = live.y + view.y + 5;
+        if ((flags & MV_DEBUG_PROCESS_IDS) && debug_extent_visible(view.clip, x, y, 0, 0)) {
+            char text[64];
+            snprintf(text, sizeof(text), "ID %" PRIu64 " TYPE %" PRIu64, live.ref.id, live.type);
+            DrawTextEx(GetFontDefault(), text, (Vector2){x, y}, 10, 1, LIME);
+        }
+        if (view.scissor) (void)mv_window_clip_end();
+    }
+}
+
+static void
+draw_debug_hud(MvContext *ctx, uint32_t flags)
+{
+    int y = 4;
+    char text[96];
+    if (flags & MV_DEBUG_FPS) {
+        double interval = GetFrameTime();
+        if (isfinite(interval) && interval > 0) {
+            snprintf(text, sizeof(text), "FPS: %.1f (%.2f ms)", 1.0 / interval,
+                     interval * 1000.0);
+            DrawText(text, 4, y, 10, WHITE);
+            y += 12;
+        }
+    }
+    if (flags & MV_DEBUG_STATS) {
+        MvDiagnosticSnapshot stats = {.size = sizeof(stats), .version = 1};
+        if (mv_diagnostic_snapshot(ctx, &stats) == MV_OK) {
+            snprintf(text, sizeof(text), "Ticks: %" PRIu64 "  Live: %" PRIu64,
+                     stats.actual_ticks, stats.live_processes);
+            DrawText(text, 4, y, 10, WHITE);
+        }
+    }
+}
+
+typedef struct {
+    /* World-rect to screen translation and the visible screen window, in the
+     * coordinate space the obstacle rects are drawn in. */
+    double offset_x, offset_y;
+    double min_x, min_y, max_x, max_y;
+    int offered;
+} WorldOverlay;
+
+static int
+world_debug_obstacle(size_t id, MvRect rect, void *user)
+{
+    (void)id;
+    WorldOverlay *overlay = user;
+    if (overlay->offered >= MV_DEBUG_WORLD_OBSTACLE_CAP)
+        return 0;
+    ++overlay->offered;
+    double left = rect.x + overlay->offset_x, top = rect.y + overlay->offset_y;
+    double right = left + rect.width, bottom = top + rect.height;
+    /* Rect extents are finite at insertion, but can exceed float drawing
+     * range; skip only the outline and keep walking the world. */
+    if (fabs(left) > FLT_MAX / 16 || fabs(top) > FLT_MAX / 16 ||
+        fabs(rect.width) > FLT_MAX / 16 || fabs(rect.height) > FLT_MAX / 16 ||
+        !isfinite(right) || fabs(right) > FLT_MAX / 16 ||
+        !isfinite(bottom) || fabs(bottom) > FLT_MAX / 16)
+        return 1;
+    if (right >= overlay->min_x && left <= overlay->max_x &&
+        bottom >= overlay->min_y && top <= overlay->max_y)
+        DrawRectangleLinesEx((Rectangle){(float)left, (float)top,
+            (float)rect.width, (float)rect.height}, 1, ORANGE);
+    return 1;
+}
+
+int
+mv_window_draw_world(MvContext *ctx, const MvCollisionWorld *world,
+                     const MvProcessRef *projection)
+{
+    if (!IsWindowReady() || !drawing_active || !ctx || !world)
+        return 0;
+    uint32_t debug = 0;
+    if (mv_debug_config(ctx, &debug) != MV_OK || !(debug & MV_DEBUG_WORLD))
+        return 0;
+    int width, height;
+    if (!mv_window_size(&width, &height))
+        return 0;
+    WorldOverlay overlay = {0};
+    if (projection) {
+        /* Project and clip like the projection process's own graph: suspend
+         * host scopes, apply its camera/region view, then restore. */
+        int saved_clip = clip_active, saved_scroll = scroll_active;
+        MvCameraViewport clip = current_clip;
+        float scroll_x = saved_scroll ? current_scroll_x : 0;
+        float scroll_y = saved_scroll ? current_scroll_y : 0;
+        if (saved_scroll) (void)mv_window_scroll_end();
+        if (saved_clip) (void)mv_window_clip_end();
+        int drawn = 0;
+        if (malvado_process_camera_registry(ctx)) {
+            ProcessRenderFrame frame = {saved_clip ? &clip : NULL, width, height,
+                                         scroll_x, scroll_y};
+            ProcessRenderView view;
+            if (process_render_view(ctx, *projection, frame, &view) &&
+                begin_process_view(view)) {
+                overlay.offset_x = view.x;
+                overlay.offset_y = view.y;
+                overlay.min_x = view.clip.x;
+                overlay.max_x = (double)view.clip.x + view.clip.width;
+                overlay.min_y = view.clip.y;
+                overlay.max_y = (double)view.clip.y + view.clip.height;
+                (void)mv_collision_world_visit(world, world_debug_obstacle, &overlay);
+                if (view.scissor) (void)mv_window_clip_end();
+                drawn = 1;
+            }
+        }
+        if (saved_clip) (void)mv_window_clip_begin(clip.x, clip.y, clip.width, clip.height);
+        if (saved_scroll) (void)mv_window_scroll_begin(scroll_x, scroll_y);
+        return drawn;
+    }
+    /* No projection: current window coordinates under the active clip and
+     * scroll scopes; the active scissor and camera already clip drawing. */
+    double base_x = clip_active ? current_clip.x : 0;
+    double base_y = clip_active ? current_clip.y : 0;
+    double span_x = clip_active ? current_clip.width : width;
+    double span_y = clip_active ? current_clip.height : height;
+    double shift_x = scroll_active ? current_scroll_x : 0;
+    double shift_y = scroll_active ? current_scroll_y : 0;
+    overlay.min_x = base_x + shift_x;
+    overlay.max_x = base_x + span_x + shift_x;
+    overlay.min_y = base_y + shift_y;
+    overlay.max_y = base_y + span_y + shift_y;
+    (void)mv_collision_world_visit(world, world_debug_obstacle, &overlay);
+    return 1;
+}
+
 int
 mv_window_draw_texts(MvContext *ctx)
 {
@@ -1328,6 +1586,13 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
     MvCameraViewport clip = current_clip;
     float scroll_x = saved_scroll ? current_scroll_x : 0;
     float scroll_y = saved_scroll ? current_scroll_y : 0;
+    ProcessRenderFrame frame = {saved_clip ? &clip : NULL, width, height, scroll_x, scroll_y};
+    uint32_t debug = 0;
+    (void)mv_debug_config(ctx, &debug);
+    DebugGraph *graphs = NULL;
+    size_t graph_count = 0;
+    if ((debug & (MV_DEBUG_BOUNDS | MV_DEBUG_PIVOTS)) && total && total <= SIZE_MAX / sizeof(*graphs))
+        graphs = malloc(total * sizeof(*graphs));
     if (saved_scroll) (void)mv_window_scroll_end();
     if (saved_clip) (void)mv_window_clip_end();
     for (size_t i = 0; i < total; ++i) {
@@ -1354,36 +1619,39 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
          * camera/scroll cancellation must not make invalid input drawable. */
         int draw_graph = graph_enabled && (present || has_image) && fabs(transform.x) <= FLT_MAX / 16 &&
                          fabs(transform.y) <= FLT_MAX / 16;
-        MvCamera camera;
-        MvCameraViewport visible, region;
-        int has_region;
-        double offset_x, offset_y;
-        if (mv_process_camera_resolve(ctx, ref, &camera) != MV_OK ||
-            mv_process_region_get(ctx, ref, &region, &has_region) != MV_OK ||
-            mv_process_view_clip(ctx, ref, saved_clip ? &clip : NULL, width, height, &visible) != MV_OK || !visible.width ||
-            mv_process_view_offset(ctx, ref, &offset_x, &offset_y) != MV_OK)
+        ProcessRenderView view;
+        if (!process_render_view(ctx, ref, frame, &view) || !begin_process_view(view))
             continue;
-        transform.x += offset_x - scroll_x;
-        transform.y += offset_y - scroll_y;
-        /* Keep the default full-window pass batched. Explicit viewport/host
-         * clipping still needs a per-process scissor intersection. */
-        if (!saved_clip && !camera.viewport.width && !has_region) {
-            if (draw_graph) draw_selected_graph(graphic, has_image ? &image : NULL, transform);
-            draw_projected_commands(ctx, ref, offset_x - scroll_x, offset_y - scroll_y);
-            continue;
-        }
-        if (mv_window_clip_begin(visible.x, visible.y, visible.width, visible.height)) {
-            if (draw_graph) draw_selected_graph(graphic, has_image ? &image : NULL, transform);
-            draw_projected_commands(ctx, ref, offset_x - scroll_x, offset_y - scroll_y);
-            (void)mv_window_clip_end();
-        }
+        transform.x += view.x;
+        transform.y += view.y;
+        const MvImageGraphic *selected_image = has_image ? &image : NULL;
+        if (draw_graph && draw_selected_graph(graphic, selected_image, transform) && graphs)
+            graphs[graph_count++] = debug_graph(view, graphic, selected_image, transform, debug);
+        draw_projected_commands(ctx, ref, view.x, view.y);
+        if (view.scissor) (void)mv_window_clip_end();
     }
-    /* Complete queued texture uses before the host can replace a graph or
-     * destroy its process/context. No process callbacks run during this pass. */
+    /* No preparation callbacks or retained commands run in the overlay pass. */
+    for (size_t i = 0; i < graph_count; ++i) draw_debug_graph(graphs[i], debug);
+    free(graphs);
+    if (debug & (MV_DEBUG_COLLIDERS | MV_DEBUG_PROCESS_IDS)) draw_debug_live(ctx, frame, debug);
+    /* Complete queued texture uses before returning to the host. */
     mv_window_flush();
     if (saved_clip) (void)mv_window_clip_begin(clip.x, clip.y, clip.width, clip.height);
     if (saved_scroll) (void)mv_window_scroll_begin(scroll_x, scroll_y);
     free(items);
+    return 1;
+}
+
+int
+mv_window_draw_debug_hud(MvContext *ctx)
+{
+    if (!IsWindowReady() || !drawing_active || !ctx || clip_active || scroll_active)
+        return 0;
+    uint32_t debug = 0;
+    if (mv_debug_config(ctx, &debug) != MV_OK)
+        return 0;
+    if (debug & (MV_DEBUG_FPS | MV_DEBUG_STATS))
+        draw_debug_hud(ctx, debug);
     return 1;
 }
 

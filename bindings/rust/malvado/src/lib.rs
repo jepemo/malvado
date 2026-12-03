@@ -78,6 +78,42 @@ pub use engine::{Game, Handle, LineageEntry, ProcessContext, Relation, Snapshot,
 pub use resource::Resource;
 pub use task::Frame;
 
+pub const MV_DEBUG_FPS: u32 = 1 << 0;
+pub const MV_DEBUG_STATS: u32 = 1 << 1;
+pub const MV_DEBUG_COLLIDERS: u32 = 1 << 2;
+pub const MV_DEBUG_WORLD: u32 = 1 << 3;
+pub const MV_DEBUG_BOUNDS: u32 = 1 << 4;
+pub const MV_DEBUG_PIVOTS: u32 = 1 << 5;
+pub const MV_DEBUG_PROCESS_IDS: u32 = 1 << 6;
+pub const MV_DEBUG_ALL: u32 = (1 << 7) - 1;
+pub const MV_DEBUG_DEFAULT: u32 = malvado_sys::MV_DEBUG_DEFAULT;
+
+/// Context-owned visual-debug layers used by the window process renderer.
+/// Setting these options does not open a window. The managed Lua runner also
+/// prepares process-retained worlds; Rust draws a world through its frame API.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DebugConfig {
+    pub fps: bool,
+    pub stats: bool,
+    pub colliders: bool,
+    pub world: bool,
+    pub bounds: bool,
+    pub pivots: bool,
+    pub process_ids: bool,
+}
+
+/// Selected visual-debug settings to change. `None` leaves a setting unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DebugPatch {
+    pub fps: Option<bool>,
+    pub stats: Option<bool>,
+    pub colliders: Option<bool>,
+    pub world: Option<bool>,
+    pub bounds: Option<bool>,
+    pub pivots: Option<bool>,
+    pub process_ids: Option<bool>,
+}
+
 /// Native diagnostic severity. `Off` disables context logging and cannot label a record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogLevel {
@@ -165,7 +201,7 @@ pub mod prelude {
     #[cfg(feature = "graphics")]
     pub use crate::window::{Key, MouseButton, PadAxis, PadButton};
     pub use crate::{
-        Error, Game, Handle, ProcessContext, Signal, SpawnOptions,
+        DebugConfig, DebugPatch, Error, Game, Handle, ProcessContext, Signal, SpawnOptions,
         graphic::{BLACK, BLUE, CYAN, Color, GREEN, ORANGE, RED, WHITE, circle, rect},
     };
 }

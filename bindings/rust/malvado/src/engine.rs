@@ -30,6 +30,46 @@ pub(crate) fn result(code: i32) -> Result<(), Error> {
     Err(error)
 }
 
+fn debug_set(runtime: &Runtime, patch: crate::DebugPatch) -> Result<(), Error> {
+    let values = [
+        patch.fps,
+        patch.stats,
+        patch.colliders,
+        patch.world,
+        patch.bounds,
+        patch.pivots,
+        patch.process_ids,
+    ];
+    let mut mask = 0u32;
+    let mut enabled = 0u32;
+    for (index, value) in values.into_iter().enumerate() {
+        if let Some(value) = value {
+            let bit = 1u32 << index;
+            mask |= bit;
+            if value {
+                enabled |= bit;
+            }
+        }
+    }
+    // SAFETY: checked owner-thread context; the native operation copies values only.
+    result(unsafe { sys::mv_debug_set(runtime.live()?, mask, enabled) })
+}
+
+fn debug_config(runtime: &Runtime) -> Result<crate::DebugConfig, Error> {
+    let mut flags = 0;
+    // SAFETY: checked owner-thread context and initialized scalar output.
+    result(unsafe { sys::mv_debug_config(runtime.live()?, &mut flags) })?;
+    Ok(crate::DebugConfig {
+        fps: flags & 1 != 0,
+        stats: flags & 2 != 0,
+        colliders: flags & 4 != 0,
+        world: flags & 8 != 0,
+        bounds: flags & 16 != 0,
+        pivots: flags & 32 != 0,
+        process_ids: flags & 64 != 0,
+    })
+}
+
 pub(crate) struct Runtime {
     native: Cell<Option<NonNull<sys::MvContext>>>,
     tick: Cell<u64>,
@@ -99,6 +139,14 @@ impl Game {
     }
     pub fn stats(&self) -> Result<crate::DebugStats, Error> {
         diagnostic_stats(&self.runtime)
+    }
+    /// Apply selected visual-debug settings before or during a run.
+    pub fn set_debug(&self, patch: crate::DebugPatch) -> Result<(), Error> {
+        debug_set(&self.runtime, patch)
+    }
+    /// Return a fresh copy of the visual-debug settings.
+    pub fn debug_config(&self) -> Result<crate::DebugConfig, Error> {
+        debug_config(&self.runtime)
     }
 
     /// Register host text until explicit removal or engine shutdown.
@@ -744,6 +792,14 @@ impl ProcessContext {
     pub fn stats(&self) -> Result<crate::DebugStats, Error> {
         diagnostic_stats(&self.current.inner.runtime)
     }
+    /// Apply selected shared context visual-debug settings.
+    pub fn set_debug(&self, patch: crate::DebugPatch) -> Result<(), Error> {
+        debug_set(&self.current.inner.runtime, patch)
+    }
+    /// Return a fresh copy of shared context visual-debug settings.
+    pub fn debug_config(&self) -> Result<crate::DebugConfig, Error> {
+        debug_config(&self.current.inner.runtime)
+    }
     pub fn position(&self) -> Result<(f64, f64), Error> {
         self.current.position()
     }
@@ -1120,5 +1176,46 @@ mod query_tests {
             collect_native::<u64>(|_, _, _| sys::MV_NOT_FOUND),
             Err(Error::NotFound)
         );
+    }
+
+    #[test]
+    fn debug_configuration_is_copied_patched_and_shared_with_process_context() {
+        let mut game = Game::new().unwrap();
+        assert_eq!(game.debug_config().unwrap(), crate::DebugConfig::default());
+        game.set_debug(crate::DebugPatch {
+            fps: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+        let copy = game.debug_config().unwrap();
+        game.set_debug(crate::DebugPatch {
+            stats: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(copy.fps && !copy.stats);
+        assert_eq!(
+            game.debug_config().unwrap(),
+            crate::DebugConfig {
+                fps: true,
+                stats: true,
+                ..Default::default()
+            }
+        );
+        let observed = Rc::new(Cell::new(false));
+        let record = observed.clone();
+        game.spawn(move |process| async move {
+            assert!(process.debug_config()?.fps);
+            process.set_debug(crate::DebugPatch {
+                fps: Some(false),
+                ..Default::default()
+            })?;
+            record.set(true);
+            Ok(())
+        })
+        .unwrap();
+        game.tick().unwrap();
+        assert!(observed.get());
+        assert!(!game.debug_config().unwrap().fps);
     }
 }

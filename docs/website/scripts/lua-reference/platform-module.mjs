@@ -49,6 +49,23 @@ export default {
     ...referenceExample('diagnostics', 'The program prints copied tick and process counters.'),
     notes: 'This is not per-process profiling.',
   },
+  'diagnostics/set_debug': {
+    description: 'Select visual debug layers.',
+    signatures: ['mv.set_debug(options)', 'set_debug(options)', 'mv.debug.set(options)'],
+    params: [
+      ['options', 'Use `true` to select only `fps`, `stats`, `colliders` and `world`, or `false` to clear all layers. A table changes only the supplied layers. Its keys are `fps`, `stats`, `colliders`, `world`, `bounds`, `pivots` and `process_ids`, with boolean values. An empty table changes nothing.'],
+    ],
+    returns: 'No values. Unknown names, non-boolean values or a runtime error raise a Lua error and leave the selection unchanged.',
+    ...referenceExample('collision_debugger', 'With the colliders layer on, the program outlines the moving player and an automatic collider, toggles the colliders, bounds and pivots layers at runtime, and exits on Escape.', true),
+    notes: 'With `world` on, the managed runner outlines the obstacles in worlds attached to processes selected for drawing. It draws each shared world once. Headless runs store the selection but draw nothing.',
+  },
+  'diagnostics/debug_config': {
+    description: 'Copy the selected visual debug layers.',
+    signatures: ['mv.debug_config()', 'debug_config()', 'mv.debug.config()'],
+    params: [],
+    returns: 'A new table with the seven layer names as boolean keys.',
+    ...referenceExample('collision_debugger', 'The program reads the current layers, toggles colliders, bounds and pivots at runtime, and exits on Escape.', true),
+  },
   'platform/start': {
     description: 'Initialize the game and run its processes. Call this from the entry script when you want to start the game explicitly.',
     signatures: ['mv.start(init, options?)', 'start(init, options?)'],
@@ -59,6 +76,7 @@ export default {
       ['options.height', 'Optional positive Lua integer in C int range, in logical pixels. Defaults to 600.'],
       ['options.title', 'Optional Lua string without zero bytes. Defaults to `"Malvado"`.'],
       ['options.fps', 'Optional Lua integer from 0 to 60. Defaults to 0, which activates a process on every eligible tick. Sets the game default for spawned processes.'],
+      ['options.debug', 'Optional boolean or table. Uses the same rules as `mv.set_debug`. Applies before the initializer, after any earlier script settings and before a development CLI override.'],
     ],
     returns: 'No values. Invalid options, a second startup, window creation failure, an initializer error or a process error raises a Lua error.',
     ...startup,

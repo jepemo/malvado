@@ -84,6 +84,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_collision_world_move`
 - `mv_collision_world_query`
 - `mv_collision_world_sweep`
+- `mv_collision_world_visit`
 - `mv_process_collider_bind`
 - `mv_process_collider_clear`
 - `mv_process_collider_find`
@@ -153,6 +154,8 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_context_game_dir`
 - `mv_context_runtime_id`
 - `mv_context_ticks`
+- `mv_debug_config`
+- `mv_debug_set`
 - `mv_diagnostic_get_level`
 - `mv_diagnostic_log`
 - `mv_diagnostic_set_level`
@@ -310,6 +313,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_window_close`
 - `mv_window_draw_box`
 - `mv_window_draw_circle`
+- `mv_window_draw_debug_hud`
 - `mv_window_draw_fade`
 - `mv_window_draw_filled_circle`
 - `mv_window_draw_graphic`
@@ -318,6 +322,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_window_draw_text`
 - `mv_window_draw_texts`
 - `mv_window_draw_transformed_rect`
+- `mv_window_draw_world`
 - `mv_window_end`
 - `mv_window_escape_down`
 - `mv_window_flush`

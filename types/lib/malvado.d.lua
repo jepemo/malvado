@@ -17,6 +17,8 @@
 ---@alias MvProcessConstructor fun(fields?: table, options?: MvSpawnOptions):MvProcess
 
 ---@class MvDebugNamespace
+---@field set fun(options: MvDebugSetting)
+---@field config fun():MvDebugOptions
 ---@field log fun(level: MvLogLevel, message: string)
 ---@field set_log_level fun(level: MvLogLevel)
 ---@field log_level fun():MvLogLevel
@@ -28,6 +30,15 @@
 ---@field LOG_ERROR "error"
 ---@field LOG_OFF "off"
 ---@alias MvLogLevel "trace"|"debug"|"info"|"warn"|"error"|"off"
+---@class MvDebugOptions
+---@field fps boolean? Show rendered frame-rate estimate.
+---@field stats boolean? Show runtime tick and process counts.
+---@field colliders boolean? Draw effective process collision shapes.
+---@field world boolean? Draw stored obstacle rectangles of each live process's `world` as orange outlines.
+---@field bounds boolean? Draw submitted graphic bounds.
+---@field pivots boolean? Draw submitted graphic pivots.
+---@field process_ids boolean? Draw process IDs and types.
+---@alias MvDebugSetting boolean|MvDebugOptions
 ---@class MvDebugStats
 ---@field runtime MvRuntimeStats
 ---@field tick MvTickStats
@@ -214,6 +225,8 @@
 ---@field set_log_level fun(level: MvLogLevel)
 ---@field log_level fun():MvLogLevel
 ---@field debug_stats fun():MvDebugStats
+---@field set_debug fun(options: MvDebugSetting)
+---@field debug_config fun():MvDebugOptions
 ---@field LOG_TRACE "trace"
 ---@field LOG_DEBUG "debug"
 ---@field LOG_INFO "info"
@@ -237,6 +250,10 @@ function malvado.set_log_level(level) end
 function malvado.log_level() end
 ---@return MvDebugStats
 function malvado.debug_stats() end
+---@param options MvDebugSetting
+function malvado.set_debug(options) end
+---@return MvDebugOptions
+function malvado.debug_config() end
 
 ---Spawn a process from a constructor with explicit fields and options.
 ---@param constructor MvProcessConstructor

@@ -60,6 +60,10 @@ impl Game {
             let frame = window.frame(BLACK)?;
             frame.process_graphics(&self)?;
             frame.texts(&self)?;
+            // Draw the context HUD above all scene content before presentation.
+            crate::drawing::valid(unsafe {
+                malvado_sys::graphics::mv_window_draw_debug_hud(self.native_context()?)
+            })?;
         }
         Ok(())
     }

@@ -235,7 +235,11 @@ def check_desktop_exports(args, cli, work, env):
         )
     project = work / "export race project"
     project.mkdir()
-    write(project / "main.lua", "print('export race works')")
+    write(project / "main.lua", """\
+local mv = require("malvado")
+for _, enabled in pairs(mv.debug.config()) do assert(not enabled) end
+print('export race works')
+""")
     if os.name == "nt":
         outside = work / "external assets"
         outside.mkdir()
@@ -275,7 +279,9 @@ def check_desktop_exports(args, cli, work, env):
     if list(work.glob(".malvado-export-*")):
         raise RuntimeError("The losing publisher left its staging directory")
     suffix = ".exe" if os.name == "nt" else ""
-    result = run(destination / f"game{suffix}", "--headless", cwd=work, env=env)
+    game = destination / f"game{suffix}"
+    run(game, "--headless", "--authoring-debug=default", cwd=work, env=env, code=2)
+    result = run(game, "--headless", cwd=work, env=env)
     if "export race works" not in result.stdout:
         raise RuntimeError("The winning export was not playable")
 
@@ -540,6 +546,26 @@ def check_sdk(args, work):
     run(cli, "check", project / "main.lua", cwd=work, env=env)
     write(project / "main.lua", 'return {init = function() print("declarative entry") end}')
     run(cli, "run", "--headless", project, cwd=work, env=env)
+
+    # Verify the installed CLI applies native-preset and layer overrides after startup options.
+    for flags, expected in (
+        (("--debug",), "fps=true,stats=true,colliders=true,world=true"),
+        (("--debug=fps,colliders",), "fps=true,stats=false,colliders=true,world=false"),
+        (("--no-debug",), "fps=false,stats=false,colliders=false,world=false"),
+    ):
+        write(project / "main.lua", f"""
+return {{debug = false, init = function()
+    local c = require("malvado").debug.config()
+    assert(c.fps == {str("fps=true" in expected).lower()})
+    assert(c.stats == {str("stats=true" in expected).lower()})
+    assert(c.colliders == {str("colliders=true" in expected).lower()})
+    assert(c.world == {str("world=true" in expected).lower()})
+end}}
+""")
+        run(cli, "run", "--headless", *flags, project, cwd=work, env=env)
+    for flags in (("--debug", "--no-debug"), ("--debug=fps,fps",), ("--debug=FPS",)):
+        run(cli, "run", "--headless", *flags, project, cwd=work, env=env, code=2)
+
 
     write(project / "local_module.lua", 'return "from the script directory"')
     write(work / "caller.txt", "caller")

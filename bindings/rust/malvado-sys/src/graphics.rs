@@ -471,10 +471,16 @@ unsafe extern "C" {
         process: crate::MvProcessRef,
     ) -> c_int;
     pub fn mv_window_draw_process_graphics(ctx: *mut crate::MvContext) -> c_int;
+    pub fn mv_window_draw_debug_hud(ctx: *mut crate::MvContext) -> c_int;
     pub fn mv_window_draw_graphic(
         shape: crate::MvCollisionShape,
         transform: crate::MvCollisionTransform,
         color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_world(
+        ctx: *mut crate::MvContext,
+        world: *const crate::MvCollisionWorld,
+        projection: *const crate::MvProcessRef,
     ) -> c_int;
 }
 

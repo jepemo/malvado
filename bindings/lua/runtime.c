@@ -97,6 +97,8 @@ typedef struct {
     lua_Integer next_type_id;
     lua_Integer tick_number;
     lua_Integer next_text_id;
+    uint32_t debug_override_mask, debug_override_enabled;
+    int debug_override;
     LuaCamera main_camera;
     MvDrawState draw;
     MvFadeQueue fade;
@@ -109,6 +111,34 @@ static void *debug_frame_user;
 static MvStepResult lua_process_step(MvContext *ctx, MvProcessId id, void *user);
 static void lua_process_destroy(void *user);
 static void update_cameras(lua_State *L);
+static uint32_t startup_debug_mask, startup_debug_enabled;
+static int startup_debug_override;
+static void check_arity(lua_State *L, int minimum, int maximum, const char *signature);
+
+/* Private loader hook: startup options are applied first; this exact mask patch
+ * is applied immediately before the initializer runs. The runner consumes the
+ * staged patch into its per-run state at entry, so a failed or no-start run
+ * cannot leak it into the next invocation in the same host process. */
+int
+malvado_lua_debug_override(uint32_t mask, uint32_t enabled)
+{
+    if ((mask & ~((uint32_t)MV_DEBUG_ALL)) || (enabled & ~mask)) return 0;
+    startup_debug_mask = mask;
+    startup_debug_enabled = enabled;
+    startup_debug_override = 1;
+    return 1;
+}
+
+/* Consume the staged override into this run. Every malvado_run exit path runs
+ * after this, so the statics never outlive the invocation that staged them. */
+static void
+consume_startup_debug_override(void)
+{
+    engine.debug_override = startup_debug_override;
+    engine.debug_override_mask = startup_debug_mask;
+    engine.debug_override_enabled = startup_debug_enabled;
+    startup_debug_override = 0;
+}
 
 static const char *const diagnostic_levels[] = {"trace", "debug", "info", "warn", "error", "off"};
 
@@ -245,6 +275,69 @@ diagnostic_stats(lua_State *L)
             diagnostic_push_uint(L, core.retained_commands); lua_setfield(L, -2, "retained_commands");
         }
         lua_setfield(L, -2, "rendering");
+    }
+    return 1;
+}
+
+static const char *const debug_names[] = {
+    "fps", "stats", "colliders", "world", "bounds", "pivots", "process_ids"
+};
+
+static int
+debug_value(lua_State *L, int index, uint32_t *mask, uint32_t *enabled)
+{
+    index = lua_absindex(L, index);
+    *mask = *enabled = 0;
+    if (lua_type(L, index) == LUA_TBOOLEAN) {
+        *mask = MV_DEBUG_ALL;
+        if (lua_toboolean(L, index)) *enabled = MV_DEBUG_DEFAULT;
+        return 0;
+    }
+    luaL_checktype(L, index, LUA_TTABLE);
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+        if (lua_type(L, -2) != LUA_TSTRING)
+            return luaL_error(L, "debug option names must be strings");
+        size_t length;
+        const char *key = lua_tolstring(L, -2, &length);
+        int found = -1;
+        for (size_t i = 0; i < sizeof(debug_names) / sizeof(debug_names[0]); ++i)
+            if (strlen(debug_names[i]) == length && memcmp(key, debug_names[i], length) == 0)
+                found = (int)i;
+        if (found < 0)
+            return luaL_error(L, "unknown debug option");
+        if (lua_type(L, -1) != LUA_TBOOLEAN)
+            return luaL_error(L, "debug options must be booleans");
+        uint32_t bit = UINT32_C(1) << found;
+        *mask |= bit;
+        if (lua_toboolean(L, -1)) *enabled |= bit;
+        lua_pop(L, 1);
+    }
+    return 0;
+}
+
+static int
+debug_set(lua_State *L)
+{
+    check_arity(L, 1, 1, "set_debug(options)");
+    uint32_t mask, enabled;
+    debug_value(L, 1, &mask, &enabled);
+    MvResult result = mv_debug_set(engine.context, mask, enabled);
+    if (result != MV_OK) return luaL_error(L, "set debug config failed (%d)", result);
+    return 0;
+}
+
+static int
+debug_config(lua_State *L)
+{
+    check_arity(L, 0, 0, "debug_config()");
+    uint32_t enabled;
+    MvResult result = mv_debug_config(engine.context, &enabled);
+    if (result != MV_OK) return luaL_error(L, "get debug config failed (%d)", result);
+    lua_createtable(L, 0, 7);
+    for (size_t i = 0; i < sizeof(debug_names) / sizeof(debug_names[0]); ++i) {
+        lua_pushboolean(L, (enabled & (UINT32_C(1) << i)) != 0);
+        lua_setfield(L, -2, debug_names[i]);
     }
     return 1;
 }
@@ -5533,11 +5626,56 @@ compare_render_id(const void *key, const void *entry)
 }
 
 /* Lua prepares descriptors only. The native pass owns depth, projection,
- * clipping, graph selection and graph-before-command drawing for every process. */
+ * clipping, graph selection and graph-before-command drawing for every process.
+ * The same owner-thread preparation safe point also collects the collision
+ * worlds retained by process `world` fields for the managed debug overlay.
+ * Each collected userdata moves into a frame-local table so the strong
+ * reference survives any GC run by later descriptor preparation; the raw
+ * native pointer is stored only for deduplication and re-read at draw time. */
+typedef struct {
+    const MvCollisionWorld *world;
+    MvProcessRef projection;
+    int slot;
+} CollectedWorld;
+enum { COLLECTED_WORLD_CAP = 64 };
+typedef struct {
+    lua_State *L;
+    int collect;
+    int refs_slot;
+    CollectedWorld *worlds;
+    size_t *count;
+} RenderPass;
+
+static void
+collect_render_world(RenderPass *pass, MvProcessRef reference)
+{
+    /* Deduplicate by native pointer: several processes can retain one world,
+     * and the first projection in draw order wins. Moving the userdata into
+     * the frame-local table keeps the world alive for this frame even when
+     * later preparation callbacks run GC. */
+    lua_State *L = pass->L;
+    raw_option(L, lua_gettop(L) - 1, "world");
+    MvCollisionWorld **world = luaL_testudata(L, -1, "malvado.collision_world");
+    if (world && *world) {
+        size_t index = 0;
+        while (index < *pass->count && pass->worlds[index].world != *world)
+            ++index;
+        if (index == *pass->count && *pass->count < COLLECTED_WORLD_CAP) {
+            /* lua_rawseti pops the userdata into the strong-reference table. */
+            int slot = (int)*pass->count + 1;
+            lua_rawseti(L, pass->refs_slot, slot);
+            pass->worlds[(*pass->count)++] = (CollectedWorld){*world, reference, slot};
+            return;
+        }
+    }
+    lua_pop(L, 1);
+}
+
 static int
 prepare_process_graph(MvProcessRef reference, void *user)
 {
-    lua_State *L = user;
+    RenderPass *pass = user;
+    lua_State *L = pass->L;
     Process *process = engine.count ? bsearch(&reference.id, engine.items,
         engine.count, sizeof(*engine.items), compare_render_id) : NULL;
     if (!process) return 1;
@@ -5552,6 +5690,8 @@ prepare_process_graph(MvProcessRef reference, void *user)
     refresh_process_transform(L, self, fields);
     raw_option(L, fields, "graph");
     int image = luaL_testudata(L, -1, "malvado.image") != NULL;
+    if (pass->collect)
+        collect_render_world(pass, reference);
     double x, y, angle, scale;
     int visible = !(image && hide_image) &&
         render_number(L, fields, "x", 0, &x) &&
@@ -5566,15 +5706,44 @@ static void
 render(void)
 {
     lua_State *L = engine.L;
-    if (!lua_checkstack(L, 8)) {
+    if (!lua_checkstack(L, 9)) {
         engine.failed = 1;
         return;
     }
+    uint32_t debug = 0;
+    (void)mv_debug_config(engine.context, &debug);
+    CollectedWorld worlds[COLLECTED_WORLD_CAP];
+    size_t world_count = 0;
+    /* No table is allocated while the world layer is off. While it is on, the
+     * table stays on the stack for the whole frame and is popped before texts,
+     * so each stored userdata reference is strong for exactly one frame. */
+    int world_refs = 0;
+    if (debug & MV_DEBUG_WORLD) {
+        lua_newtable(L);
+        world_refs = lua_gettop(L);
+    }
+    RenderPass pass = {L, (debug & MV_DEBUG_WORLD) != 0, world_refs, worlds, &world_count};
     mv_window_begin(engine.draw.background);
-    if (!malvado_window_draw_process_graphics(engine.context, prepare_process_graph, L))
+    if (!malvado_window_draw_process_graphics(engine.context, prepare_process_graph, &pass))
         engine.failed = 1;
+    /* Draw collected worlds synchronously, still inside this frame. Later
+     * preparation callbacks can run GC; the frame-local table above kept
+     * every collected userdata strongly referenced, so each stored native
+     * pointer is still valid here. Re-read the pointer from the live
+     * userdata and skip closed worlds. The native overlay retains nothing. */
+    for (size_t i = 0; i < world_count; ++i) {
+        lua_rawgeti(L, world_refs, pass.worlds[i].slot);
+        MvCollisionWorld **world = luaL_testudata(L, -1, "malvado.collision_world");
+        if (world && *world)
+            (void)mv_window_draw_world(engine.context, *world,
+                                       &pass.worlds[i].projection);
+        lua_pop(L, 1);
+    }
+    if (world_refs)
+        lua_pop(L, 1);
     render_texts(L);
     (void)mv_window_draw_fade(engine.fade.fade.current);
+    (void)mv_window_draw_debug_hud(engine.context);
     if (debug_frame_hook) {
         mv_window_flush();
         debug_frame_hook(debug_frame_user);
@@ -5615,6 +5784,9 @@ validate_start_options(lua_State *L, int index, int allow_init)
         } else if (allow_init && strcmp(key, "init") == 0) {
             if (!lua_isfunction(L, -1))
                 luaL_error(L, "game init must be a function");
+        } else if (strcmp(key, "debug") == 0) {
+            uint32_t mask, enabled;
+            debug_value(L, -1, &mask, &enabled);
         } else {
             luaL_error(L, "unknown game option: %s", key);
         }
@@ -5636,6 +5808,14 @@ start(lua_State *L)
     lua_Integer w = 800, h = 600, fps = 0;
     const char *title = "Malvado";
     if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "debug");
+        if (!lua_isnil(L, -1)) {
+            uint32_t mask, enabled;
+            debug_value(L, -1, &mask, &enabled);
+            MvResult result = mv_debug_set(engine.context, mask, enabled);
+            if (result != MV_OK) return luaL_error(L, "startup debug config failed (%d)", result);
+        }
+        lua_pop(L, 1);
         lua_getfield(L, 2, "fps");
         fps = lua_tointeger(L, -1);
         lua_pop(L, 1);
@@ -5648,6 +5828,12 @@ start(lua_State *L)
         lua_getfield(L, 2, "title");
         if (!lua_isnil(L, -1))
             title = luaL_checkstring(L, -1);
+    }
+    if (engine.debug_override) {
+        MvResult result = mv_debug_set(engine.context, engine.debug_override_mask,
+                                       engine.debug_override_enabled);
+        engine.debug_override = 0;
+        if (result != MV_OK) return luaL_error(L, "startup debug override failed (%d)", result);
     }
     if (w <= 0 || h <= 0 || w > INT_MAX || h > INT_MAX)
         return luaL_error(L, "window dimensions must be positive integers in range");
@@ -5747,7 +5933,7 @@ start_declared_game(lua_State *L)
         lua_pushcfunction(L, empty_initializer);
     }
     lua_newtable(L);
-    const char *options[] = {"width", "height", "title", "fps"};
+    const char *options[] = {"width", "height", "title", "fps", "debug"};
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
         lua_pushstring(L, options[i]);
         lua_rawget(L, 1);
@@ -5910,6 +6096,7 @@ static const struct { const char *name; const char *value; } api_constants[] = {
     X(BROWN, 165, 42, 42, 255)
 
 static const char *const global_names[] = {
+    "set_debug", "debug_config",
     "camera_create", "camera_set", "camera_move", "camera_follow", "camera_position", "camera_destroy",
     "collision", "world_create", "world_add_rect", "world_overlap", "world_sweep",
     "world_collision", "world_move",
@@ -7767,12 +7954,16 @@ open_module(lua_State *L)
     lua_pushcfunction(L, diagnostic_set_level); lua_setfield(L, -2, "set_log_level");
     lua_pushcfunction(L, diagnostic_level_get); lua_setfield(L, -2, "log_level");
     lua_pushcfunction(L, diagnostic_stats); lua_setfield(L, -2, "stats");
+    lua_pushcfunction(L, debug_set); lua_setfield(L, -2, "set");
+    lua_pushcfunction(L, debug_config); lua_setfield(L, -2, "config");
     static const char *const log_names[] = {"trace", "debug", "info", "warn", "error", "off"};
     static const char *const log_constants[] = {"LOG_TRACE", "LOG_DEBUG", "LOG_INFO", "LOG_WARN", "LOG_ERROR", "LOG_OFF"};
     for (size_t i = 0; i < 6; ++i) {
         lua_pushstring(L, log_names[i]); lua_setfield(L, -2, log_constants[i]);
     }
     lua_setfield(L, -2, "debug");
+    lua_pushcfunction(L, debug_set); lua_setfield(L, -2, "set_debug");
+    lua_pushcfunction(L, debug_config); lua_setfield(L, -2, "debug_config");
     lua_pushcfunction(L, diagnostic_stats); lua_setfield(L, -2, "debug_stats");
     for (size_t i = 0; i < 6; ++i) {
         lua_pushstring(L, log_names[i]); lua_setfield(L, -2, log_constants[i]);
@@ -7951,9 +8142,39 @@ malvado_run(int argc, char **argv)
     }
     memset(&engine, 0, sizeof(engine));
     engine.main_camera.target_ref = LUA_NOREF;
+    consume_startup_debug_override();
     int index = 1;
-    if (argc > 1 && strcmp(argv[1], "--headless") == 0) {
-        engine.headless = 1;
+    while (index < argc && (strcmp(argv[index], "--headless") == 0 ||
+           strncmp(argv[index], "--authoring-debug=", 18) == 0)) {
+        if (strcmp(argv[index], "--headless") == 0) {
+            if (engine.headless) return 2;
+            engine.headless = 1;
+        } else {
+            const char *value = argv[index] + 18;
+            uint32_t flags;
+            if (strcmp(value, "default") == 0) {
+                flags = MV_DEBUG_DEFAULT;
+            } else if (strcmp(value, "clear") == 0) {
+                flags = 0;
+            } else if (strncmp(value, "mask:", 5) == 0) {
+                char *end = NULL;
+                unsigned long parsed = strtoul(value + 5, &end, 10);
+                if (!end || end == value + 5 || *end || parsed > MV_DEBUG_ALL) {
+                    fprintf(stderr, "Invalid private authoring debug argument\n");
+                    return 2;
+                }
+                flags = (uint32_t)parsed;
+            } else {
+                fprintf(stderr, "Invalid private authoring debug argument\n");
+                return 2;
+            }
+            if (engine.debug_override ||
+                !malvado_lua_debug_override(MV_DEBUG_ALL, flags)) {
+                fprintf(stderr, "Invalid private authoring debug argument\n");
+                return 2;
+            }
+            consume_startup_debug_override();
+        }
         index++;
     }
     if (argc != index + 1) {

@@ -104,6 +104,18 @@ int mv_collision_world_move(const MvCollisionWorld *world, MvCollisionShape shap
                             MvCollisionTransform *transform, double dx, double dy,
                             MvCollisionSweep *out);
 
+/* Authoritative read-only obstacle visitor. visit receives each stored
+ * obstacle as a copied rect with its one-based insertion ID, in the world's
+ * internal ascending left-edge order. Return 0 from visit to stop the walk
+ * early; any other value continues with the next obstacle. user is passed
+ * through unchanged. Return the number of obstacles offered, or -1 for a
+ * NULL world or visitor. The walk allocates nothing, retains no pointer and
+ * does not modify the world or its query results. The callback must not
+ * modify or destroy the world while the walk is in progress. */
+typedef int (*MvCollisionObstacleVisitor)(size_t id, MvRect rect, void *user);
+int mv_collision_world_visit(const MvCollisionWorld *world,
+                              MvCollisionObstacleVisitor visit, void *user);
+
 /* Contextual world operations use the live process x/y, angle and scale.
  * shape is borrowed for this call; NULL means no collider. Query writes a
  * one-based world ID or 0. Move atomically commits x/y and the sweep result.

@@ -22,6 +22,14 @@ typedef struct {
     double x, y, half_width, half_height;
 } MvCollisionBounds;
 
+/* World-space center, local X axis, half extents, radius and AABB extents. */
+typedef struct {
+    MvCollisionKind kind;
+    double x, y, ux, uy, hx, hy, radius, bound_x, bound_y;
+} MvCollisionGeometry;
+
+int malvado_collision_geometry(MvCollisionShape shape, MvCollisionTransform transform,
+                               MvCollisionGeometry *out);
 int mv_collision_bounds(MvCollisionShape shape, MvCollisionTransform transform,
                         MvCollisionBounds *bounds);
 

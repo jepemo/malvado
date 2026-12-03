@@ -184,6 +184,23 @@ class VersionedDocsTests(unittest.TestCase):
                         page.links,
                     )
 
+        collision_debugger = 'examples/collision_debugger/main.lua'
+        if present(collision_debugger):
+            download = 'example-downloads/reference-collision_debugger/main.lua'
+            self.assertEqual((site / download).read_bytes(), source(collision_debugger))
+            for name in ('set_debug', 'debug_config'):
+                route = f'docs/reference/lua/diagnostics/{name}/'
+                html = (site / route / 'index.html').read_text(encoding='utf-8')
+                page = Page(html)
+                with self.subTest(diagnostic=name, prefix=prefix):
+                    self.assertTrue(page.indexed)
+                    check_link(route, download)
+                    self.assertIn('run-the-example', page.anchors)
+                    self.assertIn(
+                        f'https://github.com/jepemo/malvado/blob/{revision or "main"}/{collision_debugger}',
+                        page.links,
+                    )
+
         lesson = 'examples/features/image'
         for language, example, name in [
                 ('lua', 'image', 'main.lua'), ('c', 'image-c', 'main.c'),

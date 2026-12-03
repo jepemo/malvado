@@ -4,7 +4,7 @@
 inside an active frame. It draws each selected graph before that process's stored
 commands, in ascending z and creation order. Sleeping processes are hidden;
 frozen processes stay visible. A bad graph transform suppresses the graph while
-its independent drawing commands remain visible.
+its independent drawing commands remain visible. It does not draw the debug HUD.
 
 Camera selection, viewport/region intersections and scroll offsets use the native
 services. The pass restores the caller's clip and scroll scopes. It does not
@@ -14,6 +14,15 @@ texture uses before returning. The headless backend rejects drawing.
 Rust `frame.process_graphics(&engine)` calls this same pass. It requires the
 existing owner-thread window and engine. Its installed native signature is
 unchanged.
+
+The managed Lua and Rust runners draw the debug HUD after scene graphs,
+commands, text and fade, immediately before presentation. A native C host that
+wants the same ordering calls `mv_window_draw_process_graphics`, draws its
+other scene content, then calls `mv_window_draw_debug_hud(ctx)` before
+`mv_window_end`. The HUD call is synchronous and retains no context. FPS shows
+the measured interval and its reciprocal only when the interval is valid;
+there is no ticks-per-second sample yet, so the stats line reports cumulative
+ticks instead.
 
 ## Binding preparation
 
@@ -52,9 +61,21 @@ flags before allocation, so a finalizer that appends a process cannot invalidate
 a borrowed Lua slot pointer. Native drawing reads the current retained values
 after preparation and flushes queued images before the next preparation call.
 
-The runner draws process graphs/commands, then persistent text, then the fade
-overlay. Its background and text preparation remain language adapters over the
-native services.
+The same preparation safe point collects each live process's `self.world`
+userdata when the `world` debug layer is enabled, deduplicating one world
+pointer and keeping the first process in draw order as its projection. Each
+collected userdata is moved into a frame-local table that keeps a strong
+reference, so the GC that later descriptor preparation can trigger cannot
+free a world while the frame still intends to draw it. No table is allocated
+while the layer is off. Right after the scene pass, the runner re-reads the
+native pointer from each live userdata, skips closed worlds, and calls the
+native `mv_window_draw_world` synchronously inside the same frame. Nothing is
+retained across frames.
+
+The runner draws process graphs/commands, then the managed world debug overlay,
+persistent text, and fade overlay. It draws the screen-space HUD last, before
+presentation, so scene text and fade cannot cover it. Its background and text
+preparation remain language adapters over the native services.
 
 Shared graph/command rendering and [audio maintenance](audio-maintenance.md)
 are shared by the bindings. C and Rust call the services in their host

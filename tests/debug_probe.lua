@@ -4,4 +4,4 @@ local mv = require("malvado")
 local worker = mv.process(function()
   while true do mv.frame() end
 end)
-mv.start(function() worker {} end)
+mv.start(function() worker {} end, {debug = {fps = true, colliders = false}})

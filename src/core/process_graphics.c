@@ -384,7 +384,7 @@ typedef struct {
     int present;
     MvCollisionShape shape;
     MvCollisionTransform transform;
-    MvCollisionBounds bounds;
+    MvCollisionGeometry geometry;
 } SelectedCollider;
 
 static MvCollisionTransform
@@ -404,10 +404,22 @@ select_collider(const GraphicsState *state, MvLiveProcess live, SelectedCollider
     out->shape = state->collider_mode == COLLIDER_GRAPH ? state->graphic.shape : state->collider;
     out->transform = state->collider_mode == COLLIDER_FIXED ?
         state->fixed_transform : process_transform(live);
-    if (!mv_collision_bounds(out->shape, out->transform, &out->bounds))
+    if (!malvado_collision_geometry(out->shape, out->transform, &out->geometry))
         return MV_INVALID_ARGUMENT;
     out->present = 1;
     return MV_OK;
+}
+
+int
+malvado_process_collider_geometry(MvContext *ctx, MvLiveProcess live, MvCollisionGeometry *out)
+{
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    SelectedCollider collider;
+    if (!slot || select_collider(lookup(*slot, live.ref.id), live, &collider) != MV_OK ||
+        !collider.present)
+        return 0;
+    *out = collider.geometry;
+    return 1;
 }
 
 MvResult
@@ -470,8 +482,8 @@ static int
 colliders_overlap(const SelectedCollider *a, const SelectedCollider *b)
 {
     return a->present && b->present &&
-        fabs(a->bounds.x - b->bounds.x) < a->bounds.half_width + b->bounds.half_width &&
-        fabs(a->bounds.y - b->bounds.y) < a->bounds.half_height + b->bounds.half_height &&
+        fabs(a->geometry.x - b->geometry.x) < a->geometry.bound_x + b->geometry.bound_x &&
+        fabs(a->geometry.y - b->geometry.y) < a->geometry.bound_y + b->geometry.bound_y &&
         mv_collision_overlap(a->shape, a->transform, b->shape, b->transform) == 1;
 }
 

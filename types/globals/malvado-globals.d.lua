@@ -22,6 +22,10 @@ function set_log_level(level) end
 function log_level() end
 ---@return MvDebugStats
 function debug_stats() end
+---@param options MvDebugSetting
+function set_debug(options) end
+---@return MvDebugOptions
+function debug_config() end
 LOG_TRACE = "trace"
 LOG_DEBUG = "debug"
 LOG_INFO = "info"
