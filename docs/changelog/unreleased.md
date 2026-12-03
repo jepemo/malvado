@@ -24,6 +24,13 @@
 
 ## Changed
 
+- Lua project and loose-script runs accept `--log-level LEVEL` or
+  `--log-level=LEVEL`, including headless runs. The exact lowercase levels set
+  the initial context before game code and backend startup; later Lua setters
+  can change it. Invalid, empty, missing, or repeated values exit with status 2.
+  The option is not persisted in exports. Backend opt-out keeps host logging
+  policy while the CLI still sets the context. See the [CLI guide](../development/cli.md)
+  and [diagnostics guide](../api/diagnostics.md).
 - Lua visual-debug settings now accept `true` for the native `MV_DEBUG_DEFAULT`
   preset (FPS, stats, colliders and world obstacles) and `false` to clear all
   layers. Debug option tables remain partial patches. The C and Rust constants

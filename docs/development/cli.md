@@ -41,6 +41,21 @@ constraints. C and Rust context-level settings do not change the process-global
 backend threshold. Do not rely on the host shell's environment being passed
 into an Android APK.
 
+For Lua projects and loose scripts, `run` accepts `--log-level LEVEL` or
+`--log-level=LEVEL`. Use one exact lowercase value: `trace`, `debug`, `info`,
+`warn`, `error`, or `off`. The option is available with `--headless`. It sets
+the initial Lua context threshold before module or script execution and before
+backend window/audio startup. Game code, including top-level script code, can
+change the threshold later. The CLI value overrides an ordinary
+`MALVADO_LOG_LEVEL` setting for backend logs. `MALVADO_LOG_LEVEL=native`
+preserves the host's backend policy while the CLI still sets the context.
+Without the flag, the context starts at `info` and the backend uses its
+environment-selected level or the default `warn`.
+Visual debug layers are independent. Missing, empty, invalid, or repeated
+options exit with status 2. `off` filters normal errors but not mandatory
+failure/fatal diagnostics. The option does not apply to C/Rust projects and is
+not persisted in exports. See the [runtime diagnostics guide](../api/diagnostics.md#runtime-diagnostics).
+
 `malvado new --lang c NAME` creates a minimal C game and `CMakeLists.txt`. On macOS, Linux and Windows x64 MSVC, an installed graphical SDK can build it with `malvado build` or build and start it with `malvado run`. Both commands also accept the project directory as an argument. CMake and a C compiler must be available. The client uses `.malvado/build` and rejects an existing build directory that it does not recognize. C projects use a CMake target named `game`. `--headless` is only available for Lua games.
 
 `check` in a C project directory configures, compiles and links the `game`

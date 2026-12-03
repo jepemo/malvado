@@ -587,6 +587,12 @@ runtime dependency. The installed CLI test relocates the SDK, but the current
 debug-override work does not claim file watching, restart, or script-argument
 forwarding.
 
+The Lua run-only `--log-level` option is likewise a per-run development
+override. The #93 project-tool follow-up may propose optional manifest
+configuration with precedence: built-in context/backend defaults plus backend
+environment, optional manifest, CLI option, then Lua runtime setter. No
+manifest log-level behavior is implemented by this handoff.
+
 See the [MOD2.1 verification record](../research/mod2-native-verification.md)
 for the link, size, allocation, and platform evidence. MOD3 must define how
 Rust features and Lua imports express capability availability and errors.

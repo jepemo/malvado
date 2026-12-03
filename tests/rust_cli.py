@@ -102,6 +102,10 @@ fn main() -> Result<(), Error> {
     output = run(cli, "run", game, cwd=work, env=dict(os.environ, MALVADO_TEST_MANAGED="yes"))
     assert "rust: first\nrust: second" in output
     assert (game / "executed").read_text() == "yes"
+    output = run(cli, "run", "--log-level", "info", game, cwd=work, code=2)
+    assert "Game::set_log_level(level)" in output
+    assert "MALVADO_LOG_LEVEL only configures the graphics backend logger" in output
+    assert "rust: first" not in output
     run(cli, "run", game, cwd=work, env=dict(os.environ, MALVADO_TEST_EXIT="yes"), code=7)
     (game / "executed").unlink()
     run(cli, "run", "--headless", game, cwd=work, code=2)

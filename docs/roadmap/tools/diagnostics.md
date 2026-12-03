@@ -21,6 +21,14 @@ DBG2–DBG6 are proposals with no assigned release versions.
 See the [diagnostics API guide](../../api/diagnostics.md) for logging and copied
 counters in C, Lua and Rust.
 
+The run-only Lua CLI log-level option is delivered and documented in the
+[CLI reference](../../development/cli.md). It initializes the Lua context and
+the managed backend before game execution; it does not persist in exports.
+Future project configuration remains separate. For the proposed #93 precedence,
+start with built-in context/backend defaults and the backend environment, then
+an optional manifest value, then the CLI option, then a Lua runtime setter.
+This is a handoff proposal, not current manifest behavior.
+
 ### DBG2 — visual debug overlay
 
 **Current evidence (December 2026):** The Lua managed runner and C/Rust APIs

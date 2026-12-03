@@ -143,16 +143,33 @@ consume_startup_debug_override(void)
 static const char *const diagnostic_levels[] = {"trace", "debug", "info", "warn", "error", "off"};
 
 static int
+diagnostic_level_name(const char *name, size_t length, int allow_off)
+{
+    for (int i = 0; i < (allow_off ? 6 : 5); ++i)
+        if (strlen(diagnostic_levels[i]) == length &&
+            memcmp(name, diagnostic_levels[i], length) == 0) return i;
+    return -1;
+}
+
+static int
 diagnostic_level(lua_State *L, int index, int allow_off)
 {
     luaL_checktype(L, index, LUA_TSTRING);
     size_t length;
     const char *name = lua_tolstring(L, index, &length);
-    for (int i = 0; i < (allow_off ? 6 : 5); ++i)
-        if (strlen(diagnostic_levels[i]) == length &&
-            memcmp(name, diagnostic_levels[i], length) == 0) return i;
+    int level = diagnostic_level_name(name, length, allow_off);
+    if (level >= 0) return level;
     luaL_argerror(L, index, allow_off ? "expected trace, debug, info, warn, error, or off" : "expected trace, debug, info, warn, or error");
     return -1;
+}
+
+static MvResult
+diagnostic_apply_level(MvContext *context, int level, int headless)
+{
+    MvResult result = mv_diagnostic_set_level(context, (MvDiagnosticLevel)level);
+    if (result == MV_OK && !headless)
+        malvado_platform_lua_log_level_set(level);
+    return result;
 }
 
 static int
@@ -174,10 +191,8 @@ diagnostic_set_level(lua_State *L)
 {
     luaL_argcheck(L, lua_gettop(L) == 1, 2, "expected one log level");
     int level = diagnostic_level(L, 1, 1);
-    MvResult result = mv_diagnostic_set_level(engine.context, (MvDiagnosticLevel)level);
+    MvResult result = diagnostic_apply_level(engine.context, level, engine.headless);
     if (result != MV_OK) return luaL_error(L, "set log level failed (%d)", result);
-    if (!engine.headless)
-        malvado_platform_lua_log_level_set(level);
     return 0;
 }
 
@@ -8144,11 +8159,21 @@ malvado_run(int argc, char **argv)
     engine.main_camera.target_ref = LUA_NOREF;
     consume_startup_debug_override();
     int index = 1;
+    int startup_log_level = -1;
     while (index < argc && (strcmp(argv[index], "--headless") == 0 ||
-           strncmp(argv[index], "--authoring-debug=", 18) == 0)) {
+           strncmp(argv[index], "--authoring-debug=", 18) == 0 ||
+           strncmp(argv[index], "--authoring-log-level=", 22) == 0)) {
         if (strcmp(argv[index], "--headless") == 0) {
             if (engine.headless) return 2;
             engine.headless = 1;
+        } else if (strncmp(argv[index], "--authoring-log-level=", 22) == 0) {
+            const char *value = argv[index] + 22;
+            int level = diagnostic_level_name(value, strlen(value), 1);
+            if (level < 0 || startup_log_level >= 0) {
+                fprintf(stderr, "Invalid private authoring log-level argument\n");
+                return 2;
+            }
+            startup_log_level = level;
         } else {
             const char *value = argv[index] + 18;
             uint32_t flags;
@@ -8210,6 +8235,16 @@ malvado_run(int argc, char **argv)
         fprintf(stderr, "Could not create Lua state\n");
         mv_context_destroy(engine.context);
         engine.context = NULL;
+        return 1;
+    }
+    if (startup_log_level >= 0 &&
+        diagnostic_apply_level(engine.context, startup_log_level, engine.headless) != MV_OK) {
+        free(script);
+        fprintf(stderr, "Could not set startup log level\n");
+        mv_context_destroy(engine.context);
+        engine.context = NULL;
+        lua_close(engine.L);
+        engine.L = NULL;
         return 1;
     }
     lua_pushcfunction(engine.L, initialize_lua);
