@@ -30,7 +30,9 @@
 #include <unistd.h>
 #ifdef MALVADO_ANDROID_NATIVE_GAME
 extern int malvado_game_main(void);
+#include "runner/native_assets.h"
 #else
+#include "runner/project_runtime.h"
 #include "runner/runtime.h"
 #endif
 
@@ -50,7 +52,9 @@ copy_asset(AAssetManager *manager, char *name)
 {
     /* Only ordinary relative components are accepted. The exporter applies
      * the same contract before publishing an APK. */
-    if (!*name || *name == '/' || strchr(name, '\\') || strchr(name, '\r')) return 0;
+    if (!*name || *name == '/' || strchr(name, '\\')) return 0;
+    for (const unsigned char *c = (const unsigned char *)name; *c; ++c)
+        if (*c < 32 || *c == 127) return 0;
     for (char *part = name; part;) {
         char *slash = strchr(part, '/');
         size_t length = slash ? (size_t)(slash - part) : strlen(part);
@@ -133,21 +137,51 @@ run_game(void)
         close(file);
         return 1;
     }
+    int result = 1;
 #ifdef MALVADO_ANDROID_NATIVE_GAME
     char *directory = getcwd(NULL, 0);
     const char *inherited = getenv("MALVADO_GAME_DIR");
     char *previous = inherited ? strdup(inherited) : NULL;
-    int result = 1;
-    if (directory && (!inherited || previous) && setenv("MALVADO_GAME_DIR", directory, 1) == 0) {
-        result = malvado_game_main();
+    const char *inherited_assets = getenv("MALVADO_ASSETS_DIR");
+    char *previous_assets = inherited_assets ? strdup(inherited_assets) : NULL;
+    if (directory && (!inherited || previous) && (!inherited_assets || previous_assets) &&
+        setenv("MALVADO_GAME_DIR", directory, 1) == 0) {
+        if (malvado_native_assets_load(directory)) result = malvado_game_main();
+        if (previous_assets ? setenv("MALVADO_ASSETS_DIR", previous_assets, 1) :
+                              unsetenv("MALVADO_ASSETS_DIR"))
+            result = 1;
         if (previous ? setenv("MALVADO_GAME_DIR", previous, 1) : unsetenv("MALVADO_GAME_DIR"))
             result = 1;
     }
     free(previous);
+    free(previous_assets);
     free(directory);
 #else
-    char *arguments[] = {"game", "main.lua"};
-    int result = malvado_run(2, arguments);
+    MalvadoProjectRuntime runtime;
+    char *arguments[5] = {"game", NULL, NULL, NULL, NULL};
+    int count = 1;
+    int loaded = malvado_read_project_runtime(&runtime);
+    if (loaded < 0) {
+        fprintf(stderr, "Invalid generated project runtime file\n");
+        result = 2;
+    } else {
+        int owns_startup = 0;
+        if (runtime.present) {
+            arguments[count++] = "--project-root=.";
+            arguments[count] = malloc(strlen(runtime.packet) + 19);
+            if (arguments[count]) {
+                sprintf(arguments[count++], "--project-startup=%s", runtime.packet);
+                owns_startup = 1;
+            }
+        }
+        if (runtime.present && !owns_startup) {
+            result = 1;
+        } else {
+            arguments[count++] = runtime.entry;
+            result = malvado_run(count, arguments);
+        }
+        if (owns_startup) free(arguments[2]);
+    }
 #endif
     fflush(stderr);
     if (dup2(saved, STDERR_FILENO) < 0) result = 1;

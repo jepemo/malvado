@@ -25,7 +25,8 @@ The player reads the exporter-generated asset index. It accepts only ordinary
 relative paths, creates an exclusive private directory and copies all indexed
 files there. Lua modules, standard file reads and native asset services can use
 the same project paths. The APK contains the original immutable asset files too.
-Each invocation runs `main.lua`, with either supported Lua entry form. It then
+Each invocation runs `main.lua` or the entry selected in the
+[project manifest](project-manifest.md), with either supported Lua entry form. It then
 returns to application storage and removes its temporary game directory without
 following symbolic links. Runtime errors and the exit status use the
 `MalvadoGame` logcat tag. Stderr redirection is restored after each run.

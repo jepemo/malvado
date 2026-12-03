@@ -1,5 +1,8 @@
 # Authoring CLI architecture
 
+See the [project manifest reference](project-manifest.md) for the canonical
+schema and command scope.
+
 The `malvado` command is built from `tools/cli`. It discovers projects
 and the installed SDK, creates project files, runs managed build tools
 and packages desktop games. It delegates Android packaging to the
@@ -29,8 +32,9 @@ Build-tree markers stay in the build tree.
 ## Build and verification
 
 A native desktop Lua build uses Cargo and rustc from the repository's
-pinned toolchain. The authoring crate has no external crate dependencies.
-CMake calls Cargo in locked, offline mode. It packages the compiled CLI
+pinned toolchain. The authoring crate uses locked third-party dependencies.
+CMake fetches the locked crates during configuration, then builds the CLI
+and runs its lint command in locked, offline mode. It packages the compiled CLI
 and its companion so SDK users can create, check and run Lua projects
 with the prebuilt SDK and without a Rust toolchain or C compiler.
 

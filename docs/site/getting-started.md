@@ -1,5 +1,8 @@
 # Get started
 
+See the [project manifest reference](../development/project-manifest.md) for
+the optional project configuration.
+
 Install the Malvado SDK, open the Lua starter, and change the greeting it
 draws. The SDK includes the command-line tools and Lua runtime. Use Lua,
 C, or experimental Rust to write a game.

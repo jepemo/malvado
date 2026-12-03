@@ -3,6 +3,7 @@
 mod cargo_project;
 mod desktop_export;
 mod doctor;
+mod manifest;
 mod native;
 mod project;
 mod publication;
@@ -238,6 +239,9 @@ impl Request {
 }
 
 fn parse_log_level(value: &str) -> Option<&'static str> {
+    if !manifest::validate_log_level(value) {
+        return None;
+    }
     match value {
         "trace" => Some("trace"),
         "debug" => Some("debug"),
@@ -254,7 +258,9 @@ fn is_log_level_option(bytes: &[u8]) -> bool {
 }
 
 fn detect(directory: &Path) -> Result<Language, i32> {
-    project::detect(directory, NATIVE_PROJECTS).map_err(|error| fail(2, error))
+    manifest::Loaded::resolve(directory)
+        .map(|(_, language)| language)
+        .map_err(|error| fail(2, error))
 }
 
 fn build_c(sdk: &Sdk, directory: &Path) -> Result<i32, i32> {
@@ -283,8 +289,12 @@ fn run(
     } else {
         (None, path.as_path())
     };
-    if let Some(root) = directory.or_else(|| implicit.then(|| Path::new("."))) {
-        match detect(root)? {
+    let startup_manifest = if let Some(root) =
+        directory.or_else(|| implicit.then(|| Path::new(".")))
+    {
+        let (loaded, selected_language) =
+            manifest::Loaded::resolve(root).map_err(|error| fail(2, error))?;
+        match selected_language {
             Language::Lua => {}
             Language::C if log_level.is_some() => {
                 return Err(fail(
@@ -322,8 +332,17 @@ fn run(
             }
             Language::Rust => return cargo_project::run(sdk, root).map_err(|error| fail(1, error)),
         }
-    }
+        loaded
+    } else {
+        explicit_script_manifest(script)?
+    };
     let mut command = sdk.runner();
+    if let Some(loaded) = &startup_manifest {
+        let root = sdk::canonical_path(&loaded.root).map_err(|error| fail(2, error))?;
+        let mut argument = OsString::from("--project-root=");
+        argument.push(root);
+        command.arg(argument);
+    }
     if headless {
         command.arg("--headless");
     }
@@ -338,17 +357,49 @@ fn run(
     }
     if let Some(level) = log_level {
         command.arg(format!("--authoring-log-level={level}"));
+    } else if let Some(level) = startup_manifest
+        .as_ref()
+        .and_then(|loaded| loaded.manifest.logging.as_ref())
+        .and_then(|logging| logging.level.as_deref())
+    {
+        command.arg(format!("--authoring-log-level={level}"));
+    }
+    if let Some(loaded) = &startup_manifest {
+        command.arg(format!("--project-startup={}", loaded.startup_packet(true)));
     }
     if let Some(directory) = directory {
         command.current_dir(directory);
     }
-    command.arg(script);
+    command.arg(
+        startup_manifest
+            .as_ref()
+            .and_then(|loaded| loaded.entry.as_deref())
+            .filter(|_| directory.is_some() || implicit)
+            .unwrap_or(script),
+    );
     launch(command)
+}
+
+fn explicit_script_manifest(script: &Path) -> Result<Option<manifest::Loaded>, i32> {
+    let parent = script
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let loaded = manifest::Loaded::resolve_script(parent).map_err(|error| fail(2, error))?;
+    match loaded {
+        Some((_, Language::C | Language::Rust)) => Err(fail(
+            2,
+            "An explicit Lua script cannot use a native project manifest",
+        )),
+        Some((manifest, Language::Lua)) => Ok(Some(manifest)),
+        None => Ok(None),
+    }
 }
 
 fn check(sdk: &Sdk, path: Option<PathBuf>) -> Result<i32, i32> {
     let directory = match path {
         Some(path) if !path.is_dir() => {
+            explicit_script_manifest(&path)?;
             let mut command = sdk.runner();
             command.arg("--check-lua").arg(path);
             return launch(command);
@@ -356,7 +407,8 @@ fn check(sdk: &Sdk, path: Option<PathBuf>) -> Result<i32, i32> {
         Some(path) => path,
         None => PathBuf::from("."),
     };
-    match detect(&directory)? {
+    let (_, language) = manifest::Loaded::resolve(&directory).map_err(|error| fail(2, error))?;
+    match language {
         Language::Lua => {}
         Language::C => return build_c(sdk, &directory),
         Language::Rust => return build_rust(sdk, &directory, cargo_project::Action::Check),
@@ -394,7 +446,8 @@ fn check_lua_tree(sdk: &Sdk, directory: &Path, for_export: bool) -> Result<i32, 
 fn export_desktop(export: desktop_export::Export) -> Result<i32, i32> {
     export.validate_host().map_err(|error| fail(1, error))?;
     let directory = sdk::canonical_path(Path::new(".")).map_err(|error| fail(1, error))?;
-    let language = detect(&directory)?;
+    let (loaded, language) =
+        manifest::Loaded::resolve(&directory).map_err(|error| fail(2, error))?;
     let sdk = Sdk::load().map_err(|error| fail(1, error))?;
     let binary = match language {
         Language::Lua => {
@@ -412,14 +465,21 @@ fn export_desktop(export: desktop_export::Export) -> Result<i32, i32> {
         }
     };
     export
-        .publish(&sdk, &directory, language, binary.as_deref())
+        .publish(
+            &sdk,
+            &directory,
+            language,
+            loaded.as_ref(),
+            binary.as_deref(),
+        )
         .map_err(|error| fail(1, error))?;
     Ok(0)
 }
 
 fn export_android(arguments: Vec<OsString>) -> Result<i32, i32> {
     let directory = sdk::canonical_path(Path::new(".")).map_err(|error| fail(1, error))?;
-    let language = detect(&directory)?;
+    let (loaded, language) =
+        manifest::Loaded::resolve(&directory).map_err(|error| fail(2, error))?;
     let sdk = Sdk::load().map_err(|error| fail(1, error))?;
     if matches!(language, Language::Lua) && check_lua_tree(&sdk, &directory, true)? != 0 {
         return Err(1);
@@ -441,7 +501,59 @@ fn export_android(arguments: Vec<OsString>) -> Result<i32, i32> {
         .current_dir(directory)
         .env("RUSTUP_AUTO_INSTALL", "0")
         .arg(packager)
-        .args(arguments)
+        .args(&arguments)
+        .arg("--project-language")
+        .arg(match language {
+            Language::Lua => "lua",
+            Language::C => "c",
+            Language::Rust => "rust",
+        });
+    if matches!(language, Language::Lua) {
+        let entry = loaded
+            .as_ref()
+            .and_then(|loaded| loaded.entry.as_deref())
+            .unwrap_or(Path::new("main.lua"));
+        if entry.as_os_str().as_encoded_bytes().len() > 1023 {
+            return Err(fail(
+                2,
+                "project.entry: Android export paths must be at most 1023 UTF-8 bytes",
+            ));
+        }
+        command.arg("--project-entry").arg(entry);
+        if let Some(loaded) = &loaded {
+            command
+                .arg("--project-startup")
+                .arg(loaded.startup_packet(false));
+        }
+    }
+    if let Some(directory) = loaded
+        .as_ref()
+        .and_then(|loaded| loaded.manifest.assets.as_ref())
+        .and_then(|assets| assets.directory.as_deref())
+    {
+        command.arg("--project-assets").arg(directory);
+    }
+    if let Some(manifest) = loaded
+        .as_ref()
+        .and_then(|loaded| loaded.manifest.project.as_ref())
+    {
+        for (option, value) in [
+            ("--id", manifest.id.as_deref()),
+            ("--title", manifest.name.as_deref()),
+            ("--version-name", manifest.version.as_deref()),
+        ] {
+            let explicitly_set = arguments.iter().any(|argument| {
+                argument == option
+                    || argument
+                        .as_encoded_bytes()
+                        .starts_with(format!("{option}=").as_bytes())
+            });
+            if !explicitly_set && let Some(value) = value {
+                command.arg(option).arg(value);
+            }
+        }
+    }
+    command
         // The internal option must identify this CLI even if it was also supplied by a caller.
         .args(["--engine-version", VERSION]);
     command
@@ -481,7 +593,14 @@ fn execute(request: Request) -> Result<i32, i32> {
     match request {
         Request::Help => println!("{}", usage()),
         Request::Version => println!("malvado {VERSION}"),
-        Request::Doctor => doctor::report(),
+        Request::Doctor => {
+            doctor::report();
+            if let Some((loaded, _)) = manifest::Loaded::resolve_present(Path::new("."), false)
+                .map_err(|error| fail(2, error))?
+            {
+                println!("Project manifest: {} (schema 1)", loaded.path.display());
+            }
+        }
         Request::Export(options) => return export_desktop(options),
         Request::ExportAndroid(options) => return export_android(options),
         Request::Fpg {

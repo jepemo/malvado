@@ -165,11 +165,40 @@ def main():
     end)
     return function() task() end
     ''')
-                entry="return {width=320,height=240,init=require('behavior')}" if mode=='declarative' else "require('malvado').start(require('behavior'),{width=320,height=240})"
+                entry=("local mv = require('malvado')\n"
+                       "assert(mv.log_level() == 'info' and not mv.debug.config().bounds)\n"
+                       "local empty = assert(io.open(mv.get_assets_dir() .. '/.malvado-empty', 'rb'))\n"
+                       "assert(empty:read('a') == '')\n"
+                       "empty:close()\n"
+                       "mv.set_assets_dir()\n"
+                       "return {init = require('behavior')}"
+                       if mode == 'declarative' else
+                       "require('malvado').start(require('behavior'),{width=320,height=240})")
                 if mode=='error': entry='MODE_ERROR=true\n'+entry
                 if args.text_input: entry='MODE_TEXT=true\n'+entry
                 if args.ime: entry='MODE_IME=true\n'+entry
-                (project/'main.lua').write_text(entry)
+                if mode == 'declarative':
+                    (project/'scripts').mkdir()
+                    (project/'empty assets').mkdir()
+                    (project/'scripts/start.lua').write_text(entry)
+                    (project/'malvado.toml').write_text('''
+[project]
+entry = "scripts/start.lua"
+name = "Manifest title"
+version = "99"
+id = "dev.malvado.manifest"
+[window]
+width = 320
+height = 240
+[assets]
+directory = "empty assets"
+[debug]
+bounds = true
+[logging]
+level = "off"
+''')
+                else:
+                    (project/'main.lua').write_text(entry)
                 package='dev.malvado.exported.p'+uuid.uuid4().hex
                 apk=project.parent/(package+'.'+args.format)
                 arguments=[cli,'export','--target','android-arm64','--format',args.format,'--runtime-sdk',args.runtime_sdk.resolve(),'--android-sdk',args.android_sdk.resolve(),'--output',apk,'--id',package,'--version-code','42','--version-name','2 & next','--title','Juego <uno> & dos','--orientation','portrait','--min-api','30']
@@ -190,6 +219,10 @@ def main():
                 prefix = 'base/' if args.format == 'aab' else ''
                 with zipfile.ZipFile(apk) as archive:
                     assert archive.read(prefix+'assets/assets/value.bin')==b'\0\r\n\xff'
+                    if mode == 'declarative':
+                        assert prefix+'assets/scripts/start.lua' in archive.namelist()
+                        assert prefix+'assets/malvado.toml' not in archive.namelist()
+                        assert archive.read(prefix+'assets/empty assets/.malvado-empty') == b''
                     assert prefix+'assets/licenses/Lua-readme.html' in archive.namelist()
                     assert prefix+'assets/licenses/raylib-LICENSE' in archive.namelist()
                     notice = args.runtime_sdk/'share/licenses/malvado/raylib-NOTICES.txt'

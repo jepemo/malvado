@@ -7,6 +7,14 @@ if(NOT MALVADO_CARGO OR NOT MALVADO_RUSTC)
   message(FATAL_ERROR "Building malvado requires Cargo and rustc. Install the repository Rust toolchain or configure -DMALVADO_BUILD_CLI=OFF for a runtime-only build.")
 endif()
 execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E env RUSTUP_AUTO_INSTALL=0 "${MALVADO_CARGO}" fetch --locked
+    --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/tools/cli/Cargo.toml"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  RESULT_VARIABLE cargo_fetch_result)
+if(NOT cargo_fetch_result EQUAL 0)
+  message(FATAL_ERROR "Cannot fetch the locked authoring CLI dependencies")
+endif()
+execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env RUSTUP_AUTO_INSTALL=0 "${MALVADO_RUSTC}" --print host-tuple
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   RESULT_VARIABLE rustc_result OUTPUT_VARIABLE cli_host OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -50,6 +58,8 @@ file(RELATIVE_PATH cli_android_export_rel "${CMAKE_INSTALL_FULL_BINDIR}"
 set(cli_target_dir "${CMAKE_CURRENT_BINARY_DIR}/cli-cargo")
 set(cli_binary "${cli_target_dir}/${cli_host}/release/malvado${CMAKE_EXECUTABLE_SUFFIX}")
 set(cli_manifest "${CMAKE_CURRENT_SOURCE_DIR}/tools/cli/Cargo.toml")
+file(GLOB_RECURSE cli_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/cli/src/*.rs")
+list(APPEND cli_sources "${cli_manifest}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/cli/Cargo.lock")
 set(MALVADO_CLI_FILE "$<TARGET_FILE_DIR:malvado-run>/malvado${CMAKE_EXECUTABLE_SUFFIX}")
 set(cli_environment
   "RUSTUP_AUTO_INSTALL=0"
@@ -75,7 +85,8 @@ add_custom_target(malvado ALL
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${cli_binary}" "${MALVADO_CLI_FILE}"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_BINARY_DIR}/malvado-sdk-info.txt"
     "$<TARGET_FILE_DIR:malvado-run>/malvado-build-info.txt"
-  BYPRODUCTS "${cli_binary}" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
+  BYPRODUCTS "${cli_binary}" DEPENDS ${cli_sources}
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
 add_dependencies(malvado malvado-run)
 
 add_custom_target(malvado-cli-lint

@@ -41,6 +41,10 @@ pub(crate) fn scaffold(sdk: &Sdk, path: &Path) -> Result<(), String> {
             ("android.rs", include_str!("../templates/android.rs")),
             ("main.rs", include_str!("../templates/main.rs")),
             ("Cargo.toml", &manifest),
+            (
+                "malvado.toml",
+                "schema_version = 1\n\n[project]\nlanguage = \"rust\"\n",
+            ),
         ],
     )?;
     println!(
@@ -59,7 +63,8 @@ pub(crate) fn build(sdk: &Sdk, directory: &Path, action: Action) -> Result<(), S
 pub(crate) fn run(sdk: &Sdk, directory: &Path) -> Result<i32, String> {
     let directory = project_directory(directory)?;
     let executable = binary(sdk, &directory)?;
-    run_game(&directory, &executable)
+    let loaded = crate::manifest::Loaded::read(&directory)?;
+    run_game(&directory, &executable, loaded.as_ref())
 }
 
 // The caller supplies an absolute, already selected Rust project directory.

@@ -32,7 +32,9 @@ def creation(cli, work, visual):
     dependency = manifest["dependencies"]["malvado"]
     assert Path(dependency["path"]).is_dir()
     assert dependency["features"] == ["graphics"]
-    assert not (game / "malvado.toml").exists()
+    assert tomllib.loads((game / "malvado.toml").read_text(encoding="utf-8")) == {
+        "schema_version": 1, "project": {"language": "rust"},
+    }
     before = (game / "main.rs").read_bytes()
     assert b"Game::windowed(" in before and b"game.spawn(hello)?" in before
     assert b"game.run()" in before and b"Window::open(" not in before
@@ -109,20 +111,27 @@ fn main() -> Result<(), Error> {
     run(cli, "run", game, cwd=work, env=dict(os.environ, MALVADO_TEST_EXIT="yes"), code=7)
     (game / "executed").unlink()
     run(cli, "run", "--headless", game, cwd=work, code=2)
-    for entry in ("main.lua", "main.c"):
-        (game / entry).write_text("invalid mixed project")
-        if entry == "main.c":
-            (game / "CMakeLists.txt").write_text("project(other C)")
-        for command in ("run", "build", "check"):
-            output = run(cli, command, game, cwd=work, code=2)
-            assert "Ambiguous project" in output
-        if entry == "main.lua":
-            (game / entry).write_text('print("explicit Lua script")')
-            assert "explicit Lua script" in run(cli, "run", "--headless", "main.lua", cwd=game)
-            run(cli, "check", "main.lua", cwd=game)
-        (game / entry).unlink()
-        if entry == "main.c":
-            (game / "CMakeLists.txt").unlink()
+    project_manifest = game / "malvado.toml"
+    saved_project_manifest = project_manifest.with_suffix(".saved")
+    project_manifest.rename(saved_project_manifest)
+    try:
+        # Without a manifest selecting Rust, mixed-language projects are ambiguous.
+        for entry in ("main.lua", "main.c"):
+            (game / entry).write_text("invalid mixed project")
+            if entry == "main.c":
+                (game / "CMakeLists.txt").write_text("project(other C)")
+            for command in ("run", "build", "check"):
+                output = run(cli, command, game, cwd=work, code=2)
+                assert "Ambiguous project" in output
+            if entry == "main.lua":
+                (game / entry).write_text('print("explicit Lua script")')
+                assert "explicit Lua script" in run(cli, "run", "--headless", "main.lua", cwd=game)
+                run(cli, "check", "main.lua", cwd=game)
+            (game / entry).unlink()
+            if entry == "main.c":
+                (game / "CMakeLists.txt").unlink()
+    finally:
+        saved_project_manifest.rename(project_manifest)
     empty_path = dict(os.environ, PATH="")
     output = run(cli, "doctor", cwd=work, env=empty_path)
     assert "Cargo: not found" in output and "Rust compiler: not found" in output

@@ -136,6 +136,7 @@ install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/rust)
 install(FILES "${CMAKE_BINARY_DIR}/malvado-sdk-info.txt" DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado)
 if(ANDROID)
   install(FILES src/android_game_main.c src/android_game_entry.h DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/android)
+  install(FILES src/runner/native_assets.h DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/android/runner)
 endif()
 
 add_executable(example-c-control examples/c/control/main.c)
@@ -306,6 +307,8 @@ if(MALVADO_BUILD_CLI AND MALVADO_BUILD_LUA AND NOT CMAKE_CROSSCOMPILING AND NOT 
     set(MALVADO_CAN_EXPORT ON)
   endif()
   include(tools/cmake/cli.cmake)
+  install(FILES licenses/rust-cli-NOTICES.txt
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/malvado)
 endif()
 if(MSVC)
   if(TARGET malvado-run)
@@ -762,6 +765,37 @@ add_test(NAME c_camera COMMAND camera-test)
 
 add_executable(context-test tests/context.c)
 target_link_libraries(context-test PRIVATE malvado_core)
+add_library(context-allocation-context OBJECT src/core/context.c)
+target_include_directories(context-allocation-context PRIVATE src/include src/core)
+target_compile_definitions(context-allocation-context PRIVATE
+  MALVADO_VERSION_STRING="${MALVADO_VERSION_STRING}" malloc=test_context_malloc free=test_context_free)
+add_library(context-allocation-process OBJECT src/core/process.c)
+target_include_directories(context-allocation-process PRIVATE src/include src/core)
+target_compile_definitions(context-allocation-process PRIVATE calloc=test_process_calloc)
+foreach(profile IN ITEMS standard process-graphics scheduler-only)
+  if(profile STREQUAL "standard")
+    set(profile_library malvado_core)
+  elseif(profile STREQUAL "process-graphics")
+    set(profile_library malvado_process_graphics)
+  else()
+    set(profile_library malvado_process_core)
+  endif()
+  string(REPLACE "-" "_" profile_suffix "${profile}")
+  add_executable(context-allocation-${profile_suffix}-test tests/context_allocation.c
+    $<TARGET_OBJECTS:context-allocation-context> $<TARGET_OBJECTS:context-allocation-process>)
+  target_link_libraries(context-allocation-${profile_suffix}-test PRIVATE ${profile_library})
+  if(profile STREQUAL "process-graphics")
+    target_compile_definitions(context-allocation-${profile_suffix}-test PRIVATE
+      MALVADO_CONTEXT_ALLOCATION_GRAPHICS)
+  elseif(profile STREQUAL "scheduler-only")
+    target_compile_definitions(context-allocation-${profile_suffix}-test PRIVATE
+      MALVADO_CONTEXT_ALLOCATION_SCHEDULER)
+  endif()
+  add_test(NAME c_context_allocation_${profile_suffix}
+    COMMAND context-allocation-${profile_suffix}-test)
+  set_tests_properties(c_context_allocation_${profile_suffix} PROPERTIES
+    ENVIRONMENT "MALVADO_ASSETS_DIR=test-assets")
+endforeach()
 add_executable(diagnostics-test tests/diagnostics.c)
 target_link_libraries(diagnostics-test PRIVATE malvado_core)
 add_test(NAME c_diagnostics COMMAND diagnostics-test)
@@ -886,6 +920,10 @@ add_test(NAME sdk_archive COMMAND ${CMAKE_COMMAND}
   -DARCHIVE_TEST=ON -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_core_sdk.cmake)
 set_tests_properties(sdk_archive PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 if(TARGET malvado)
+  add_test(NAME cli_unit COMMAND "${CMAKE_COMMAND}" -E env ${cli_environment}
+    "${MALVADO_CARGO}" test --locked --offline --target "${cli_host}"
+    --manifest-path "${cli_manifest}" --target-dir "${cli_target_dir}")
+  set_tests_properties(cli_unit PROPERTIES TIMEOUT 120)
   add_test(NAME cli_project COMMAND ${CMAKE_COMMAND} -DCLI=${MALVADO_CLI_FILE}
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_project.cmake)
   set_tests_properties(cli_project PROPERTIES TIMEOUT 15)

@@ -189,6 +189,13 @@ In Rust, use `Game::set_assets_dir`, `Game::assets_dir` and
 `load_music`. These adapters use the same window, audio and resource ownership
 rules as their corresponding resource constructors.
 
+For native C and Rust projects, `assets.directory` in `malvado.toml` sets the
+initial asset directory when launched with `malvado run`. The path is relative
+to the project root. Code can replace it with `mv_set_assets_dir` or
+`Game::set_assets_dir`. Resetting with `mv_set_assets_dir(ctx, NULL)` or
+`Game::reset_assets_dir()` restores the game directory; it does not restore the
+manifest directory.
+
 Context-free APIs such as `mv_asset_source_open` and Rust `Source::open`
 use their explicit paths. Tooling can continue to use working-directory-relative
 paths with those APIs.

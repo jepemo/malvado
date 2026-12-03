@@ -466,14 +466,16 @@ def check_directory_commands(args, cli, project, work, env):
     if "Directory nesting exceeds 64" not in result.stderr:
         raise RuntimeError("Recursive check exceeded the depth limit")
 
-    write(project / "Cargo.toml", "[package]")
+    ambiguous = work / "legacy ambiguous project"
+    ambiguous.mkdir()
+    write(ambiguous / "main.lua", "return true")
+    write(ambiguous / "Cargo.toml", "[package]")
     for command in (("check",), ("run", "--headless")):
-        output = run(cli, *command, project, cwd=work, env=env, code=2)
+        output = run(cli, *command, ambiguous, cwd=work, env=env, code=2)
         if "Ambiguous project" not in output.stderr:
             raise RuntimeError("Project language conflict was ignored")
     run(cli, "check", project / "main.lua", cwd=work, env=env)
     run(cli, "run", "--headless", project / "main.lua", cwd=project, env=env)
-    (project / "Cargo.toml").unlink()
 
     write(project / "main.c", "invalid C source")
     write(project / "CMakeLists.txt", "invalid CMake source")
@@ -489,6 +491,95 @@ def check_directory_commands(args, cli, project, work, env):
         output = run(cli, "build", native, cwd=work, env=env, code=1)
         if "C builds require a graphical SDK" not in output.stderr or (native / ".malvado").exists():
             raise RuntimeError("The headless SDK attempted a managed C build")
+
+
+def check_manifest(args, cli, work, env):
+    project = work / "manifest project"
+    script_dir = "game scripts" if os.name == "nt" else "game scripts 空"
+    (project / script_dir).mkdir(parents=True)
+    (project / "assets" / "nested").mkdir(parents=True)
+    write(project / "assets" / "nested" / "value.txt", "asset")
+    write(project / "malvado.toml", """\
+schema_version = 1
+[project]
+language = "lua"
+entry = "GAME_SCRIPT_DIR/start.lua"
+[game]
+process_fps = 30
+[assets]
+directory = "assets"
+[debug]
+enabled = true
+[logging]
+level = "warn"
+""".replace("GAME_SCRIPT_DIR", script_dir))
+    write(project / script_dir / "start.lua", """\
+local mv = require("malvado")
+assert(io.open("executed", "w")):close()
+assert(mv.log_level() == (os.getenv("EXPECTED_LEVEL") or "warn"))
+local asset = assert(io.open(mv.get_assets_dir() .. "/nested/value.txt"))
+assert(asset:read("a") == "asset")
+asset:close()
+mv.log("debug", "manifest-hidden")
+mv.log("error", "manifest-visible")
+local override = os.getenv("OVERRIDE_FPS")
+local exported = os.getenv("EXPECTED_LEVEL") == "info"
+local worker = mv.process(function(self)
+    assert(self.fps == (override and 0 or 30))
+    assert(mv.snapshot().tick == 1)
+    mv.frame()
+    assert(mv.snapshot().tick == (override and 2 or 3))
+end)
+local function init()
+    local c = mv.debug.config()
+    assert(c.fps == not exported and c.stats == not exported)
+    assert(c.colliders == not exported and c.world == not exported)
+    worker()
+    print("manifest-started")
+    mv.log("info", "manifest-init")
+end
+if override then
+    mv.start(init, {fps = 0})
+else
+    return {init = init}
+end
+""")
+    # Check validates syntax and project configuration, but must not evaluate the entry.
+    run(cli, "check", project, cwd=work, env=env)
+    if (project / "executed").exists():
+        raise RuntimeError("Manifest check executed Lua code")
+    result = run(cli, "run", "--headless", project, cwd=work,
+                 env=dict(env, EXPECTED_LEVEL="warn"))
+    if "manifest-visible" not in result.stderr or "manifest-hidden" in result.stderr:
+        raise RuntimeError("Manifest logging defaults were not applied")
+    override = run(cli, "run", "--headless", "--log-level=debug", project, cwd=work,
+                   env=dict(env, EXPECTED_LEVEL="debug", OVERRIDE_FPS="1"))
+    if "manifest-hidden" not in override.stderr:
+        raise RuntimeError("Explicit logging did not override the manifest")
+    if args.has_graphics:
+        output = work / "manifest export"
+        run(cli, "export", output, cwd=project, env=env)
+        relocated = output.rename(work / "relocated manifest export")
+        if (relocated / "malvado.toml").exists():
+            raise RuntimeError("Export included the authoring manifest")
+        suffix = ".exe" if os.name == "nt" else ""
+        player = run(relocated / f"game{suffix}", "--headless", cwd=work,
+                     env=dict(env, EXPECTED_LEVEL="info"))
+        if "manifest-started" not in player.stdout:
+            raise RuntimeError("Relocated manifest export did not run the initializer")
+    manifest_path = project / "malvado.toml"
+    original = manifest_path.read_text(encoding="utf-8")
+    write(manifest_path, original.replace(f'{script_dir}/start.lua', f'{script_dir}//start.lua'))
+    if args.has_graphics:
+        invalid_output = work / "invalid manifest export"
+        invalid = run(cli, "export", invalid_output, cwd=project, env=env, code=2)
+        if "project.entry" not in invalid.stderr or invalid_output.exists():
+            raise RuntimeError("Invalid manifest export did not fail before publishing")
+    write(manifest_path, original.replace('[project]\n', '[project]\nunknown = true\n'))
+    # Invalid manifest diagnostics are reported before the selected entry can run.
+    result = run(cli, "run", "--headless", project, cwd=work, env=env, code=2)
+    if "unknown" not in result.stderr or "manifest-visible" in result.stderr:
+        raise RuntimeError("Manifest diagnostics were not reported before Lua execution")
 
 
 def check_native_projects(args, sdk, cli, work, env):
@@ -632,6 +723,7 @@ def check_sdk(args, work):
     run(cli, "check", project / "main.lua", cwd=work, env=env)
     write(project / "main.lua", 'return {init = function() print("declarative entry") end}')
     run(cli, "run", "--headless", project, cwd=work, env=env)
+    check_manifest(args, cli, work, env)
     check_log_levels(cli, project, work, env)
 
     # Verify the installed CLI applies native-preset and layer overrides after startup options.

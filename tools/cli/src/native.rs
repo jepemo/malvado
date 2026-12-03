@@ -62,7 +62,8 @@ pub(crate) fn build(sdk: &Sdk, directory: &Path) -> Result<PathBuf, String> {
 
 pub(crate) fn run(sdk: &Sdk, directory: &Path) -> Result<i32, String> {
     let directory = build(sdk, directory)?;
-    run_game(&directory, &binary(&directory))
+    let loaded = crate::manifest::Loaded::read(&directory)?;
+    run_game(&directory, &binary(&directory), loaded.as_ref())
 }
 
 pub(crate) fn binary(directory: &Path) -> PathBuf {
@@ -71,12 +72,24 @@ pub(crate) fn binary(directory: &Path) -> PathBuf {
         .join(format!("game{}", env::consts::EXE_SUFFIX))
 }
 
-pub(crate) fn run_game(directory: &Path, executable: &Path) -> Result<i32, String> {
+pub(crate) fn run_game(
+    directory: &Path,
+    executable: &Path,
+    manifest: Option<&crate::manifest::Loaded>,
+) -> Result<i32, String> {
     let mut command = Command::new(executable);
     command
         .current_dir(directory)
         .env("MALVADO_GAME_DIR", directory)
         .env("RUSTUP_AUTO_INSTALL", "0");
+    if let Some(assets) = manifest
+        .and_then(|loaded| loaded.manifest.assets.as_ref())
+        .and_then(|assets| assets.directory.as_deref())
+    {
+        command.env("MALVADO_ASSETS_DIR", assets);
+    } else {
+        command.env_remove("MALVADO_ASSETS_DIR");
+    }
     let code = status(&mut command)?.code().unwrap_or(1);
     Ok(if code < 0 { 1 } else { code })
 }

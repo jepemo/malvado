@@ -1,5 +1,8 @@
 # SDK and projects
 
+See the [project manifest reference](../development/project-manifest.md) for
+the optional `malvado.toml` schema and project startup behavior.
+
 The SDK includes the Rust `malvado` authoring CLI, the native Lua runtime,
 the C libraries and experimental Rust crate sources. A prebuilt SDK
 can create, check and run Lua projects without Cargo or a compiler. See the [installation
