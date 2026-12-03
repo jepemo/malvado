@@ -47,9 +47,16 @@ enum Request {
     Run {
         path: Option<PathBuf>,
         headless: bool,
-        debug: Option<u32>,
+        debug: Option<DebugSetting>,
     },
     Check(Option<PathBuf>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DebugSetting {
+    Default,
+    Clear,
+    Mask(u32),
 }
 
 impl Request {
@@ -110,11 +117,10 @@ impl Request {
             if option == "--headless" && !headless {
                 headless = true;
             } else if option == "--no-debug" && !debug_seen {
-                debug = Some(0);
+                debug = Some(DebugSetting::Clear);
                 debug_seen = true;
             } else if option == "--debug" && !debug_seen {
-                // Match MV_DEBUG_DEFAULT in the native diagnostics API.
-                debug = Some(1 | 2 | 4 | 8);
+                debug = Some(DebugSetting::Default);
                 debug_seen = true;
             } else if let Some(value) = option.to_str().and_then(|s| s.strip_prefix("--debug=")) {
                 if debug_seen {
@@ -140,7 +146,7 @@ impl Request {
                 if mask == 0 {
                     return None;
                 }
-                debug = Some(mask);
+                debug = Some(DebugSetting::Mask(mask));
                 debug_seen = true;
             } else if option.as_encoded_bytes().starts_with(b"-") || path.is_some() {
                 return None;
@@ -184,7 +190,12 @@ fn build_rust(sdk: &Sdk, directory: &Path, action: cargo_project::Action) -> Res
         .map_err(|error| fail(1, error))
 }
 
-fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool, debug: Option<u32>) -> Result<i32, i32> {
+fn run(
+    sdk: &Sdk,
+    path: Option<PathBuf>,
+    headless: bool,
+    debug: Option<DebugSetting>,
+) -> Result<i32, i32> {
     let implicit = path.is_none();
     let path = path.unwrap_or_else(|| PathBuf::from("main.lua"));
     let (directory, script) = if path.is_dir() {
@@ -224,9 +235,14 @@ fn run(sdk: &Sdk, path: Option<PathBuf>, headless: bool, debug: Option<u32>) -> 
     if headless {
         command.arg("--headless");
     }
-    if let Some(flags) = debug {
-        // This private argument is sent only to the installed Lua companion.
-        command.arg(format!("--authoring-debug={flags}"));
+    if let Some(setting) = debug {
+        // The named preset is resolved by the native companion, which owns its value.
+        let value = match setting {
+            DebugSetting::Default => "default".to_owned(),
+            DebugSetting::Clear => "clear".to_owned(),
+            DebugSetting::Mask(mask) => format!("mask:{mask}"),
+        };
+        command.arg(format!("--authoring-debug={value}"));
     }
     if let Some(directory) = directory {
         command.current_dir(directory);
@@ -448,19 +464,25 @@ mod tests {
     fn run_debug_options_are_exact_and_exclusive() {
         assert!(matches!(
             Request::parse(&args(&["run", "--debug"])),
-            Some(Request::Run { debug: Some(15), .. })
+            Some(Request::Run {
+                debug: Some(DebugSetting::Default),
+                ..
+            })
         ));
         assert!(matches!(
             Request::parse(&args(&["run", "--debug=fps,colliders", "my game.lua"])),
             Some(Request::Run {
                 path: Some(_),
-                debug: Some(5),
+                debug: Some(DebugSetting::Mask(5)),
                 ..
             })
         ));
         assert!(matches!(
             Request::parse(&args(&["run", "--no-debug"])),
-            Some(Request::Run { debug: Some(0), .. })
+            Some(Request::Run {
+                debug: Some(DebugSetting::Clear),
+                ..
+            })
         ));
         for invalid in [
             "--debug=",

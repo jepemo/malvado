@@ -53,7 +53,7 @@ malvado_context_create(double ticks_per_second, unsigned max_steps, const char *
     ctx->assets_dir = NULL;
     ctx->ticks = 0;
     atomic_init(&ctx->diagnostic_level, MV_DIAG_INFO);
-    atomic_init(&ctx->debug_flags, MV_DEBUG_DEFAULT);
+    atomic_init(&ctx->debug_flags, 0);
     ctx->retained_commands = lifecycle ? lifecycle->retained_commands : NULL;
     ctx->processes = mv_processes_create(ctx, lifecycle, composition);
     if (!ctx->processes) {

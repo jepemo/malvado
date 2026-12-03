@@ -280,7 +280,7 @@ print('export race works')
         raise RuntimeError("The losing publisher left its staging directory")
     suffix = ".exe" if os.name == "nt" else ""
     game = destination / f"game{suffix}"
-    run(game, "--headless", "--authoring-debug=127", cwd=work, env=env, code=2)
+    run(game, "--headless", "--authoring-debug=default", cwd=work, env=env, code=2)
     result = run(game, "--headless", cwd=work, env=env)
     if "export race works" not in result.stdout:
         raise RuntimeError("The winning export was not playable")
@@ -547,14 +547,14 @@ def check_sdk(args, work):
     write(project / "main.lua", 'return {init = function() print("declarative entry") end}')
     run(cli, "run", "--headless", project, cwd=work, env=env)
 
-    # Verify the installed CLI applies debug overrides after startup options.
+    # Verify the installed CLI applies native-preset and layer overrides after startup options.
     for flags, expected in (
         (("--debug",), "fps=true,stats=true,colliders=true,world=true"),
         (("--debug=fps,colliders",), "fps=true,stats=false,colliders=true,world=false"),
         (("--no-debug",), "fps=false,stats=false,colliders=false,world=false"),
     ):
         write(project / "main.lua", f"""
-return {{debug = {{world = true}}, init = function()
+return {{debug = false, init = function()
     local c = require("malvado").debug.config()
     assert(c.fps == {str("fps=true" in expected).lower()})
     assert(c.stats == {str("stats=true" in expected).lower()})

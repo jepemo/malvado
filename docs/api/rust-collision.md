@@ -73,7 +73,7 @@ active clip/scroll scopes. A `Handle` projects and clips each obstacle through
 that process's camera and region like its own graph. The call is synchronous
 and frame-bound: the world and projection are borrowed for this call only, and
 no pointer is retained. At most 4096 obstacles are examined per call, in the
-world's internal order. This wrapper calls the native `mv_window_draw_world`
+internal left-edge order. This wrapper calls the native `mv_window_draw_world`
 through the same authoritative world storage as the collision queries. See
 [runtime diagnostics](diagnostics.md#world-obstacles).
 

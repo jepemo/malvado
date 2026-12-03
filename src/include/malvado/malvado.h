@@ -88,7 +88,8 @@ typedef enum {
     MV_DEBUG_PIVOTS = UINT32_C(1) << 5,
     MV_DEBUG_PROCESS_IDS = UINT32_C(1) << 6,
     MV_DEBUG_ALL = (UINT32_C(1) << 7) - 1,
-    MV_DEBUG_DEFAULT = 0
+    /* Common startup overlays: FPS, stats, colliders and world obstacles. */
+    MV_DEBUG_DEFAULT = MV_DEBUG_FPS | MV_DEBUG_STATS | MV_DEBUG_COLLIDERS | MV_DEBUG_WORLD
 } MvDebugFlag;
 /** Patch selected debug flags atomically. Rejects unknown bits and enabled bits
  * outside mask. Invalid calls leave the configuration unchanged. */

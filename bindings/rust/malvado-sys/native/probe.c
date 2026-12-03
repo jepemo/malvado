@@ -27,6 +27,7 @@ _Static_assert(_Generic(&mv_context_create, MvContext * (*)(double, unsigned): 1
 _Static_assert(_Generic(&mv_context_create_with_game_dir, MvContext * (*)(double, unsigned, const char *): 1, default: 0), "mv_context_create_with_game_dir signature");
 _Static_assert(_Generic(&mv_debug_set, MvResult (*)(MvContext *, uint32_t, uint32_t): 1, default: 0), "mv_debug_set signature");
 _Static_assert(_Generic(&mv_debug_config, MvResult (*)(const MvContext *, uint32_t *): 1, default: 0), "mv_debug_config signature");
+_Static_assert(MV_DEBUG_DEFAULT == (MV_DEBUG_FPS | MV_DEBUG_STATS | MV_DEBUG_COLLIDERS | MV_DEBUG_WORLD), "native debug preset");
 _Static_assert(_Generic(&mv_resolve_asset_path, MvResult (*)(const MvContext *, const char *, char *, size_t, size_t *): 1, default: 0), "mv_resolve_asset_path signature");
 _Static_assert(_Generic(&mv_context_destroy, void (*)(MvContext *): 1, default: 0), "mv_context_destroy signature");
 _Static_assert(_Generic(&mv_context_runtime_id, MvResult (*)(MvContext *, MvRuntimeId *): 1, default: 0), "mv_context_runtime_id signature");

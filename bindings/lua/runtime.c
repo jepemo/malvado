@@ -284,10 +284,15 @@ static const char *const debug_names[] = {
 };
 
 static int
-debug_table(lua_State *L, int index, uint32_t *mask, uint32_t *enabled)
+debug_value(lua_State *L, int index, uint32_t *mask, uint32_t *enabled)
 {
     index = lua_absindex(L, index);
     *mask = *enabled = 0;
+    if (lua_type(L, index) == LUA_TBOOLEAN) {
+        *mask = MV_DEBUG_ALL;
+        if (lua_toboolean(L, index)) *enabled = MV_DEBUG_DEFAULT;
+        return 0;
+    }
     luaL_checktype(L, index, LUA_TTABLE);
     lua_pushnil(L);
     while (lua_next(L, index)) {
@@ -316,7 +321,7 @@ debug_set(lua_State *L)
 {
     check_arity(L, 1, 1, "set_debug(options)");
     uint32_t mask, enabled;
-    debug_table(L, 1, &mask, &enabled);
+    debug_value(L, 1, &mask, &enabled);
     MvResult result = mv_debug_set(engine.context, mask, enabled);
     if (result != MV_OK) return luaL_error(L, "set debug config failed (%d)", result);
     return 0;
@@ -5781,7 +5786,7 @@ validate_start_options(lua_State *L, int index, int allow_init)
                 luaL_error(L, "game init must be a function");
         } else if (strcmp(key, "debug") == 0) {
             uint32_t mask, enabled;
-            debug_table(L, -1, &mask, &enabled);
+            debug_value(L, -1, &mask, &enabled);
         } else {
             luaL_error(L, "unknown game option: %s", key);
         }
@@ -5804,9 +5809,9 @@ start(lua_State *L)
     const char *title = "Malvado";
     if (lua_istable(L, 2)) {
         lua_getfield(L, 2, "debug");
-        if (lua_istable(L, -1)) {
+        if (!lua_isnil(L, -1)) {
             uint32_t mask, enabled;
-            debug_table(L, -1, &mask, &enabled);
+            debug_value(L, -1, &mask, &enabled);
             MvResult result = mv_debug_set(engine.context, mask, enabled);
             if (result != MV_OK) return luaL_error(L, "startup debug config failed (%d)", result);
         }
@@ -6092,9 +6097,6 @@ static const struct { const char *name; const char *value; } api_constants[] = {
 
 static const char *const global_names[] = {
     "set_debug", "debug_config",
-    "MV_DEBUG_FPS", "MV_DEBUG_STATS", "MV_DEBUG_COLLIDERS", "MV_DEBUG_WORLD",
-    "MV_DEBUG_BOUNDS", "MV_DEBUG_PIVOTS", "MV_DEBUG_PROCESS_IDS", "MV_DEBUG_ALL",
-    "MV_DEBUG_DEFAULT",
     "camera_create", "camera_set", "camera_move", "camera_follow", "camera_position", "camera_destroy",
     "collision", "world_create", "world_add_rect", "world_overlap", "world_sweep",
     "world_collision", "world_move",
@@ -7962,15 +7964,6 @@ open_module(lua_State *L)
     lua_setfield(L, -2, "debug");
     lua_pushcfunction(L, debug_set); lua_setfield(L, -2, "set_debug");
     lua_pushcfunction(L, debug_config); lua_setfield(L, -2, "debug_config");
-    static const char *const debug_constants[] = {"MV_DEBUG_FPS", "MV_DEBUG_STATS",
-        "MV_DEBUG_COLLIDERS", "MV_DEBUG_WORLD", "MV_DEBUG_BOUNDS", "MV_DEBUG_PIVOTS",
-        "MV_DEBUG_PROCESS_IDS", "MV_DEBUG_ALL", "MV_DEBUG_DEFAULT"};
-    static const lua_Integer debug_values[] = {1, 2, 4, 8, 16, 32, 64, 127, 0};
-    for (size_t i = 0; i < sizeof(debug_constants) / sizeof(debug_constants[0]); ++i) {
-        lua_pushinteger(L, debug_values[i]); lua_setfield(L, -2, debug_constants[i]);
-    }
-    lua_pushcfunction(L, debug_set); lua_setfield(L, -2, "set_debug");
-    lua_pushcfunction(L, debug_config); lua_setfield(L, -2, "debug_config");
     lua_pushcfunction(L, diagnostic_stats); lua_setfield(L, -2, "debug_stats");
     for (size_t i = 0; i < 6; ++i) {
         lua_pushstring(L, log_names[i]); lua_setfield(L, -2, log_constants[i]);
@@ -8157,10 +8150,26 @@ malvado_run(int argc, char **argv)
             if (engine.headless) return 2;
             engine.headless = 1;
         } else {
-            char *end = NULL;
-            unsigned long flags = strtoul(argv[index] + 18, &end, 10);
-            if (!end || *end || flags > MV_DEBUG_ALL || engine.debug_override ||
-                !malvado_lua_debug_override(MV_DEBUG_ALL, (uint32_t)flags)) {
+            const char *value = argv[index] + 18;
+            uint32_t flags;
+            if (strcmp(value, "default") == 0) {
+                flags = MV_DEBUG_DEFAULT;
+            } else if (strcmp(value, "clear") == 0) {
+                flags = 0;
+            } else if (strncmp(value, "mask:", 5) == 0) {
+                char *end = NULL;
+                unsigned long parsed = strtoul(value + 5, &end, 10);
+                if (!end || end == value + 5 || *end || parsed > MV_DEBUG_ALL) {
+                    fprintf(stderr, "Invalid private authoring debug argument\n");
+                    return 2;
+                }
+                flags = (uint32_t)parsed;
+            } else {
+                fprintf(stderr, "Invalid private authoring debug argument\n");
+                return 2;
+            }
+            if (engine.debug_override ||
+                !malvado_lua_debug_override(MV_DEBUG_ALL, flags)) {
                 fprintf(stderr, "Invalid private authoring debug argument\n");
                 return 2;
             }

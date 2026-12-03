@@ -24,11 +24,10 @@ a `DebugPatch` and read the selections with `Game::debug_config`. In C, use
 | `process_ids` | `MV_DEBUG_PROCESS_IDS` | The native numeric process ID and type, including sleeping processes. |
 | `world` | `MV_DEBUG_WORLD` | Stored obstacle rectangles of a standalone collision world, as orange outlines. Drawn only by an explicit frame call that borrows the world (see below). |
 
-Lua exports `MV_DEBUG_FPS`, `MV_DEBUG_STATS`, `MV_DEBUG_COLLIDERS`,
-`MV_DEBUG_WORLD`, `MV_DEBUG_BOUNDS`, `MV_DEBUG_PIVOTS`,
-`MV_DEBUG_PROCESS_IDS`, `MV_DEBUG_ALL`, and `MV_DEBUG_DEFAULT` on the module
-and as globals after `import_globals()`. These are bit-mask constants for C
-interop; Lua's options-table API is the recommended form.
+Lua uses named options and does not export the native `MV_DEBUG_*` constants.
+In C and Rust, `MV_DEBUG_DEFAULT` is the activation preset for FPS, stats,
+colliders and world obstacles; it is not a Lua value or an additional layer.
+Use the other native `MV_DEBUG_*` flags to select individual layers.
 
 Windowed Lua and Rust runners draw process geometry through the shared process
 renderer, then draw the screen-space FPS/stats HUD last, after scene text and
@@ -58,7 +57,7 @@ process's camera and region like the process's own graph, and suspends and
 restores the host clip/scroll scopes. With NULL it draws in current window
 coordinates under the active clip and scroll scopes. The pass walks the
 authoritative world storage through `mv_collision_world_visit` and stops
-after `MV_DEBUG_WORLD_OBSTACLE_CAP` (4096) obstacles in the world's internal
+at most `MV_DEBUG_WORLD_OBSTACLE_CAP` (4096) obstacles, in internal left-edge
 order. It does not tick, allocate, activate processes or change collision
 results, and it keeps no pointer, callback or resource after it returns.
 
@@ -66,10 +65,11 @@ In Rust, `frame.debug_world(&game, &world, projection)` wraps this call for
 an active frame guard; `projection` is an `Option<&Handle>`. It returns
 whether the overlay pass ran.
 
-The managed Lua runner also draws this layer for you: at its per-process
-owner-thread preparation safe point it collects each live process's raw
-`self.world` userdata (deduplicating one world pointer, with the first
-process in draw order as its projection), and right after the scene pass it
+The managed Lua runner also draws this layer for you: during graphical
+preparation it collects each live process's raw `self.world` userdata,
+deduplicating worlds by pointer. It prepares at most 64 distinct worlds in
+process draw order. The first process that refers to a shared world supplies
+its projection. Right after the scene pass it
 calls the same native overlay synchronously, while the borrowed pointers
 are still alive. No Lua code runs between collection and drawing. A process
 with no `world` field, a non-world value, or a closed world is skipped
@@ -83,8 +83,10 @@ The flat functions are available after
 `mv.set_log_level`, `mv.log_level`, and `mv.debug_stats`. The `mv.debug`
 namespace provides `log`, `set_log_level`, `log_level`, `stats`, `set`, and
 `config`. Visual debug also has flat module and global forms:
-`mv.set_debug(options)`, `mv.debug_config()`, `set_debug(options)`, and
-`debug_config()`. These forms share implementations.
+`mv.set_debug(options)` enables layers with `true` and disables them with
+`false`; it does not accept a bit mask or preset value. `mv.debug_config()`
+returns all seven layer names as booleans. The flat forms `set_debug(options)`
+and `debug_config()` share these implementations.
 
 Runnable examples in [`examples/diagnostics/`](../../examples/diagnostics/)
 show all log levels and dynamic filters, live scheduler counters, and native

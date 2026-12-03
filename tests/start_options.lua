@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 local mv = require("malvado")
+assert(mv.MV_DEBUG_DEFAULT == nil and mv.MV_DEBUG_FPS == nil)
 local function resize_error(parameter, ...)
   local ok, message = pcall(mv.set_window_size, ...)
   assert(not ok and message:find(parameter, 1, true), message)
@@ -18,8 +19,10 @@ assert(not pcall(mv.start, init, {title = 5}))
 assert(not pcall(mv.start, init, {title = "a\0b"}))
 assert(not pcall(mv.start, init, {unknown = true}))
 assert(not pcall(mv.start, init, {debug = {fps = 1}}))
+assert(not pcall(mv.start, init, {debug = {fps = true, unknown = true}}))
 assert(not pcall(mv.start, init, {debug = {unknown = true}}))
 assert(not pcall(mv.start, init, {debug = {["fps\0x"] = true}}))
+assert(not pcall(mv.start, init, {debug = "true"}))
 assert(not pcall(mv.start, init, setmetatable({}, {})))
 local function unexpected_init() error("unexpected initializer") end
 for _, value in ipairs({false, "30", 30.5, -1, 61}) do
@@ -42,13 +45,26 @@ end)
 mv.start(function()
   assert(debug == standard_debug)
   local initial = mv.debug_config()
-  assert(initial.fps and initial.stats and not initial.colliders)
+  assert(initial.fps and initial.stats and initial.colliders and initial.world)
+  mv.set_debug {fps = true, stats = true, colliders = false, world = false}
+  initial = mv.debug_config()
+  assert(initial.fps and initial.stats and not initial.colliders and not initial.world)
   initial.fps = false
   assert(mv.debug_config().fps)
   mv.set_debug {stats = false, colliders = true}
   assert(mv.debug.config().colliders and not mv.debug.config().stats)
+  mv.set_debug {}
+  assert(mv.debug.config().colliders and not mv.debug.config().stats)
   assert(not pcall(mv.set_debug, {world = "yes"}))
   assert(mv.debug_config().colliders and not mv.debug_config().world)
+  assert(not pcall(mv.set_debug, {fps = false, unknown = true}))
+  assert(mv.debug_config().fps and not mv.debug_config().world)
+  mv.set_debug(true)
+  assert(mv.debug_config().fps and mv.debug_config().stats and
+    mv.debug_config().colliders and mv.debug_config().world)
+  mv.set_debug(false)
+  for _, enabled in pairs(mv.debug_config()) do assert(not enabled) end
+  mv.set_debug {colliders = true}
   mv.import_globals()
   assert(debug_config().colliders)
   set_debug {colliders = false}
@@ -69,7 +85,7 @@ mv.start(function()
   mv.set_window_size(360, 270)
   expect_size(360, 270)
   Resize()
-end, {width = 320, height = 240, debug = {fps = true, stats = true}})
+end, {width = 320, height = 240, debug = true})
 assert(calls == 1)
 resize_error("requires a running game", 320, 240)
 expect_size(640, 480)

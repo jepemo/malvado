@@ -66,7 +66,8 @@ world obstacles before the game initializer. Use `--debug=fps,colliders` to sele
 exact set from `fps`, `stats`, `colliders`, `world`, `bounds`, `pivots`, and
 `process_ids`; names are case-sensitive and cannot be repeated. `--no-debug`
 disables all layers. The options are mutually exclusive and an empty or unknown
-layer is an error. The CLI applies this override after the game's `mv.start`
+layer is an error. The Lua API uses the same layer names with boolean values;
+native `MV_DEBUG_DEFAULT` is the C activation preset, not a Lua export. The CLI applies this override after the game's `mv.start`
 options. This forwarding is private to the development Lua companion. Exported
 games do not read these CLI options. C and Rust projects reject either option;
 configure their debug layers in game code (`mv_debug_set` or

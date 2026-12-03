@@ -91,7 +91,7 @@
 ---@field height integer? Initial window height in logical pixels. Default 600.
 ---@field title string? Window title. Default "Malvado".
 ---@field fps integer? Default process cadence (0..60). Defaults to 0 (every tick).
----@field debug MvDebugOptions? Initial visual debug layer selections.
+---@field debug MvDebugSetting? Initial visual debug layer selections.
 
 ---Game table returned by a declarative entry script.
 ---@class MvGame : MvStartOptions

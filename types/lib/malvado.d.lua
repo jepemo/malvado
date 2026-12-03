@@ -17,7 +17,7 @@
 ---@alias MvProcessConstructor fun(fields?: table, options?: MvSpawnOptions):MvProcess
 
 ---@class MvDebugNamespace
----@field set fun(options: MvDebugOptions)
+---@field set fun(options: MvDebugSetting)
 ---@field config fun():MvDebugOptions
 ---@field log fun(level: MvLogLevel, message: string)
 ---@field set_log_level fun(level: MvLogLevel)
@@ -29,15 +29,6 @@
 ---@field LOG_WARN "warn"
 ---@field LOG_ERROR "error"
 ---@field LOG_OFF "off"
----@field MV_DEBUG_FPS 1
----@field MV_DEBUG_STATS 2
----@field MV_DEBUG_COLLIDERS 4
----@field MV_DEBUG_WORLD 8
----@field MV_DEBUG_BOUNDS 16
----@field MV_DEBUG_PIVOTS 32
----@field MV_DEBUG_PROCESS_IDS 64
----@field MV_DEBUG_ALL 127
----@field MV_DEBUG_DEFAULT 0
 ---@alias MvLogLevel "trace"|"debug"|"info"|"warn"|"error"|"off"
 ---@class MvDebugOptions
 ---@field fps boolean? Show rendered frame-rate estimate.
@@ -47,6 +38,7 @@
 ---@field bounds boolean? Draw submitted graphic bounds.
 ---@field pivots boolean? Draw submitted graphic pivots.
 ---@field process_ids boolean? Draw process IDs and types.
+---@alias MvDebugSetting boolean|MvDebugOptions
 ---@class MvDebugStats
 ---@field runtime MvRuntimeStats
 ---@field tick MvTickStats
@@ -233,7 +225,7 @@
 ---@field set_log_level fun(level: MvLogLevel)
 ---@field log_level fun():MvLogLevel
 ---@field debug_stats fun():MvDebugStats
----@field set_debug fun(options: MvDebugOptions)
+---@field set_debug fun(options: MvDebugSetting)
 ---@field debug_config fun():MvDebugOptions
 ---@field LOG_TRACE "trace"
 ---@field LOG_DEBUG "debug"
@@ -258,7 +250,7 @@ function malvado.set_log_level(level) end
 function malvado.log_level() end
 ---@return MvDebugStats
 function malvado.debug_stats() end
----@param options MvDebugOptions
+---@param options MvDebugSetting
 function malvado.set_debug(options) end
 ---@return MvDebugOptions
 function malvado.debug_config() end

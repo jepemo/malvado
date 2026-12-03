@@ -107,7 +107,7 @@ main(int argc, char **argv)
     assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
     /* The private argv override path consumes into the same per-run state. */
     Probe arg_override = {0};
-    char *flagged[] = {"malvado-run", "--headless", "--authoring-debug=4", argv[1]};
+    char *flagged[] = {"malvado-run", "--headless", "--authoring-debug=mask:4", argv[1]};
     malvado_debug_set_hook(inspect, &arg_override);
     status = malvado_run(4, flagged);
     malvado_debug_set_hook(NULL, NULL);

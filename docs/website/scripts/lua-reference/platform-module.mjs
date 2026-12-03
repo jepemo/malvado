@@ -53,11 +53,11 @@ export default {
     description: 'Select visual debug layers.',
     signatures: ['mv.set_debug(options)', 'set_debug(options)', 'mv.debug.set(options)'],
     params: [
-      ['options', 'Required table. Each key is a layer name from `fps`, `stats`, `colliders`, `world`, `bounds`, `pivots` and `process_ids`, and each value is a boolean. Omitted keys stay unchanged.'],
+      ['options', 'Use `true` to select only `fps`, `stats`, `colliders` and `world`, or `false` to clear all layers. A table changes only the supplied layers. Its keys are `fps`, `stats`, `colliders`, `world`, `bounds`, `pivots` and `process_ids`, with boolean values. An empty table changes nothing.'],
     ],
     returns: 'No values. Unknown names, non-boolean values or a runtime error raise a Lua error and leave the selection unchanged.',
     ...referenceExample('collision_debugger', 'With the colliders layer on, the program outlines the moving player and an automatic collider, toggles the colliders, bounds and pivots layers at runtime, and exits on Escape.', true),
-    notes: 'With the `world` layer on, the managed runner outlines each live process\'s `self.world` obstacles. Headless runs store the selection but draw nothing.',
+    notes: 'With `world` on, the managed runner outlines the obstacles in worlds attached to processes selected for drawing. It draws each shared world once. Headless runs store the selection but draw nothing.',
   },
   'diagnostics/debug_config': {
     description: 'Copy the selected visual debug layers.',
@@ -76,6 +76,7 @@ export default {
       ['options.height', 'Optional positive Lua integer in C int range, in logical pixels. Defaults to 600.'],
       ['options.title', 'Optional Lua string without zero bytes. Defaults to `"Malvado"`.'],
       ['options.fps', 'Optional Lua integer from 0 to 60. Defaults to 0, which activates a process on every eligible tick. Sets the game default for spawned processes.'],
+      ['options.debug', 'Optional boolean or table. Uses the same rules as `mv.set_debug`. Applies before the initializer, after any earlier script settings and before a development CLI override.'],
     ],
     returns: 'No values. Invalid options, a second startup, window creation failure, an initializer error or a process error raises a Lua error.',
     ...startup,

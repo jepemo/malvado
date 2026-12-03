@@ -86,10 +86,11 @@ pub const MV_DEBUG_BOUNDS: u32 = 1 << 4;
 pub const MV_DEBUG_PIVOTS: u32 = 1 << 5;
 pub const MV_DEBUG_PROCESS_IDS: u32 = 1 << 6;
 pub const MV_DEBUG_ALL: u32 = (1 << 7) - 1;
-pub const MV_DEBUG_DEFAULT: u32 = 0;
+pub const MV_DEBUG_DEFAULT: u32 = malvado_sys::MV_DEBUG_DEFAULT;
 
 /// Context-owned visual-debug layers used by the window process renderer.
-/// Setting these options does not open a window. `world` is not rendered yet.
+/// Setting these options does not open a window. The managed Lua runner also
+/// prepares process-retained worlds; Rust draws a world through its frame API.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DebugConfig {
     pub fps: bool,

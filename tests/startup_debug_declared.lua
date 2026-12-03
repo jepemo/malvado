@@ -2,11 +2,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 return {
-  debug = {world = true, pivots = true},
+  debug = false,
   init = function()
     local mv = require("malvado")
     local config = mv.debug_config()
-    assert(config.world and config.pivots)
-    assert(not config.fps and not config.stats)
+    for _, enabled in pairs(config) do assert(not enabled) end
   end,
 }

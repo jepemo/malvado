@@ -107,7 +107,7 @@ int main(void)
     };
     assert(mv_diagnostic_snapshot(selective, &selective_snapshot) == MV_OK);
     uint32_t debug_flags = UINT32_MAX;
-    assert(mv_debug_config(selective, &debug_flags) == MV_OK && debug_flags == MV_DEBUG_DEFAULT);
+    assert(mv_debug_config(selective, &debug_flags) == MV_OK && debug_flags == 0);
     assert(mv_debug_set(selective, MV_DEBUG_FPS | MV_DEBUG_BOUNDS,
                         MV_DEBUG_FPS) == MV_OK);
     assert(mv_debug_config(selective, &debug_flags) == MV_OK && debug_flags == MV_DEBUG_FPS);
@@ -127,7 +127,7 @@ int main(void)
     debug_flags = 0;
     assert(mv_debug_config(ctx, &debug_flags) == MV_OK &&
            debug_flags == (MV_DEBUG_COLLIDERS | MV_DEBUG_PROCESS_IDS));
-    assert(mv_debug_config(other, &debug_flags) == MV_OK && debug_flags == MV_DEBUG_DEFAULT);
+    assert(mv_debug_config(other, &debug_flags) == MV_OK && debug_flags == 0);
     check_context_diagnostic(ctx);
     assert(mv_diagnostic_set_level(ctx, MV_DIAG_ERROR) == MV_OK);
     assert(mv_diagnostic_set_level(ctx, (MvDiagnosticLevel)99) == MV_INVALID_ARGUMENT);

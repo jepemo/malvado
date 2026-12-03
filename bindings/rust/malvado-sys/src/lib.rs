@@ -17,7 +17,8 @@ pub const MV_DEBUG_BOUNDS: u32 = 1 << 4;
 pub const MV_DEBUG_PIVOTS: u32 = 1 << 5;
 pub const MV_DEBUG_PROCESS_IDS: u32 = 1 << 6;
 pub const MV_DEBUG_ALL: u32 = (1 << 7) - 1;
-pub const MV_DEBUG_DEFAULT: u32 = 0;
+pub const MV_DEBUG_DEFAULT: u32 =
+    MV_DEBUG_FPS | MV_DEBUG_STATS | MV_DEBUG_COLLIDERS | MV_DEBUG_WORLD;
 pub type MvProcessId = u64;
 #[repr(C)]
 pub struct MvContext {

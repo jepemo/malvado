@@ -24,6 +24,11 @@
 
 ## Changed
 
+- Lua visual-debug settings now accept `true` for the native `MV_DEBUG_DEFAULT`
+  preset (FPS, stats, colliders and world obstacles) and `false` to clear all
+  layers. Debug option tables remain partial patches. The C and Rust constants
+  use the same preset, while Lua no longer exports C bit-mask constants. The
+  installed CLI sends the named preset to its native companion.
 - The process renderer can show colliders, graphic bounds, pivots, and process
   IDs and types. The screen-space FPS/stats HUD is a separate pass: managed Lua
   and Rust draw it after scene text and fades, and native hosts can call
