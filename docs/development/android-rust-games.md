@@ -1,5 +1,8 @@
 # Android Rust game packages
 
+See the [project manifest reference](project-manifest.md) for native asset
+directory settings and export behavior.
+
 Rust games can now use the same installed Android session runner as C and Lua.
 They keep the safe `Game` API and the existing native process scheduler. The
 Android entry is a small bridge; it does not install another event loop.

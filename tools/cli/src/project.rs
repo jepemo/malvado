@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::sdk::canonical_path;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Language {
     Lua,
     C,
@@ -119,6 +119,10 @@ pub(crate) fn scaffold_c(path: &Path) -> Result<(), String> {
             ),
         ],
     )?;
+    write_exclusive(
+        &path.join("malvado.toml"),
+        b"schema_version = 1\n\n[project]\nlanguage = \"c\"\n",
+    )?;
     println!(
         "Created {}. Configure with CMake and the Malvado SDK.",
         path.display()
@@ -128,6 +132,10 @@ pub(crate) fn scaffold_c(path: &Path) -> Result<(), String> {
 
 pub(crate) fn scaffold_lua(path: &Path, types: Option<&Path>) -> Result<(), String> {
     scaffold_files(path, &[("main.lua", include_str!("../templates/main.lua"))])?;
+    write_exclusive(
+        &path.join("malvado.toml"),
+        b"schema_version = 1\n\n[project]\nlanguage = \"lua\"\n",
+    )?;
     let config = types.and_then(lua_config);
     let config_path = path.join(".luarc.json");
     match config {

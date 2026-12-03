@@ -1,5 +1,8 @@
 # Runtime diagnostics
 
+See the [project manifest reference](../development/project-manifest.md) for
+project-level logging defaults and validation timing.
+
 This guide covers logging, runtime and platform counters, and visual debug layers.
 See the [diagnostics roadmap](../roadmap/tools/diagnostics.md) for future work.
 

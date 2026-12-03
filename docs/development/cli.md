@@ -4,6 +4,8 @@ The Rust authoring CLI creates, checks, runs, builds and exports C, Lua and
 Rust projects. The engine and Lua runtime are native C components.
 See the [SDK guide](../site/sdk.md) for installation and the
 [platform matrix](platforms.md) for supported targets.
+The canonical manifest schema and precedence are in the
+[project manifest reference](project-manifest.md).
 
 ## Command name
 
@@ -107,6 +109,9 @@ On macOS, `malvado export --app [--id ID] [PATH]` creates an application bundle.
 If a folder contains both `main.lua` and a C project, `run` and `export` select Lua.
 
 ## Android APK export (Lua)
+
+For `malvado.toml` entry, startup defaults, and metadata behavior, see the
+[project manifest reference](project-manifest.md).
 
 An installed graphical SDK on macOS or Linux can export a Lua project as a
 runnable Android arm64 debug APK. The current project must contain `main.lua`.

@@ -25,6 +25,7 @@
 #include <unistd.h>
 #endif
 #include "game_directory.h"
+#include "runner/native_assets.h"
 
 int
 main(int argc, char **argv)
@@ -38,11 +39,16 @@ main(int argc, char **argv)
     argv[0] = "./game-bin.exe";
     char directory[8192];
     if (!_getcwd(directory, sizeof(directory))) return 1;
+    if (!malvado_native_assets_load(directory)) return 1;
     return malvado_windows_process_with_game_dir(argv, NULL, directory, NULL, 0);
 #else
     argv[0] = "./game-bin";
     char *directory = getcwd(NULL, 0);
     if (!directory || setenv("MALVADO_GAME_DIR", directory, 1) != 0) {
+        free(directory);
+        return 1;
+    }
+    if (!malvado_native_assets_load(directory)) {
         free(directory);
         return 1;
     }

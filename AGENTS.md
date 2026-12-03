@@ -229,6 +229,12 @@ Keep current behavior, guarantees, limits and design decisions in the guide that
 covers them. Use the source for implementation details and Git history for
 completed implementation reports.
 
+When a project manifest or other configuration is documented, maintain one
+canonical reference for its schema, validation, precedence, scope and export
+behavior. Link to it from command, SDK, getting-started and language guides;
+do not copy competing summaries that can drift. Roadmaps may describe future
+proposals, but must label them separately from implemented behavior.
+
 ### Example policy
 
 - Keep examples self-contained. Resolve game assets independently of the

@@ -1,5 +1,8 @@
 # Android C game packages
 
+See the [project manifest reference](project-manifest.md) for native asset
+directory settings and export behavior.
+
 A C game can now use the installed Android graphical SDK without Lua. It uses
 the same private asset staging and diagnostics as the Lua player. It does not
 add a scheduler. The game creates its context and drives the existing C process

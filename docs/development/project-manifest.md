@@ -1,0 +1,116 @@
+# Project manifest
+
+`malvado.toml` is the optional project manifest. The installed authoring CLI
+reads it from the project root. It selects a language and Lua entry point,
+sets startup defaults, and supplies metadata to supported exports. The manifest
+is not a runtime API and is not copied into exports.
+
+## Example
+
+```toml
+schema_version = 1
+
+[project]
+name = "Asteroids"
+version = "1.2.0"
+id = "org.example.asteroids"
+language = "lua"
+entry = "game/start.lua"
+
+[game]
+process_fps = 60
+
+[window]
+title = "Asteroids"
+width = 800
+height = 600
+
+[assets]
+directory = "assets"
+
+[debug]
+enabled = true
+fps = true
+
+[logging]
+level = "info"
+```
+
+Save `game/start.lua` and an `assets/` directory next to `malvado.toml`, then
+run `malvado run .`. All paths below are relative to that root.
+
+## Fields and validation
+
+Unknown keys are errors. Values must have the stated TOML type. All sections
+and fields are optional; `schema_version` is currently optional, but when
+present it must be integer `1`.
+
+| Field | Type and validation | Language applicability and effect |
+| --- | --- | --- |
+| `schema_version` | Integer; if set, exactly `1`. | All. Selects manifest format. |
+| `project.name`, `project.version`, `project.id` | Non-empty strings without control characters. | All. Export metadata where supported; `id` is also the Android package ID input. |
+| `project.language` | `"lua"`, `"c"`, or `"rust"`. | All. Explicitly selects project kind, resolving otherwise ambiguous discovery. |
+| `project.entry` | Portable relative path to an existing `.lua` file. No absolute path, `..`, hidden, `build`, `dist`, control characters, backslashes, or symlink components. | Lua only. Rejected for C and Rust. |
+| `game.process_fps` | Integer from 0 through 60. | Lua only. Initial process timing default. |
+| `window.title` | Non-empty string without control characters. | Lua only. |
+| `window.width`, `window.height` | Positive integers no greater than the C `int` maximum. | Lua only. |
+| `assets.directory` | Existing directory at the project root; portable relative path, with no hidden, `build`, `dist`, or symlink components. | Lua, C, Rust. Sets initial asset directory. |
+| `debug.enabled` | Boolean. | Lua only. `true` selects the default debug preset; `false` clears layers unless individually overridden. |
+| `debug.fps`, `debug.stats`, `debug.colliders`, `debug.world`, `debug.bounds`, `debug.pivots`, `debug.process_ids` | Boolean each. | Lua only. Partial layer settings. |
+| `logging.level` | One of `trace`, `debug`, `info`, `warn`, `error`, `off`. | Lua CLI runs only. Native projects reject it. |
+
+An explicitly selected language must have its usual project files: Lua needs an
+entry or Lua sources; C needs `main.c` and `CMakeLists.txt`; Rust needs
+`Cargo.toml`. Lua-only startup settings are invalid on native projects rather
+than silently ignored.
+
+## Discovery and command scope
+
+The CLI recognizes `malvado.toml` in a project directory for `run`, `check`,
+`build`, `export` and `doctor`. Without `project.language`, it uses ordinary
+project detection. A manifest entry or Lua sources alongside a native entry
+can be ambiguous; set `project.language` explicitly. A directory run uses
+`project.entry` when present. `malvado run path/to/script.lua` runs that
+explicit script; if its parent has a manifest, that manifest is validated and
+provides startup defaults, but its selected entry does not replace the script
+argument. The explicit script form cannot run a native project.
+
+The direct native Lua runner also accepts its private project-root and startup
+packet arguments for packaged launchers. These are implementation details, not
+public CLI options. `doctor` checks and reports project/SDK conditions; it
+does not launch the game or apply its startup settings. `watch` does not
+currently exist as a project command and has no manifest behavior.
+
+## Lua startup precedence
+
+The manifest is read before the selected script runs. Manifest values provide
+initial defaults. Values explicitly set by game code take precedence. CLI
+`--log-level` overrides `logging.level`; a later Lua log-level setter can then
+change the context. Window and process-timing setters in game code can likewise
+change the initial values. Relative Lua module lookup uses the project root,
+including when the selected entry is in a subdirectory.
+
+## Assets and export metadata
+
+`assets.directory` is relative to the project root. For native C and Rust
+launches it sets the initial asset directory; code may replace it. Resetting
+the directory returns to the game directory, not the manifest directory.
+Lua startup receives the directory as an initial setting.
+
+Desktop and Android exports include generated private runtime data for a Lua
+entry and portable startup settings, or a native asset-directory sidecar.
+Exports omit `malvado.toml`; packaged games do not need the authoring manifest.
+The Lua entry and asset directory must be included by the export's file rules.
+macOS app exports use project name/version/ID where applicable, with explicit
+CLI ID taking precedence. Android explicit `--id`, `--title`, and
+`--version-name` take precedence over manifest metadata. Missing values retain
+the existing platform defaults. C and Rust exports do not consume Lua startup
+fields.
+
+## Diagnostics
+
+Manifest parse and validation errors are reported when the CLI resolves the
+project, before it launches the game. Lua game diagnostics remain runtime
+diagnostics and are produced during execution. Export metadata or file-copy
+errors occur during export, independently of runtime diagnostics. The manifest
+does not configure diagnostic counters or profiling.

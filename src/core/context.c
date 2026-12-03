@@ -61,6 +61,14 @@ malvado_context_create(double ticks_per_second, unsigned max_steps, const char *
         free(ctx);
         return NULL;
     }
+    const char *assets_directory = getenv("MALVADO_ASSETS_DIR");
+    if (assets_directory && *assets_directory &&
+        mv_set_assets_dir(ctx, assets_directory) != MV_OK) {
+        mv_processes_destroy(ctx->processes);
+        free(ctx->game_dir);
+        free(ctx);
+        return NULL;
+    }
     return ctx;
 }
 

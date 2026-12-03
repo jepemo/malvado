@@ -1,5 +1,8 @@
 # Lua processes
 
+See the [project manifest reference](../development/project-manifest.md) for
+entry selection and Lua startup defaults.
+
 Processes let your game run several tasks together. Each task keeps its Lua state when it calls `frame()`. Here is a small process that runs for three ticks:
 
 ```lua

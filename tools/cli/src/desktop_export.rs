@@ -6,6 +6,7 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::manifest::Loaded;
 use crate::project::{Language, is_link, regular_entry, write_exclusive};
 use crate::publication;
 use crate::sdk::{Sdk, canonical_path};
@@ -63,15 +64,33 @@ impl Export {
         sdk: &Sdk,
         project: &Path,
         language: Language,
+        loaded: Option<&Loaded>,
         binary: Option<&Path>,
     ) -> Result<(), String> {
         let entry = match language {
-            Language::Lua => "main.lua",
-            Language::C => "main.c",
-            Language::Rust => "Cargo.toml",
+            Language::Lua => loaded
+                .and_then(|loaded| loaded.entry.as_deref())
+                .unwrap_or(Path::new("main.lua")),
+            Language::C => Path::new("main.c"),
+            Language::Rust => Path::new("Cargo.toml"),
         };
         if !regular_entry(&project.join(entry)) {
-            return Err(format!("Project needs a regular {entry} file"));
+            return Err(format!("Project needs a regular {} file", entry.display()));
+        }
+        if matches!(language, Language::Rust)
+            && loaded.is_some_and(|loaded| {
+                loaded
+                    .manifest
+                    .assets
+                    .as_ref()
+                    .and_then(|assets| assets.directory.as_deref())
+                    .is_some_and(|path| path.split('/').any(|part| part == "target"))
+            })
+        {
+            return Err(
+                "malvado.toml: assets.directory: directory is excluded from Rust exports (target)"
+                    .to_owned(),
+            );
         }
         sdk.graphical_prefix().map_err(|error| {
             format!("Export requires an installed SDK with game launchers and licenses: {error}")
@@ -90,7 +109,31 @@ impl Export {
         };
         let bundle = match self.format {
             Format::Folder => None,
-            Format::App { ref id } => Some(bundle_info(&destination, id.as_deref())?),
+            Format::App { ref id } => {
+                let metadata = loaded.and_then(|loaded| {
+                    let project = loaded.manifest.project.as_ref()?;
+                    Some((
+                        project.id.clone(),
+                        project.name.clone(),
+                        project.version.clone(),
+                    ))
+                });
+                let (manifest_id, name, version) = metadata.unwrap_or_default();
+                let explicit_id = id
+                    .as_deref()
+                    .map(|value| {
+                        value
+                            .to_str()
+                            .ok_or_else(|| "App ID must be valid UTF-8".to_owned())
+                    })
+                    .transpose()?;
+                Some(bundle_info(
+                    &destination,
+                    explicit_id.or(manifest_id.as_deref()),
+                    name.as_deref().unwrap_or("Malvado game"),
+                    version.as_deref().unwrap_or("1.0"),
+                )?)
+            }
         };
         let parent = destination
             .parent()
@@ -123,6 +166,28 @@ impl Export {
         let files = ExportFiles {
             project,
             language,
+            assets: if matches!(language, Language::C | Language::Rust) {
+                loaded.and_then(|loaded| {
+                    loaded
+                        .manifest
+                        .assets
+                        .as_ref()
+                        .and_then(|assets| assets.directory.as_deref().map(PathBuf::from))
+                })
+            } else {
+                None
+            },
+            startup: if matches!(language, Language::Lua) {
+                loaded.map(|loaded| {
+                    let entry = loaded
+                        .entry
+                        .clone()
+                        .unwrap_or_else(|| PathBuf::from("main.lua"));
+                    (entry, loaded.startup_packet(false))
+                })
+            } else {
+                None
+            },
             binary,
             launcher: sdk.game_launcher(binary.is_some()),
             notices: sdk.notices_directory(),
@@ -153,6 +218,8 @@ impl Export {
 struct ExportFiles<'a> {
     project: &'a Path,
     language: Language,
+    startup: Option<(PathBuf, String)>,
+    assets: Option<PathBuf>,
     binary: Option<&'a Path>,
     launcher: PathBuf,
     notices: PathBuf,
@@ -177,7 +244,19 @@ impl ExportFiles<'_> {
         let notices = payload.join("licenses");
         create_dir(&notices)?;
         copy_tree(&self.notices, Some(&notices), 1, Language::Lua)?;
-        copy_tree(self.project, Some(&payload), 0, self.language)
+        copy_tree(self.project, Some(&payload), 0, self.language).and_then(|()| {
+            if let Some((entry, packet)) = &self.startup {
+                let contents = format!("{}\n{}\n", entry.to_string_lossy(), packet);
+                write_exclusive(&payload.join(".malvado-runtime"), contents.as_bytes())?;
+            }
+            if let Some(directory) = &self.assets {
+                write_exclusive(
+                    &payload.join(".malvado-assets"),
+                    format!("{}\n", directory.to_string_lossy()).as_bytes(),
+                )?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -204,6 +283,12 @@ fn copy_tree(
         let entry = entry.map_err(|error| path_error(source, error))?;
         let name = entry.file_name();
         let name_bytes = name.as_encoded_bytes();
+        if depth == 0 && name_equals(name_bytes, b".malvado-runtime") {
+            return Err("Reserved project name: .malvado-runtime".to_owned());
+        }
+        if depth == 0 && name_equals(name_bytes, b".malvado-assets") {
+            return Err("Reserved project name: .malvado-assets".to_owned());
+        }
         if name_bytes.starts_with(b".") {
             continue;
         }
@@ -232,6 +317,8 @@ fn copy_tree(
                 create_dir(path)?;
             }
             copy_tree(&from, to.as_deref(), depth + 1, language)?;
+        } else if name_equals(name_bytes, b"malvado.toml") {
+            continue;
         } else if let Some(directory) = destination
             && !source_file(name_bytes, language)
         {
@@ -311,7 +398,12 @@ fn path_error(path: &Path, error: io::Error) -> String {
     format!("{}: {error}", path.display())
 }
 
-fn bundle_info(destination: &Path, id: Option<&OsStr>) -> Result<String, String> {
+fn bundle_info(
+    destination: &Path,
+    id: Option<&str>,
+    display_name: &str,
+    version: &str,
+) -> Result<String, String> {
     if !destination
         .as_os_str()
         .as_encoded_bytes()
@@ -330,29 +422,37 @@ fn bundle_info(destination: &Path, id: Option<&OsStr>) -> Result<String, String>
                     .any(|ch| ch < ' ' || matches!(ch, '\u{fffe}' | '\u{ffff}'))
         })
         .ok_or("App name must be non-empty valid UTF-8 without control characters")?;
-    let id = id
-        .unwrap_or_else(|| OsStr::new("org.malvado.game"))
-        .to_str()
+    let id = id.unwrap_or("org.malvado.game");
+    let id = Some(id)
         .filter(|id| valid_bundle_id(id))
         .ok_or("App ID must use dot-separated letters, digits, and hyphens")?;
-    let name = name
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+    let display_name = xml_escape(if display_name == "Malvado game" {
+        name
+    } else {
+        display_name
+    });
+    let version = xml_escape(version);
     Ok(format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>game</string>
 <key>CFBundleIdentifier</key><string>{id}</string>
-<key>CFBundleName</key><string>{name}</string>
+<key>CFBundleName</key><string>{display_name}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>{version}</string>
+<key>CFBundleShortVersionString</key><string>{version}</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 "#
     ))
+}
+
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn valid_bundle_id(id: &str) -> bool {

@@ -13,16 +13,25 @@ import zipfile
 from xml.sax.saxutils import quoteattr
 
 
-def project_files(project, language='lua'):
+def project_files(project, language='lua', entry='main.lua'):
     result = []
     def visit(folder, prefix=''):
         for path in sorted(folder.iterdir()):
+            if prefix == '' and path.name == '.malvado-runtime':
+                raise ValueError('Reserved Android asset name: ' + path.name)
+            name = prefix + path.name
+            if path.name == 'malvado.toml' and path.is_symlink():
+                raise ValueError('Project links are not supported: ' + name)
+            if path.name == 'malvado.toml':
+                continue
             if path.name.startswith('.') or path.name in ('build', 'dist') or (language == 'rust' and path.name == 'target'):
                 continue
-            name = prefix + path.name
             if path.is_symlink():
                 raise ValueError('Project links are not supported: ' + name)
-            if any(part in ('', '.', '..') for part in name.split('/')) or any(c in name for c in ('\\', '\r', '\n', '\0')) or len(name.encode()) >= 1024:
+            if (any(part in ('', '.', '..') for part in name.split('/')) or
+                    any(c in name for c in ('\\', '\r', '\n', '\0')) or
+                    any(ord(c) < 32 or ord(c) == 127 for c in name) or
+                    len(name.encode()) >= 1024):
                 raise ValueError('Invalid packaged path: ' + repr(name))
             if name in ('malvado-files.txt', 'licenses'):
                 raise ValueError('Reserved Android asset name: ' + name)
@@ -38,9 +47,48 @@ def project_files(project, language='lua'):
         raise ValueError('Android Rust exports require Cargo.toml with a staticlib target')
     if language == 'c' and not (project / 'CMakeLists.txt').is_file():
         raise ValueError('Android C exports require CMakeLists.txt with a game target')
-    if language == 'lua' and not any(name == 'main.lua' for _, name in result):
-        raise ValueError('Android Lua exports require main.lua')
+    if language == 'lua' and not any(name == entry for _, name in result):
+        raise ValueError('Android Lua exports require the selected entry: ' + entry)
     return result
+
+
+def project_runtime_payload(entry, packet):
+    parts = entry.split('/')
+    if (not entry or entry.startswith('/') or '\\' in entry or
+            any(part in ('', '.', '..') for part in parts) or
+            any(ord(char) < 32 or ord(char) == 127 for char in entry) or
+            len(entry.encode('utf-8')) >= 4096):
+        raise ValueError('Android project entry must be a portable relative path')
+    if (not packet.startswith('v1') or len(packet.encode('ascii', errors='ignore')) >= 16385 or
+            (len(packet) > 2 and packet[2] != ';') or
+            any(char not in 'abcdefghijklmnopqrstuvwxyz0123456789;=,' for char in packet)):
+        raise ValueError('Invalid generated Android project startup payload')
+    for field in (packet[3:].split(';') if len(packet) > 2 else ()):
+        key, separator, value = field.partition('=')
+        if not separator:
+            raise ValueError('Invalid generated Android project startup payload')
+        if key in ('t', 'n', 'a'):
+            if (len(value) > 8192 or len(value) % 2 or
+                    any(char not in '0123456789abcdef' for char in value)):
+                raise ValueError('Invalid generated Android project startup payload')
+            if len(bytes.fromhex(value)) > 4096:
+                raise ValueError('Invalid generated Android project startup payload')
+    return (entry + '\n' + packet + '\n').encode('utf-8')
+
+
+def native_assets_payload(project, directory, files):
+    parts = directory.split('/')
+    if (not directory or any(part in ('', '.', '..') for part in parts) or
+            '\\' in directory or
+            any(ord(char) < 32 or ord(char) == 127 for char in directory) or
+            any(part.startswith('.') or part in ('build', 'dist') or
+                (part == 'target' and (project / 'Cargo.toml').is_file())
+                for part in parts) or
+            not (project / directory).is_dir()):
+        raise ValueError('Invalid assets.directory for Android export')
+    prefix = directory + '/'
+    placeholder = None if any(name.startswith(prefix) for _, name in files) else prefix + '.malvado-empty'
+    return (directory + '\n').encode('utf-8'), placeholder
 
 
 def validate_sdk(runtime, version):
@@ -217,7 +265,7 @@ def signing_configuration(project, keystore=None, key_alias=None, store_password
     return keystore, key_alias, store_password_env, key_password_env
 
 
-def export(project, runtime, sdk, output, package, version, *, release=False, keystore=None, key_alias=None, store_password_env=None, key_password_env=None, ndk=None, probe_runner=None, output_format='apk', bundle_tools=None, **configuration):
+def export(project, runtime, sdk, output, package, version, *, release=False, keystore=None, key_alias=None, store_password_env=None, key_password_env=None, ndk=None, probe_runner=None, output_format='apk', bundle_tools=None, project_language=None, project_entry='main.lua', project_startup=None, project_assets=None, **configuration):
     if release:
         configuration.setdefault('version_name', 'release')
     manifest_text = manifest_xml(package, release=release, **configuration)
@@ -233,8 +281,17 @@ def export(project, runtime, sdk, output, package, version, *, release=False, ke
             raise ValueError('AAB export requires --bundle-tools')
         from android_bundle import validate_tools
         validate_tools(Path(bundle_tools))
-    language = 'lua' if (project / 'main.lua').is_file() else ('rust' if (project / 'Cargo.toml').is_file() else 'c')
-    files = project_files(project, language)
+    language = project_language or ('lua' if (project / 'main.lua').is_file() else ('rust' if (project / 'Cargo.toml').is_file() else 'c'))
+    if language not in ('lua', 'c', 'rust'):
+        raise ValueError('Unsupported selected project language')
+    if project_language is None:
+        project_entry = 'main.lua'
+    files = project_files(project, language, project_entry)
+    if project_startup is not None:
+        if language != 'lua':
+            raise ValueError('Generated project startup data is only valid for Lua projects')
+    if project_assets is not None and language == 'lua':
+        raise ValueError('Generated native asset data is only valid for native projects')
     if language == 'lua':
         library = validate_runtime(runtime, version, release=release)
     else:
@@ -276,6 +333,19 @@ def export(project, runtime, sdk, output, package, version, *, release=False, ke
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.malvado-apk-', dir=output.parent) as folder:
         work = Path(folder)
+        if project_startup is not None:
+            runtime_source = work / '.malvado-runtime'
+            runtime_source.write_bytes(project_runtime_payload(project_entry, project_startup))
+            files.append((runtime_source, '.malvado-runtime'))
+        if project_assets is not None:
+            sidecar_data, placeholder_name = native_assets_payload(project, project_assets, files)
+            if placeholder_name:
+                placeholder = work / '.malvado-empty'
+                placeholder.write_bytes(b'')
+                files.append((placeholder, placeholder_name))
+            sidecar = work / '.malvado-assets'
+            sidecar.write_bytes(sidecar_data)
+            files.append((sidecar, '.malvado-assets'))
         if language == 'rust':
             library = build_rust_game(project, runtime, sdk, work, release, ndk, probe_runner)
         if language == 'c':
@@ -331,6 +401,10 @@ def main():
     parser.add_argument('--format', choices=('apk', 'aab'), required=True)
     parser.add_argument('--bundle-tools', type=Path)
     parser.add_argument('--probe-runner', type=Path)
+    parser.add_argument('--project-language', choices=('lua', 'c', 'rust'))
+    parser.add_argument('--project-entry', default='main.lua')
+    parser.add_argument('--project-startup')
+    parser.add_argument('--project-assets')
     parser.add_argument('--ndk', type=Path)
     parser.add_argument('--runtime-sdk', type=Path, required=True)
     parser.add_argument('--android-sdk', type=Path, required=True)
@@ -349,7 +423,7 @@ def main():
     parser.add_argument('--engine-version', required=True)
     args = parser.parse_args()
     try:
-        export(Path.cwd(), args.runtime_sdk.resolve(), args.android_sdk.resolve(), args.output.absolute(), args.id, args.engine_version, output_format=args.format, bundle_tools=args.bundle_tools.resolve() if args.bundle_tools else None, version_code=args.version_code, probe_runner=args.probe_runner, ndk=args.ndk, release=args.release, keystore=args.keystore, key_alias=args.key_alias, store_password_env=args.store_password_env, key_password_env=args.key_password_env, version_name=args.version_name if args.version_name is not None else ('release' if args.release else 'debug'), title=args.title, orientation=args.orientation, min_api=args.min_api)
+        export(Path.cwd(), args.runtime_sdk.resolve(), args.android_sdk.resolve(), args.output.absolute(), args.id, args.engine_version, output_format=args.format, bundle_tools=args.bundle_tools.resolve() if args.bundle_tools else None, version_code=args.version_code, probe_runner=args.probe_runner, ndk=args.ndk, release=args.release, keystore=args.keystore, key_alias=args.key_alias, store_password_env=args.store_password_env, key_password_env=args.key_password_env, project_language=args.project_language, project_entry=args.project_entry, project_startup=args.project_startup, project_assets=args.project_assets, version_name=args.version_name if args.version_name is not None else ('release' if args.release else 'debug'), title=args.title, orientation=args.orientation, min_api=args.min_api)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, str(error) + '\n')
 

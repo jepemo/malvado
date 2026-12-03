@@ -136,6 +136,7 @@ install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/rust)
 install(FILES "${CMAKE_BINARY_DIR}/malvado-sdk-info.txt" DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado)
 if(ANDROID)
   install(FILES src/android_game_main.c src/android_game_entry.h DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/android)
+  install(FILES src/runner/native_assets.h DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/android/runner)
 endif()
 
 add_executable(example-c-control examples/c/control/main.c)
@@ -306,6 +307,8 @@ if(MALVADO_BUILD_CLI AND MALVADO_BUILD_LUA AND NOT CMAKE_CROSSCOMPILING AND NOT 
     set(MALVADO_CAN_EXPORT ON)
   endif()
   include(tools/cmake/cli.cmake)
+  install(FILES licenses/rust-cli-NOTICES.txt
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/malvado)
 endif()
 if(MSVC)
   if(TARGET malvado-run)

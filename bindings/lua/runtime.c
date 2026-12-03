@@ -113,7 +113,21 @@ static void lua_process_destroy(void *user);
 static void update_cameras(lua_State *L);
 static uint32_t startup_debug_mask, startup_debug_enabled;
 static int startup_debug_override;
+static int startup_width, startup_height, startup_fps;
+static int startup_has_width, startup_has_height, startup_has_fps;
+static char *startup_title, *startup_name, *startup_assets;
 static void check_arity(lua_State *L, int minimum, int maximum, const char *signature);
+
+static void
+clear_startup_manifest(void)
+{
+    free(startup_title);
+    free(startup_name);
+    free(startup_assets);
+    startup_title = startup_name = startup_assets = NULL;
+    startup_width = startup_height = startup_fps = 0;
+    startup_has_width = startup_has_height = startup_has_fps = 0;
+}
 
 /* Private loader hook: startup options are applied first; this exact mask patch
  * is applied immediately before the initializer runs. The runner consumes the
@@ -5820,8 +5834,10 @@ start(lua_State *L)
         luaL_checktype(L, 2, LUA_TTABLE);
     if (lua_istable(L, 2))
         validate_start_options(L, 2, 0);
-    lua_Integer w = 800, h = 600, fps = 0;
-    const char *title = "Malvado";
+    lua_Integer w = startup_has_width ? startup_width : 800;
+    lua_Integer h = startup_has_height ? startup_height : 600;
+    lua_Integer fps = startup_has_fps ? startup_fps : 0;
+    const char *title = startup_title ? startup_title : startup_name ? startup_name : "Malvado";
     if (lua_istable(L, 2)) {
         lua_getfield(L, 2, "debug");
         if (!lua_isnil(L, -1)) {
@@ -5832,13 +5848,13 @@ start(lua_State *L)
         }
         lua_pop(L, 1);
         lua_getfield(L, 2, "fps");
-        fps = lua_tointeger(L, -1);
+        if (!lua_isnil(L, -1)) fps = lua_tointeger(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, 2, "width");
-        w = luaL_optinteger(L, -1, w);
+        if (!lua_isnil(L, -1)) w = lua_tointeger(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, 2, "height");
-        h = luaL_optinteger(L, -1, h);
+        if (!lua_isnil(L, -1)) h = lua_tointeger(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, 2, "title");
         if (!lua_isnil(L, -1))
@@ -5949,10 +5965,15 @@ start_declared_game(lua_State *L)
     }
     lua_newtable(L);
     const char *options[] = {"width", "height", "title", "fps", "debug"};
+    if (startup_has_width) { lua_pushinteger(L, startup_width); lua_setfield(L, -2, "width"); }
+    if (startup_has_height) { lua_pushinteger(L, startup_height); lua_setfield(L, -2, "height"); }
+    if (startup_has_fps) { lua_pushinteger(L, startup_fps); lua_setfield(L, -2, "fps"); }
+    if (startup_title || startup_name) { lua_pushstring(L, startup_title ? startup_title : startup_name); lua_setfield(L, -2, "title"); }
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
         lua_pushstring(L, options[i]);
         lua_rawget(L, 1);
-        lua_setfield(L, -2, options[i]);
+        if (!lua_isnil(L, -1)) lua_setfield(L, -2, options[i]);
+        else lua_pop(L, 1);
     }
     lua_call(L, 2, 0);
     return 0;
@@ -8148,6 +8169,80 @@ initialize_lua(lua_State *L)
     return 0;
 }
 
+/* Private v1 packet: semicolon-separated key=value fields. Text values use
+ * lowercase hexadecimal UTF-8 bytes. No field is evaluated as Lua or shell. */
+static int
+startup_hex(const char *text, char **output)
+{
+    size_t length = strlen(text);
+    if ((length & 1) || length > 8192) return 0;
+    char *value = malloc(length / 2 + 1);
+    if (!value) return 0;
+    for (size_t i = 0; i < length; i += 2) {
+        int hi = text[i] >= '0' && text[i] <= '9' ? text[i] - '0' :
+                 text[i] >= 'a' && text[i] <= 'f' ? text[i] - 'a' + 10 : -1;
+        int lo = text[i + 1] >= '0' && text[i + 1] <= '9' ? text[i + 1] - '0' :
+                 text[i + 1] >= 'a' && text[i + 1] <= 'f' ? text[i + 1] - 'a' + 10 : -1;
+        if (hi < 0 || lo < 0 || (hi == 0 && lo == 0)) { free(value); return 0; }
+        value[i / 2] = (char)((hi << 4) | lo);
+    }
+    value[length / 2] = '\0';
+    *output = value;
+    return 1;
+}
+
+static int
+parse_startup_packet(const char *packet, MvContext *context)
+{
+    if (strlen(packet) >= 16385 || strncmp(packet, "v1", 2) != 0 ||
+        (packet[2] && packet[2] != ';')) return 0;
+    char *copy = strdup(packet + (packet[2] ? 3 : 2));
+    if (!copy) return 0;
+    for (char *field = copy; field && *field;) {
+        char *next = strchr(field, ';');
+        if (next) {
+            *next++ = '\0';
+            if (!*next) { free(copy); return 0; }
+        }
+        if (!*field) { free(copy); return 0; }
+        char *value = strchr(field, '=');
+        if (!value) { free(copy); return 0; }
+        *value++ = '\0';
+        char *end = NULL;
+        unsigned long parsed = strtoul(value, &end, 10);
+        if (strcmp(field, "w") == 0 || strcmp(field, "h") == 0) {
+            if (!*value || *end || parsed == 0 || parsed > INT_MAX) { free(copy); return 0; }
+            if (field[0] == 'w') { startup_width = (int)parsed; startup_has_width = 1; }
+            else { startup_height = (int)parsed; startup_has_height = 1; }
+        } else if (strcmp(field, "f") == 0) {
+            if (!*value || *end || parsed > 60) { free(copy); return 0; }
+            startup_fps = (int)parsed; startup_has_fps = 1;
+        } else if (strcmp(field, "t") == 0 || strcmp(field, "n") == 0 || strcmp(field, "a") == 0) {
+            char *decoded = NULL;
+            if (!startup_hex(value, &decoded)) { free(copy); return 0; }
+            size_t decoded_length = strlen(decoded);
+            if (decoded_length > 4096 ||
+                (field[0] == 'a' && mv_set_assets_dir(context, decoded) != MV_OK)) {
+                free(decoded); free(copy); return 0;
+            }
+            char **target = field[0] == 't' ? &startup_title : field[0] == 'n' ? &startup_name : &startup_assets;
+            free(*target); *target = decoded;
+        } else if (strcmp(field, "d") == 0) {
+            unsigned preset, mask, enabled;
+            char extra;
+            if (sscanf(value, "%u,%u,%u%c", &preset, &mask, &enabled, &extra) != 3 ||
+                preset > 1 || mask > MV_DEBUG_ALL || (enabled & ~mask)) { free(copy); return 0; }
+            if (preset && mv_debug_set(context, MV_DEBUG_ALL, MV_DEBUG_DEFAULT) != MV_OK) {
+                free(copy); return 0;
+            }
+            if (mv_debug_set(context, mask, enabled) != MV_OK) { free(copy); return 0; }
+        } else { free(copy); return 0; }
+        field = next;
+    }
+    free(copy);
+    return 1;
+}
+
 int
 malvado_run(int argc, char **argv)
 {
@@ -8156,13 +8251,18 @@ malvado_run(int argc, char **argv)
         return 2;
     }
     memset(&engine, 0, sizeof(engine));
+    clear_startup_manifest();
     engine.main_camera.target_ref = LUA_NOREF;
     consume_startup_debug_override();
     int index = 1;
     int startup_log_level = -1;
+    const char *project_root = NULL;
+    const char *startup_packet = NULL;
     while (index < argc && (strcmp(argv[index], "--headless") == 0 ||
            strncmp(argv[index], "--authoring-debug=", 18) == 0 ||
-           strncmp(argv[index], "--authoring-log-level=", 22) == 0)) {
+           strncmp(argv[index], "--authoring-log-level=", 22) == 0 ||
+           strncmp(argv[index], "--project-root=", 15) == 0 ||
+           strncmp(argv[index], "--project-startup=", 18) == 0)) {
         if (strcmp(argv[index], "--headless") == 0) {
             if (engine.headless) return 2;
             engine.headless = 1;
@@ -8174,6 +8274,12 @@ malvado_run(int argc, char **argv)
                 return 2;
             }
             startup_log_level = level;
+        } else if (strncmp(argv[index], "--project-root=", 15) == 0) {
+            if (project_root || !argv[index][15]) return 2;
+            project_root = argv[index] + 15;
+        } else if (strncmp(argv[index], "--project-startup=", 18) == 0) {
+            if (startup_packet) return 2;
+            startup_packet = argv[index] + 18;
         } else {
             const char *value = argv[index] + 18;
             uint32_t flags;
@@ -8208,7 +8314,8 @@ malvado_run(int argc, char **argv)
     }
     (void)mv_draw_state_init(&engine.draw);
     char *script = malvado_path_absolute(argv[index]);
-    char *directory = script ? malvado_path_parent(script) : NULL;
+    char *directory = project_root ? malvado_path_absolute(project_root) :
+                      script ? malvado_path_parent(script) : NULL;
     if (!directory) {
         fprintf(stderr, "Could not determine game directory for %s\n", argv[index]);
         free(script);
@@ -8227,6 +8334,13 @@ malvado_run(int argc, char **argv)
         mv_context_destroy(engine.context);
         engine.context = NULL;
         return 1;
+    }
+    if (startup_packet && !parse_startup_packet(startup_packet, engine.context)) {
+        fprintf(stderr, "Invalid private project startup packet\n");
+        free(script);
+        mv_context_destroy(engine.context);
+        engine.context = NULL;
+        return 2;
     }
     (void)mv_camera_main(engine.context, &engine.main_camera.reference);
     engine.L = luaL_newstate();
@@ -8286,5 +8400,6 @@ malvado_run(int argc, char **argv)
         mv_window_close();
     if (!engine.headless)
         malvado_platform_lua_log_level_reset();
+    clear_startup_manifest();
     return engine.failed ? 1 : 0;
 }

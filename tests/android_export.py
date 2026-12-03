@@ -135,6 +135,39 @@ class ExportTests(unittest.TestCase):
         files = exporter.project_files(self.project)
         self.assertEqual({name for _, name in files}, {'main.lua', 'assets/value.bin'})
 
+    def test_selected_entry_runtime_payload_and_manifest_exclusion(self):
+        (self.project / 'malvado.toml').write_text('[project]\nlanguage="lua"\nentry="game files/start.lua"\n')
+        (self.project / 'game files').mkdir()
+        (self.project / 'game files/start.lua').write_text('return {}')
+        files = exporter.project_files(self.project, 'lua', 'game files/start.lua')
+        self.assertIn('game files/start.lua', {name for _, name in files})
+        self.assertNotIn('malvado.toml', {name for _, name in files})
+        payload = exporter.project_runtime_payload('game files/start.lua', 'v1;w=640;a=617373657473')
+        self.assertEqual(payload, b'game files/start.lua\nv1;w=640;a=617373657473\n')
+        for entry in ('../outside.lua', '/main.lua', 'folder\\main.lua', 'line\nbreak.lua'):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                exporter.project_runtime_payload(entry, 'v1')
+        self.assertEqual(exporter.project_runtime_payload('v1..2.lua', 'v1'),
+                         b'v1..2.lua\nv1\n')
+        with self.assertRaisesRegex(ValueError, 'project entry'):
+            exporter.project_runtime_payload('x' * 4096, 'v1')
+        with self.assertRaisesRegex(ValueError, 'startup payload'):
+            exporter.project_runtime_payload('main.lua', 'v1;ignored=not allowed')
+        with self.assertRaisesRegex(ValueError, 'startup payload'):
+            exporter.project_runtime_payload('main.lua', 'v1;t=' + '61' * 4097)
+
+    def test_native_assets_sidecar_and_empty_directory_placeholder(self):
+        directory = self.project / 'assets'
+        directory.mkdir()
+        payload, placeholder = exporter.native_assets_payload(self.project, 'assets', [])
+        self.assertEqual(payload, b'assets\n')
+        self.assertEqual(placeholder, 'assets/.malvado-empty')
+        self.assertIsNone(exporter.native_assets_payload(
+            self.project, 'assets', [(directory / 'sprite.png', 'assets/sprite.png')])[1])
+        for value in ('../assets', '.hidden', 'build/assets', 'assets\\sprites'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'assets.directory'):
+                exporter.native_assets_payload(self.project, value, [])
+
     def test_links_reserved_paths_and_newlines_rejected(self):
         for name in (('licenses', 'malvado-files.txt') if os.name == 'nt' else ('licenses', 'malvado-files.txt', 'line\nbreak', 'back\\slash')):
             path = self.project / name
@@ -277,7 +310,9 @@ class ExportTests(unittest.TestCase):
         with patch.object(exporter, 'validate_runtime', return_value=library), patch.object(exporter.shutil, 'which', return_value='/tool'), patch.object(exporter, 'run', side_effect=run), patch.dict(os.environ, {'STORE_SECRET': 'never-show-this', 'KEY_SECRET': 'neither-this'}):
             signer = sdk / 'build-tools/34.0.0/apksigner'
             signer.unlink()
-            exporter.export(self.project, runtime, sdk, self.root/'unsigned.apk', 'org.game', 'test', release=True)
+            (self.project/'malvado.toml').write_text('[project]\nlanguage="lua"\n')
+            exporter.export(self.project, runtime, sdk, self.root/'unsigned.apk', 'org.game', 'test', release=True,
+                            project_language='lua', project_entry='main.lua', project_startup='v1;w=640')
             signer.touch()
             self.assertFalse(any('sign' in call or 'keytool' in call for call in calls))
             exporter.export(self.project, runtime, sdk, self.root/'signed.apk', 'org.game', 'test', release=True, keystore=key, key_alias='game', store_password_env='STORE_SECRET', key_password_env='KEY_SECRET')
@@ -286,6 +321,9 @@ class ExportTests(unittest.TestCase):
         for name in ('unsigned', 'signed'):
             with zipfile.ZipFile(self.root / (name + '.apk')) as archive:
                 self.assertEqual(archive.read('classes.dex'), b'DEX')
+                if name == 'unsigned':
+                    self.assertEqual(archive.read('assets/.malvado-runtime'), b'main.lua\nv1;w=640\n')
+                    self.assertNotIn('assets/malvado.toml', archive.namelist())
         self.assertFalse(list(self.root.glob('.malvado-apk-*')))
         self.assertIn('env:STORE_SECRET', str(calls))
         self.assertIn('env:KEY_SECRET', str(calls))
