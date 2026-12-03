@@ -24,7 +24,7 @@ fn usage() -> String {
         ""
     };
     format!(
-        "Usage: malvado COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [--debug[=LAYERS]|--no-debug] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --target android-arm64 --format apk|aab [--release] --runtime-sdk SDK --android-sdk SDK --output FILE\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version\n\nLua debug layers: fps,stats,colliders,world,bounds,pivots,process_ids.\n--debug enables fps, stats, colliders and world. --no-debug disables all layers.\nC and Rust runners do not support CLI debug overrides; configure them in game code."
+        "Usage: malvado COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [--debug[=LAYERS]|--no-debug] [--log-level LEVEL|--log-level=LEVEL] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --target android-arm64 --format apk|aab [--release] --runtime-sdk SDK --android-sdk SDK --output FILE\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version\n\nLua debug layers: fps,stats,colliders,world,bounds,pivots,process_ids.\n--debug enables fps, stats, colliders and world. --no-debug disables all layers.\nFor Lua, --log-level accepts trace, debug, info, warn, error, or off and sets the context level (default: info). It overrides MALVADO_LOG_LEVEL for backend logging; MALVADO_LOG_LEVEL alone only sets the graphics backend logger (default: warn), not the Lua context.\nC and Rust runners reject this CLI option; use mv_diagnostic_set_level for C or Game::set_log_level for Rust. MALVADO_LOG_LEVEL only configures their graphics backend logger.\nLua games can also change the context level later with malvado.set_log_level."
     )
 }
 
@@ -48,8 +48,15 @@ enum Request {
         path: Option<PathBuf>,
         headless: bool,
         debug: Option<DebugSetting>,
+        log_level: Option<&'static str>,
     },
     Check(Option<PathBuf>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParseError {
+    Usage,
+    RunLogLevel(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +67,16 @@ enum DebugSetting {
 }
 
 impl Request {
-    fn parse(args: &[OsString]) -> Option<Self> {
+    fn parse(args: &[OsString]) -> Result<Self, ParseError> {
+        if let [command, options @ ..] = args
+            && command == "run"
+        {
+            return Self::run_request(options);
+        }
+        Self::parse_other(args).ok_or(ParseError::Usage)
+    }
+
+    fn parse_other(args: &[OsString]) -> Option<Self> {
         match args {
             [flag] if flag == "help" || flag == "-h" || flag == "--help" => Some(Self::Help),
             [flag] if flag == "--version" => Some(Self::Version),
@@ -100,20 +116,31 @@ impl Request {
                 })
             }
             [command] if command == "build" => Some(Self::Build(None)),
-            [command, path] if command == "build" => Some(Self::Build(Some(path.into()))),
+            [command, path]
+                if command == "build" && !is_log_level_option(path.as_encoded_bytes()) =>
+            {
+                Some(Self::Build(Some(path.into())))
+            }
             [command] if command == "check" => Some(Self::Check(None)),
-            [command, path] if command == "check" => Some(Self::Check(Some(path.into()))),
-            [command, options @ ..] if command == "run" => Self::run_request(options),
+            [command, path]
+                if command == "check" && !is_log_level_option(path.as_encoded_bytes()) =>
+            {
+                Some(Self::Check(Some(path.into())))
+            }
             _ => None,
         }
     }
 
-    fn run_request(options: &[OsString]) -> Option<Self> {
+    fn run_request(options: &[OsString]) -> Result<Self, ParseError> {
         let mut path = None;
         let mut headless = false;
         let mut debug = None;
         let mut debug_seen = false;
-        for option in options {
+        let mut log_level = None;
+        let mut log_level_seen = false;
+        let mut index = 0;
+        while index < options.len() {
+            let option = &options[index];
             if option == "--headless" && !headless {
                 headless = true;
             } else if option == "--no-debug" && !debug_seen {
@@ -124,7 +151,7 @@ impl Request {
                 debug_seen = true;
             } else if let Some(value) = option.to_str().and_then(|s| s.strip_prefix("--debug=")) {
                 if debug_seen {
-                    return None;
+                    return Err(ParseError::Usage);
                 }
                 let mut mask = 0u32;
                 for name in value.split(',') {
@@ -136,28 +163,64 @@ impl Request {
                         "bounds" => 16,
                         "pivots" => 32,
                         "process_ids" => 64,
-                        _ => return None,
+                        _ => return Err(ParseError::Usage),
                     };
                     if mask & bit != 0 {
-                        return None;
+                        return Err(ParseError::Usage);
                     }
                     mask |= bit;
                 }
                 if mask == 0 {
-                    return None;
+                    return Err(ParseError::Usage);
                 }
                 debug = Some(DebugSetting::Mask(mask));
                 debug_seen = true;
+            } else if option == "--log-level" {
+                if log_level_seen {
+                    return Err(ParseError::RunLogLevel(
+                        "--log-level may only be specified once",
+                    ));
+                }
+                if index + 1 >= options.len() {
+                    return Err(ParseError::RunLogLevel(
+                        "--log-level requires a value: trace, debug, info, warn, error, or off",
+                    ));
+                }
+                index += 1;
+                let level = options[index]
+                    .to_str()
+                    .and_then(parse_log_level)
+                    .ok_or(ParseError::RunLogLevel(
+                        "invalid --log-level value; expected trace, debug, info, warn, error, or off",
+                    ))?;
+                log_level = Some(level);
+                log_level_seen = true;
+            } else if let Some(value) = option.as_encoded_bytes().strip_prefix(b"--log-level=") {
+                if log_level_seen {
+                    return Err(ParseError::RunLogLevel(
+                        "--log-level may only be specified once",
+                    ));
+                }
+                let level = std::str::from_utf8(value)
+                    .ok()
+                    .and_then(parse_log_level)
+                    .ok_or(ParseError::RunLogLevel(
+                        "invalid --log-level value; expected trace, debug, info, warn, error, or off",
+                    ))?;
+                log_level = Some(level);
+                log_level_seen = true;
             } else if option.as_encoded_bytes().starts_with(b"-") || path.is_some() {
-                return None;
+                return Err(ParseError::Usage);
             } else {
                 path = Some(option.into());
             }
+            index += 1;
         }
-        Some(Self::Run {
+        Ok(Self::Run {
             path,
             headless,
             debug,
+            log_level,
         })
     }
 
@@ -172,6 +235,22 @@ impl Request {
             transparent,
         })
     }
+}
+
+fn parse_log_level(value: &str) -> Option<&'static str> {
+    match value {
+        "trace" => Some("trace"),
+        "debug" => Some("debug"),
+        "info" => Some("info"),
+        "warn" => Some("warn"),
+        "error" => Some("error"),
+        "off" => Some("off"),
+        _ => None,
+    }
+}
+
+fn is_log_level_option(bytes: &[u8]) -> bool {
+    bytes == b"--log-level" || bytes.starts_with(b"--log-level=")
 }
 
 fn detect(directory: &Path) -> Result<Language, i32> {
@@ -195,6 +274,7 @@ fn run(
     path: Option<PathBuf>,
     headless: bool,
     debug: Option<DebugSetting>,
+    log_level: Option<&str>,
 ) -> Result<i32, i32> {
     let implicit = path.is_none();
     let path = path.unwrap_or_else(|| PathBuf::from("main.lua"));
@@ -206,6 +286,18 @@ fn run(
     if let Some(root) = directory.or_else(|| implicit.then(|| Path::new("."))) {
         match detect(root)? {
             Language::Lua => {}
+            Language::C if log_level.is_some() => {
+                return Err(fail(
+                    2,
+                    "CLI log-level overrides are only supported for Lua; use mv_diagnostic_set_level(context, level). MALVADO_LOG_LEVEL only configures the graphics backend logger",
+                ));
+            }
+            Language::Rust if log_level.is_some() => {
+                return Err(fail(
+                    2,
+                    "CLI log-level overrides are only supported for Lua; use Game::set_log_level(level). MALVADO_LOG_LEVEL only configures the graphics backend logger",
+                ));
+            }
             Language::C if debug.is_some() => {
                 return Err(fail(
                     2,
@@ -243,6 +335,9 @@ fn run(
             DebugSetting::Mask(mask) => format!("mask:{mask}"),
         };
         command.arg(format!("--authoring-debug={value}"));
+    }
+    if let Some(level) = log_level {
+        command.arg(format!("--authoring-log-level={level}"));
     }
     if let Some(directory) = directory {
         command.current_dir(directory);
@@ -430,9 +525,10 @@ fn execute(request: Request) -> Result<i32, i32> {
             path,
             headless,
             debug,
+            log_level,
         } => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
-            return run(&sdk, path, headless, debug);
+            return run(&sdk, path, headless, debug, log_level);
         }
         Request::Check(path) => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
@@ -444,8 +540,10 @@ fn execute(request: Request) -> Result<i32, i32> {
 
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let Some(request) = Request::parse(&args) else {
-        process::exit(fail(2, usage()));
+    let request = match Request::parse(&args) {
+        Ok(request) => request,
+        Err(ParseError::Usage) => process::exit(fail(2, usage())),
+        Err(ParseError::RunLogLevel(message)) => process::exit(fail(2, message)),
     };
     match execute(request) {
         Ok(code) | Err(code) => process::exit(code),
@@ -464,14 +562,14 @@ mod tests {
     fn run_debug_options_are_exact_and_exclusive() {
         assert!(matches!(
             Request::parse(&args(&["run", "--debug"])),
-            Some(Request::Run {
+            Ok(Request::Run {
                 debug: Some(DebugSetting::Default),
                 ..
             })
         ));
         assert!(matches!(
             Request::parse(&args(&["run", "--debug=fps,colliders", "my game.lua"])),
-            Some(Request::Run {
+            Ok(Request::Run {
                 path: Some(_),
                 debug: Some(DebugSetting::Mask(5)),
                 ..
@@ -479,7 +577,7 @@ mod tests {
         ));
         assert!(matches!(
             Request::parse(&args(&["run", "--no-debug"])),
-            Some(Request::Run {
+            Ok(Request::Run {
                 debug: Some(DebugSetting::Clear),
                 ..
             })
@@ -492,11 +590,84 @@ mod tests {
             "--debug=unknown",
         ] {
             assert!(
-                Request::parse(&args(&["run", invalid])).is_none(),
+                Request::parse(&args(&["run", invalid])).is_err(),
                 "{invalid}"
             );
         }
-        assert!(Request::parse(&args(&["run", "--debug", "--no-debug"])).is_none());
-        assert!(Request::parse(&args(&["run", "--debug=fps", "--debug=stats"])).is_none());
+        assert!(Request::parse(&args(&["run", "--debug", "--no-debug"])).is_err());
+        assert!(Request::parse(&args(&["run", "--debug=fps", "--debug=stats"])).is_err());
+    }
+
+    #[test]
+    fn run_log_level_options_are_exact_and_preserve_paths() {
+        for level in ["trace", "debug", "info", "warn", "error", "off"] {
+            for option in ["--log-level", "--log-level="] {
+                let parsed = if option.ends_with('=') {
+                    Request::parse(&args(&["run", &format!("{option}{level}")]))
+                } else {
+                    Request::parse(&args(&["run", option, level]))
+                };
+                assert!(
+                    matches!(
+                        parsed,
+                        Ok(Request::Run {
+                            log_level: Some(_),
+                            ..
+                        })
+                    ),
+                    "{level}"
+                );
+            }
+        }
+        assert!(matches!(
+            Request::parse(&args(&["run", "--headless", "--debug=fps", "--log-level", "info", "my game/main.lua"])),
+            Ok(Request::Run { path: Some(path), headless: true, debug: Some(DebugSetting::Mask(1)), log_level: Some("info") }) if path == Path::new("my game/main.lua")
+        ));
+        for invalid in [
+            args(&["run", "--log-level"]),
+            args(&["run", "--log-level="]),
+            args(&["run", "--log-level", "INFO"]),
+            args(&["run", "--log-level", "verbose"]),
+            args(&["run", "--log-level", "info", "--log-level=warn"]),
+        ] {
+            assert!(Request::parse(&invalid).is_err(), "{invalid:?}");
+        }
+        for invalid in [
+            args(&["run", "--log-level"]),
+            args(&["run", "--log-level="]),
+            args(&["run", "--log-level", "info", "--log-level=warn"]),
+        ] {
+            assert!(matches!(
+                Request::parse(&invalid),
+                Err(ParseError::RunLogLevel(_))
+            ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let invalid_level = OsString::from_vec([b"--log-level=".as_slice(), &[0xff]].concat());
+            assert!(matches!(
+                Request::parse(&[OsString::from("run"), invalid_level]),
+                Err(ParseError::RunLogLevel(_))
+            ));
+        }
+        for form in ["--log-level", "--log-level=debug"] {
+            assert!(matches!(
+                Request::parse(&args(&["build", form])),
+                Err(ParseError::Usage)
+            ));
+            assert!(matches!(
+                Request::parse(&args(&["check", form])),
+                Err(ParseError::Usage)
+            ));
+            assert!(matches!(
+                Request::parse(&args(&["build", &format!("./{form}")])),
+                Ok(Request::Build(Some(path))) if path == PathBuf::from(format!("./{form}"))
+            ));
+            assert!(matches!(
+                Request::parse(&args(&["check", &format!("./{form}")])),
+                Ok(Request::Check(Some(path))) if path == PathBuf::from(format!("./{form}"))
+            ));
+        }
     }
 }

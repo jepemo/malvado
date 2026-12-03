@@ -69,6 +69,10 @@ responsiveness when the game is slow or exits, and copied read-only state. It
 does not deliver property mutation, scene editing or code reload. Check the
 exact #85 scope and acceptance criteria before promotion.
 
+The future watcher work in #85 should forward any selected run log level on
+each restart. The current CLI setting applies only to its current run; this
+handoff does not implement watching or restart behavior.
+
 ## E1: live inspection and built-in property editing
 
 - **Goal:** inspect a running game, then change an actor's position while paused

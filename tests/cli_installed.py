@@ -144,6 +144,15 @@ def check_scaffolding(args, work, sdk, cli, env):
         help_text = run(cli, flag, cwd=work, env=env).stdout
         if "new [--lang lua|c|rust] PATH" not in help_text or "check [PATH]" not in help_text:
             raise RuntimeError("The CLI help omitted a supported command")
+        if "--log-level accepts trace, debug, info, warn, error, or off" not in help_text:
+            raise RuntimeError("The CLI help omitted log-level values or their defaults")
+        if not all(text in help_text for text in (
+            "--log-level LEVEL|--log-level=LEVEL", "context level (default: info)",
+            "graphics backend logger (default: warn)", "mv_diagnostic_set_level",
+            "Game::set_log_level", "malvado.set_log_level", "overrides MALVADO_LOG_LEVEL",
+            "not the Lua context",
+        )):
+            raise RuntimeError("The CLI help omitted log-level syntax, scopes, or native alternatives")
 
     if args.native_projects and os.name == "posix":
         quoted = sdk.with_name('SDK "quoted" \\ path')
@@ -207,6 +216,63 @@ def check_diagnostics(args, sdk, cli, work, env):
                 saved.rename(file)
 
 
+def check_log_levels(cli, project, work, env):
+    levels = ("trace", "debug", "info", "warn", "error")
+    write(project / "main.lua", """\
+local mv = require("malvado")
+assert(mv.log_level() == (os.getenv("EXPECTED_LEVEL") or "info"))
+for _, level in ipairs({"trace", "debug", "info", "warn", "error"}) do
+    mv.log(level, "level-" .. level)
+end
+mv.set_log_level("debug")
+assert(mv.log_level() == "debug")
+mv.log("debug", "runtime-change")
+return {init = function()
+    assert(mv.log_level() == "debug")
+    mv.log("info", "initialize-callback")
+end}
+""")
+    for threshold in (*levels, "off"):
+        result = run(cli, "run", "--headless", "--log-level", threshold, project,
+                     cwd=work, env=dict(env, EXPECTED_LEVEL=threshold))
+        visible = [] if threshold == "off" else [
+            level for level in levels if levels.index(level) >= levels.index(threshold)
+        ]
+        for level in visible:
+            if f"level-{level}" not in result.stderr:
+                raise RuntimeError(f"{threshold} omitted {level} diagnostics")
+        for level in set(levels) - set(visible):
+            if f"level-{level}" in result.stderr:
+                raise RuntimeError(f"{threshold} emitted {level} diagnostics")
+        if "runtime-change" not in result.stderr or "initialize-callback" not in result.stderr:
+            raise RuntimeError("The log level was not effective in runtime callbacks")
+    output = run(cli, "run", "--headless", project, cwd=work,
+                 env=dict(env, MALVADO_LOG_LEVEL="error", EXPECTED_LEVEL="info"))
+    if "level-info" not in output.stderr or "level-error" not in output.stderr:
+        raise RuntimeError("Environment-only logging changed the Lua context threshold")
+    output = run(cli, "run", "--headless", "--log-level=trace", project, cwd=work,
+                 env=dict(env, MALVADO_LOG_LEVEL="error", EXPECTED_LEVEL="trace"))
+    if "level-trace" not in output.stderr:
+        raise RuntimeError("The explicit CLI threshold did not override the environment")
+    for invalid in (("--log-level",), ("--log-level=",), ("--log-level", "INFO"),
+                    ("--log-level", "info", "--log-level=warn")):
+        result = run(cli, "run", "--headless", *invalid, project, cwd=work, env=env, code=2)
+        if "log-level" not in result.stderr:
+            raise RuntimeError(f"Invalid log-level usage was not actionable: {invalid}")
+    for command in ("build", "check"):
+        run(cli, command, "--log-level", cwd=project, env=env, code=2)
+        run(cli, command, "--log-level=info", cwd=project, env=env, code=2)
+        run(cli, command, "--log-level", "info", cwd=project, env=env, code=2)
+    loose = work / "loose log script.lua"
+    write(loose, 'assert(require("malvado").log_level() == "debug")')
+    run(cli, "run", "--headless", "--no-debug", "--log-level=debug", loose, cwd=work, env=env)
+    write(project / "main.lua", 'error("fatal survives off")')
+    result = run(cli, "run", "--headless", "--log-level", "off", project,
+                 cwd=work, env=env, code=1)
+    if "fatal survives off" not in result.stderr:
+        raise RuntimeError("off suppressed a mandatory Lua error")
+
+
 def check_fpg(args, cli, work, env):
     help_text = run(cli, "--help", cwd=work, env=env).stdout
     if bool(args.fpg_fixture) != ("fpg-export" in help_text):
@@ -237,9 +303,19 @@ def check_desktop_exports(args, cli, work, env):
     project.mkdir()
     write(project / "main.lua", """\
 local mv = require("malvado")
+assert(mv.log_level() == (os.getenv("EXPECTED_LEVEL") or "info"))
+mv.log("info", "export-default")
+mv.set_log_level("error")
+assert(mv.log_level() == "error")
+mv.log("info", "export-muted")
+mv.log("error", "export-runtime")
 for _, enabled in pairs(mv.debug.config()) do assert(not enabled) end
 print('export race works')
 """)
+    authoring = run(cli, "run", "--headless", "--log-level=off", project, cwd=work,
+                    env=dict(env, EXPECTED_LEVEL="off"))
+    if "export-default" in authoring.stderr or "export-runtime" not in authoring.stderr:
+        raise RuntimeError("The authoring run did not apply the startup and runtime levels")
     if os.name == "nt":
         outside = work / "external assets"
         outside.mkdir()
@@ -281,9 +357,14 @@ print('export race works')
     suffix = ".exe" if os.name == "nt" else ""
     game = destination / f"game{suffix}"
     run(game, "--headless", "--authoring-debug=default", cwd=work, env=env, code=2)
-    result = run(game, "--headless", cwd=work, env=env)
+    run(game, "--headless", "--authoring-log-level=trace", cwd=work, env=env, code=2)
+    result = run(game, "--headless", cwd=work, env=dict(env, MALVADO_LOG_LEVEL="trace"))
     if "export race works" not in result.stdout:
         raise RuntimeError("The winning export was not playable")
+    if "export-default" not in result.stderr or "export-runtime" not in result.stderr:
+        raise RuntimeError("The relocated export did not preserve default/runtime logging")
+    if "export-muted" in result.stderr:
+        raise RuntimeError("The relocated export ignored the runtime context level change")
 
 
 def check_android_export(args, cli, work, env):
@@ -506,6 +587,11 @@ int main(void) {
     output = run(cli, "run", project, cwd=work, env=tools, code=29, timeout=90)
     if "native game ran" not in output.stdout:
         raise RuntimeError("The native game did not execute")
+    result = run(cli, "run", "--log-level", "info", "--headless", project,
+                 cwd=work, env=tools, code=2)
+    if ("mv_diagnostic_set_level(context, level)" not in result.stderr or
+            "MALVADO_LOG_LEVEL only configures the graphics backend logger" not in result.stderr):
+        raise RuntimeError("C runner did not reject log-level overrides before headless validation")
     run(cli, "run", "--headless", project, cwd=work, env=tools, code=2)
 
     marker.write_bytes(b"wrong marker\n")
@@ -546,6 +632,7 @@ def check_sdk(args, work):
     run(cli, "check", project / "main.lua", cwd=work, env=env)
     write(project / "main.lua", 'return {init = function() print("declarative entry") end}')
     run(cli, "run", "--headless", project, cwd=work, env=env)
+    check_log_levels(cli, project, work, env)
 
     # Verify the installed CLI applies native-preset and layer overrides after startup options.
     for flags, expected in (
@@ -649,16 +736,60 @@ mv.start(function() end)
     if args.graphics:
         write(project / "main.lua", """
 local mv = require("malvado")
+local expected = os.getenv("EXPECTED_CONTEXT_LEVEL") or "info"
+assert(mv.log_level() == expected)
+mv.log("info", "context-before-callback")
+if expected == "trace" then mv.log("trace", "cli-startup-threshold") end
 local game = mv.process(function()
     mv.draw_text {text = "Installed CLI", x = 5, y = 5, size = 16}
     mv.frame()
 end)
+mv.start(function()
+    mv.set_log_level("info")
+    assert(mv.log_level() == "info")
+    mv.log("info", "callback-visible")
+    mv.log("debug", "callback-muted")
+    game()
+end)
+""")
+        output = run(cli, "run", project, cwd=work, env=dict(env, MALVADO_LOG_LEVEL="info"))
+        if "raylib: Initializing raylib" not in output.stderr or "context-before-callback" not in output.stderr:
+            raise RuntimeError(f"The installed runner did not log window/context startup:\n{output.stderr}")
+        if "callback-visible" not in output.stderr or "callback-muted" in output.stderr:
+            raise RuntimeError("The runtime callback did not change the graphical log threshold")
+        quiet = run(cli, "run", project, cwd=work, env=dict(env, MALVADO_LOG_LEVEL="error"))
+        if "raylib: Initializing raylib" in quiet.stderr:
+            raise RuntimeError("MALVADO_LOG_LEVEL did not set the backend threshold")
+        if ("context-before-callback" not in quiet.stderr or
+                "callback-visible" not in quiet.stderr):
+            raise RuntimeError("MALVADO_LOG_LEVEL changed the Lua context or its runtime setter")
+        output = run(cli, "run", "--log-level", "trace", project, cwd=work,
+                     env=dict(env, MALVADO_LOG_LEVEL="error", EXPECTED_CONTEXT_LEVEL="trace"))
+        if ("raylib: Initializing raylib" not in output.stderr or
+                "cli-startup-threshold" not in output.stderr or
+                "callback-visible" not in output.stderr):
+            raise RuntimeError("The CLI level was not active before Lua and graphical startup")
+        native = run(cli, "run", "--log-level=trace", project, cwd=work,
+                     env=dict(env, MALVADO_LOG_LEVEL="native", EXPECTED_CONTEXT_LEVEL="trace"))
+        if ("cli-startup-threshold" not in native.stderr or "[backend]" in native.stderr or
+                "INFO: Initializing raylib" not in native.stdout + native.stderr):
+            raise RuntimeError("The native opt-out did not preserve Raylib output and the Lua context")
+        if args.null_audio:
+            fixtures = Path(__file__).resolve().parent / "fixtures"
+            (project / "startup.wav").write_bytes((fixtures / "silence.wav").read_bytes())
+            write(project / "main.lua", """
+local mv = require("malvado")
+assert(mv.load_sound("startup.wav"))
+local game = mv.process(function()
+    mv.draw_text {text = "Installed CLI audio", x = 5, y = 5, size = 16}
+    mv.frame()
+end)
 mv.start(function() game() end)
 """)
-        # Raylib startup is an info message; the default threshold is warn.
-        output = run(cli, "run", project, cwd=work, env=dict(env, MALVADO_LOG_LEVEL="info"))
-        if "raylib: Initializing raylib" not in output.stderr:
-            raise RuntimeError(f"The installed runner did not log graphics startup:\n{output.stderr}")
+            output = run(cli, "run", "--log-level", "info", project, cwd=work,
+                         env=dict(env, MALVADO_LOG_LEVEL="error"))
+            if "AUDIO:" not in output.stderr:
+                raise RuntimeError(f"The null-audio test did not log audio startup:\n{output.stderr}")
 
 
 def main():
@@ -674,6 +805,7 @@ def main():
     parser.add_argument("--has-graphics", action="store_true")
     parser.add_argument("--fpg-fixture", type=Path)
     parser.add_argument("--graphics", action="store_true")
+    parser.add_argument("--null-audio", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="malvado-cli-") as directory:
         check_sdk(args, Path(directory).resolve())

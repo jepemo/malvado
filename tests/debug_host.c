@@ -24,6 +24,7 @@ typedef struct {
     int phase;
     int64_t id;
     int expect_unstaged;
+    int expected_log_level;
 } Probe;
 
 static void
@@ -34,6 +35,11 @@ inspect(void *user)
     size_t total;
     int64_t tick;
     assert(malvado_debug_snapshot(&info, 1, &total, &tick));
+    if (probe->expected_log_level >= 0) {
+        MvDiagnosticLevel level;
+        assert(mv_diagnostic_get_level(malvado_debug_context(), &level) == MV_OK);
+        assert(level == probe->expected_log_level);
+    }
     uint32_t debug_flags = 0;
     assert(mv_debug_config(malvado_debug_context(), &debug_flags) == MV_OK);
     if (probe->expect_unstaged)
@@ -72,8 +78,8 @@ inspect(void *user)
 int
 main(int argc, char **argv)
 {
-    assert(argc == 3);
-    Probe probe = {0};
+    assert(argc == 4);
+    Probe probe = {.expected_log_level = -1};
     char *args[] = {"malvado-run", "--headless", argv[1]};
     size_t total;
     int64_t tick;
@@ -85,7 +91,7 @@ main(int argc, char **argv)
     malvado_debug_set_hook(NULL, NULL);
     assert(status == 0 && probe.phase == 5);
     assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
-    Probe second = {0};
+    Probe second = {.expected_log_level = -1};
     malvado_debug_set_hook(inspect, &second);
     assert(malvado_lua_debug_override(MV_DEBUG_FPS | MV_DEBUG_COLLIDERS,
                                       MV_DEBUG_COLLIDERS));
@@ -96,9 +102,9 @@ main(int argc, char **argv)
     /* Regression: a staged override must be consumed even by a run that never
      * starts a game, and must not leak into the next same-host invocation. */
     assert(malvado_lua_debug_override(MV_DEBUG_STATS, MV_DEBUG_STATS));
-    char *silent[] = {"malvado-run", "--headless", argv[2]};
-    assert(malvado_run(3, silent) == 0);
-    Probe unstaged = {0};
+    char *silent[] = {"malvado-run", "--headless", "--authoring-log-level=trace", argv[2]};
+    assert(malvado_run(4, silent) == 0);
+    Probe unstaged = {.expected_log_level = MV_DIAG_INFO};
     unstaged.expect_unstaged = 1;
     malvado_debug_set_hook(inspect, &unstaged);
     status = malvado_run(3, args);
@@ -106,10 +112,21 @@ main(int argc, char **argv)
     assert(status == 0 && unstaged.phase == 5);
     assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
     /* The private argv override path consumes into the same per-run state. */
-    Probe arg_override = {0};
-    char *flagged[] = {"malvado-run", "--headless", "--authoring-debug=mask:4", argv[1]};
+    char *invalid[] = {"malvado-run", "--headless", "--authoring-log-level=INFO", argv[1]};
+    assert(malvado_run(4, invalid) == 2);
+    char *failed[] = {"malvado-run", "--headless", "--authoring-log-level=trace", argv[3]};
+    assert(malvado_run(4, failed) == 1);
+    Probe after_failure = {.expected_log_level = MV_DIAG_INFO, .expect_unstaged = 1};
+    malvado_debug_set_hook(inspect, &after_failure);
+    status = malvado_run(3, args);
+    malvado_debug_set_hook(NULL, NULL);
+    assert(status == 0 && after_failure.phase == 5);
+    assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
+    Probe arg_override = {.expected_log_level = MV_DIAG_ERROR};
+    char *flagged[] = {"malvado-run", "--headless", "--authoring-debug=mask:4",
+                       "--authoring-log-level=error", argv[1]};
     malvado_debug_set_hook(inspect, &arg_override);
-    status = malvado_run(4, flagged);
+    status = malvado_run(5, flagged);
     malvado_debug_set_hook(NULL, NULL);
     assert(status == 0 && arg_override.phase == 5);
     assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));

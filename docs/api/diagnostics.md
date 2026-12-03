@@ -155,6 +155,23 @@ This override can be set before the first window or audio open. The runner
 restores the environment-selected backend threshold after it closes its window
 and audio services. Headless Lua has no backend threshold to change.
 
+For Lua projects and loose Lua scripts, `malvado run` also accepts
+`--log-level LEVEL` and `--log-level=LEVEL`. The values are exact lowercase
+`trace`, `debug`, `info`, `warn`, `error`, or `off`. The CLI applies the level
+to the context before loading modules or running the script, and before window
+or audio startup. A top-level or later game-code `set_log_level` call can
+change it. The CLI level overrides the ordinary `MALVADO_LOG_LEVEL` backend
+setting. With `MALVADO_LOG_LEVEL=native`, the host keeps its backend policy,
+but the CLI still sets the Lua context threshold. The visual debug overlay is
+independent of log filtering.
+
+Missing, empty, invalid, or repeated `--log-level` options are command-line
+errors and exit with status 2. `off` filters normal error-level records too,
+but does not hide mandatory failure or fatal diagnostics. This option is
+run-only; exported games do not persist or receive the CLI setting. C and Rust
+setters still change only their context threshold. `MALVADO_LOG_LEVEL` remains
+a backend-only setting, not a way to initialize the C or Rust context.
+
 The raylib backend threshold is process-global and defaults to `warn`. Set
 `MALVADO_LOG_LEVEL` to `trace`, `debug`, `info`, `warn`, `error`, or `off` to
 select it. Values are case-insensitive. An unset or unknown value uses `warn`.
