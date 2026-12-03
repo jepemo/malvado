@@ -59,7 +59,8 @@ FINITE_WINDOWS = {
 }
 INTERACTIVE_WINDOWS = {
     'aseprite-bounce', 'audio-tone', 'blinking-text', 'camera-follow', 'catch-lua', 'catch-c',
-    'catch-rust', 'circle-collision', 'hello', 'input-movement', 'meteors', 'reference-input',
+    'catch-rust', 'circle-collision', 'hello', 'input-movement', 'meteors', 'reference-collision_debugger',
+    'reference-input',
     'select-sprites', 'shape-coordinates', 'space-asteroids', 'text-labels', 'world-wall',
 }
 WINDOWED = FINITE_WINDOWS | INTERACTIVE_WINDOWS
@@ -70,6 +71,7 @@ EXPECTED_COLORS = {
     **dict.fromkeys(('image', 'image-c', 'image-rust', 'reference-images', 'reference-legacy-sheet'), (RED,)),
     **dict.fromkeys(('catch-lua', 'catch-c', 'catch-rust'), (CYAN, ORANGE)),
     'meteors': (ORANGE,),
+    'reference-collision_debugger': (bytes((70, 190, 245)), bytes((255, 0, 255))),
     'reference-shapes': (ORANGE,),
     'shape-coordinates': (ORANGE,),
     'world-wall': (bytes((80, 190, 255)), bytes((255, 165, 70))),
