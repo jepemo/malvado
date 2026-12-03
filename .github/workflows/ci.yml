@@ -170,7 +170,7 @@ jobs:
         run: |
           cargo fmt --manifest-path tools/cli/Cargo.toml --check
           cmake --build build-authoring-cli --target malvado-cli-lint
-      - run: mise exec -- ctest --test-dir build-authoring-cli -C Debug -R "^(cli_project|cli_installed|sdk_archive)$" --no-tests=error --output-on-failure
+      - run: mise exec -- ctest --test-dir build-authoring-cli -C Debug -R "^(cli_unit|cli_project|cli_installed|sdk_archive)$" --no-tests=error --output-on-failure
   c-assets:
     name: C atlas without Lua or raylib
     if: github.event_name != 'pull_request'

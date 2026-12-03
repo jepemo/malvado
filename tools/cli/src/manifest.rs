@@ -307,7 +307,7 @@ impl Loaded {
             .as_ref()
             .and_then(|p| p.entry.as_deref())
         {
-            self.entry = Some(self.portable_path("entry", value, true)?);
+            self.entry = Some(self.portable_path("project.entry", value, true)?);
         }
         if let Some(value) = self
             .manifest
@@ -316,6 +316,36 @@ impl Loaded {
             .and_then(|v| v.directory.as_deref())
         {
             self.portable_path("assets.directory", value, false)?;
+        }
+        for (field, value) in [
+            (
+                "window.title",
+                self.manifest
+                    .window
+                    .as_ref()
+                    .and_then(|v| v.title.as_deref()),
+            ),
+            (
+                "project.name",
+                self.manifest
+                    .project
+                    .as_ref()
+                    .and_then(|v| v.name.as_deref()),
+            ),
+        ] {
+            if value.is_some_and(|value| value.len() > 4096) {
+                return Err(error(
+                    field,
+                    "must be at most 4096 UTF-8 bytes in launcher metadata",
+                ));
+            }
+        }
+        let packet = self.startup_packet(true);
+        if packet.len() > 16384 {
+            return Err(error(
+                "project/window/assets",
+                "generated startup data exceeds the 16384-byte launcher limit",
+            ));
         }
         Ok(Some(self))
     }
@@ -328,10 +358,31 @@ impl Loaded {
                 self.path.display()
             )
         };
+        if value.len() > if file { 4095 } else { 4094 } {
+            return Err(format!(
+                "{}: {field}: must be at most {} UTF-8 bytes for launcher paths",
+                self.path.display(),
+                if file { 4095 } else { 4094 }
+            ));
+        }
         if value.is_empty()
             || path.is_absolute()
             || value.contains('\\')
             || value.chars().any(char::is_control)
+            || value.split('/').any(|part| {
+                part.is_empty()
+                    || part == "."
+                    || part == ".."
+                    || part.starts_with('.')
+                    || part
+                        .chars()
+                        .last()
+                        .is_some_and(|character| matches!(character, ' ' | '.'))
+                    || part.chars().any(|character| {
+                        matches!(character, '<' | '>' | ':' | '"' | '|' | '?' | '*')
+                    })
+                    || windows_reserved_name(part)
+            })
             || path
                 .components()
                 .any(|c| !matches!(c, Component::Normal(_)))
@@ -341,7 +392,7 @@ impl Loaded {
         if path.components().any(|c| match c {
             Component::Normal(v) => {
                 let s = v.to_string_lossy();
-                s.starts_with('.') || s == "build" || s == "dist"
+                s == "build" || s == "dist"
             }
             _ => true,
         }) {
@@ -376,7 +427,7 @@ impl Loaded {
         }
         if file && path.extension().is_none_or(|v| v != "lua") {
             return Err(format!(
-                "{}: entry: must use the .lua extension",
+                "{}: project.entry: must use the .lua extension",
                 self.path.display()
             ));
         }
@@ -440,6 +491,19 @@ impl Loaded {
     }
 }
 
+fn windows_reserved_name(component: &str) -> bool {
+    let stem = component.split('.').next().unwrap_or_default();
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+    ) || [b"COM".as_slice(), b"LPT".as_slice()].iter().any(|prefix| {
+        let bytes = stem.as_bytes();
+        bytes.len() == 4
+            && bytes[..3].eq_ignore_ascii_case(prefix)
+            && matches!(bytes[3], b'1'..=b'9')
+    })
+}
+
 fn hex(value: &str) -> String {
     value
         .as_bytes()
@@ -495,7 +559,80 @@ mod tests {
     }
 
     #[test]
-    fn resolves_explicit_language_and_rejects_native_lua_fields() {
+    fn validates_portable_path_spelling_and_launcher_limits() {
+        let root =
+            std::env::temp_dir().join(format!("malvado-manifest-paths-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("game files")).unwrap();
+        fs::write(root.join("game files/été.lua"), "").unwrap();
+        for value in ["game files/été.lua"] {
+            fs::write(
+                root.join("malvado.toml"),
+                format!("[project]\nlanguage='lua'\nentry='{value}'\n"),
+            )
+            .unwrap();
+            assert!(Loaded::read(&root).unwrap().is_some());
+        }
+        for value in [
+            "game files//été.lua",
+            "game files/./été.lua",
+            "game files/../été.lua",
+            "game files/.hidden/été.lua",
+            "game files/CON.lua",
+            "game files/name. /été.lua",
+        ] {
+            fs::write(
+                root.join("malvado.toml"),
+                format!("[project]\nlanguage='lua'\nentry='{value}'\n"),
+            )
+            .unwrap();
+            assert!(Loaded::read(&root).is_err(), "accepted {value:?}");
+        }
+        fs::write(
+            root.join("malvado.toml"),
+            format!("[project]\nlanguage='lua'\nentry='{}'\n", "é".repeat(2048)),
+        )
+        .unwrap();
+        let error = Loaded::read(&root).unwrap_err();
+        assert!(error.contains("project.entry"), "{error}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn startup_limits_count_utf8_and_the_complete_packet() {
+        let root =
+            std::env::temp_dir().join(format!("malvado-startup-limit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        let file = root.join("malvado.toml");
+        for (size, accepted) in [(2048, true), (2049, false)] {
+            fs::write(&file, format!("[window]\ntitle='{}'\n", "é".repeat(size))).unwrap();
+            let result = Loaded::read(&root);
+            if accepted {
+                assert!(result.unwrap().is_some());
+            } else {
+                assert!(result.unwrap_err().contains("window.title"));
+            }
+        }
+        let title = "é".repeat(2048);
+        let name = "x".repeat(8188 - title.len());
+        let text = format!("[project]\nname='{name}'\n[window]\ntitle='{title}'\n");
+        fs::write(&file, &text).unwrap();
+        assert_eq!(
+            Loaded::read(&root)
+                .unwrap()
+                .unwrap()
+                .startup_packet(true)
+                .len(),
+            16384
+        );
+        fs::write(&file, format!("{text}[debug]\nbounds=true\n")).unwrap();
+        assert!(Loaded::read(&root).unwrap_err().contains("16384"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn resolves_explicit_and_inferred_project_entries() {
         let root =
             std::env::temp_dir().join(format!("malvado-manifest-select-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -506,30 +643,60 @@ mod tests {
         )
         .unwrap();
         fs::write(root.join("loose.lua"), "").unwrap();
-        fs::write(root.join("v1..2.lua"), "").unwrap();
-        fs::write(root.join("malvado.toml"), "[project]\nlanguage='lua'\n").unwrap();
+        let manifest = root.join("malvado.toml");
+        fs::write(&manifest, "[project]\nlanguage='lua'\n").unwrap();
+        assert!(Loaded::resolve(&root).unwrap_err().contains("main.lua"));
+        assert!(matches!(
+            Loaded::resolve_script(&root).unwrap(),
+            Some((_, crate::project::Language::Lua))
+        ));
+        fs::write(&manifest, "[project]\nlanguage='lua'\nentry='loose.lua'\n").unwrap();
+        let (loaded, language) = Loaded::resolve(&root).unwrap();
+        assert!(matches!(language, crate::project::Language::Lua));
+        assert_eq!(
+            loaded.unwrap().entry.as_deref(),
+            Some(Path::new("loose.lua"))
+        );
+        fs::write(root.join("main.lua"), "").unwrap();
+        fs::write(&manifest, "").unwrap();
+        assert!(Loaded::resolve(&root).unwrap_err().contains("Ambiguous"));
+        fs::write(&manifest, "[project]\nlanguage='lua'\n").unwrap();
         assert!(matches!(
             Loaded::resolve(&root).unwrap().1,
             crate::project::Language::Lua
         ));
-        fs::write(
-            root.join("malvado.toml"),
-            "[project]\nlanguage='rust'\n[window]\nwidth=640\n",
-        )
-        .unwrap();
-        assert!(Loaded::resolve(&root).unwrap_err().contains("window"));
-        fs::remove_file(root.join("Cargo.toml")).unwrap();
-        fs::write(root.join("malvado.toml"), "[project]\nlanguage='lua'\n").unwrap();
-        assert!(matches!(
-            Loaded::resolve(&root).unwrap().1,
-            crate::project::Language::Lua
-        ));
-        fs::remove_file(root.join("malvado.toml")).unwrap();
-        fs::write(root.join("Cargo.toml"), "[package]\nname='game'\n").unwrap();
-        assert!(matches!(
-            Loaded::resolve(&root).unwrap().1,
-            crate::project::Language::Rust
-        ));
+        assert!(Loaded::resolve(&root).unwrap().0.unwrap().entry.is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_lua_startup_fields_for_both_native_languages() {
+        let root =
+            std::env::temp_dir().join(format!("malvado-manifest-native-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        for marker in ["Cargo.toml", "main.c", "CMakeLists.txt"] {
+            fs::write(root.join(marker), "").unwrap();
+        }
+        for language in ["c", "rust"] {
+            for (field, settings) in [
+                ("window", "[window]\nwidth=640"),
+                ("game.process_fps", "[game]\nprocess_fps=20"),
+                ("logging.level", "[logging]\nlevel='info'"),
+                ("debug", "[debug]\nenabled=false"),
+            ] {
+                fs::write(
+                    root.join("malvado.toml"),
+                    format!("[project]\nlanguage='{language}'\n{settings}\n"),
+                )
+                .unwrap();
+                assert!(
+                    Loaded::resolve(&root)
+                        .unwrap_err()
+                        .contains(&format!("{field}: not supported"))
+                );
+            }
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

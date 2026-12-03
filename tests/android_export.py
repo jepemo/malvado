@@ -148,13 +148,22 @@ class ExportTests(unittest.TestCase):
             with self.subTest(entry=entry), self.assertRaises(ValueError):
                 exporter.project_runtime_payload(entry, 'v1')
         self.assertEqual(exporter.project_runtime_payload('v1..2.lua', 'v1'),
-                         b'v1..2.lua\nv1\n')
-        with self.assertRaisesRegex(ValueError, 'project entry'):
-            exporter.project_runtime_payload('x' * 4096, 'v1')
+                          b'v1..2.lua\nv1\n')
+        self.assertEqual(len(exporter.project_runtime_payload('é' * 511 + 'a', 'v1').split(b'\n')[0]), 1023)
+        for entry in ('x' * 1024, 'folder//main.lua', 'folder/./main.lua',
+                      'folder/CON.lua', 'folder/trailing. /main.lua'):
+            with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, r'project\.entry'):
+                exporter.project_runtime_payload(entry, 'v1')
         with self.assertRaisesRegex(ValueError, 'startup payload'):
             exporter.project_runtime_payload('main.lua', 'v1;ignored=not allowed')
         with self.assertRaisesRegex(ValueError, 'startup payload'):
             exporter.project_runtime_payload('main.lua', 'v1;t=' + '61' * 4097)
+        at_field_limit = 'v1;t=' + '61' * 4096
+        self.assertEqual(len(exporter.project_runtime_payload('main.lua', at_field_limit)),
+                         len('main.lua\n' + at_field_limit + '\n'))
+        over_packet_limit = 'v1;t=' + '61' * 4096 + ';n=' + '62' * 4096 + ';a=' + '63' * 4096
+        with self.assertRaisesRegex(ValueError, 'startup payload'):
+            exporter.project_runtime_payload('main.lua', over_packet_limit)
 
     def test_native_assets_sidecar_and_empty_directory_placeholder(self):
         directory = self.project / 'assets'
@@ -167,6 +176,13 @@ class ExportTests(unittest.TestCase):
         for value in ('../assets', '.hidden', 'build/assets', 'assets\\sprites'):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'assets.directory'):
                 exporter.native_assets_payload(self.project, value, [])
+
+    def test_android_paths_keep_spaces_and_unicode(self):
+        (self.project / 'game files').mkdir()
+        entry = self.project / 'game files' / 'été.lua'
+        entry.write_text('return {}')
+        files = exporter.project_files(self.project, 'lua', 'game files/été.lua')
+        self.assertIn('game files/été.lua', {name for _, name in files})
 
     def test_links_reserved_paths_and_newlines_rejected(self):
         for name in (('licenses', 'malvado-files.txt') if os.name == 'nt' else ('licenses', 'malvado-files.txt', 'line\nbreak', 'back\\slash')):

@@ -109,6 +109,7 @@ pub(crate) fn visit_lua_files(
 }
 
 pub(crate) fn scaffold_c(path: &Path) -> Result<(), String> {
+    let manifest = "schema_version = 1\n\n[project]\nlanguage = \"c\"\n";
     scaffold_files(
         path,
         &[
@@ -117,11 +118,8 @@ pub(crate) fn scaffold_c(path: &Path) -> Result<(), String> {
                 "CMakeLists.txt",
                 include_str!("../templates/CMakeLists.txt.in"),
             ),
+            ("malvado.toml", manifest),
         ],
-    )?;
-    write_exclusive(
-        &path.join("malvado.toml"),
-        b"schema_version = 1\n\n[project]\nlanguage = \"c\"\n",
     )?;
     println!(
         "Created {}. Configure with CMake and the Malvado SDK.",
@@ -131,10 +129,15 @@ pub(crate) fn scaffold_c(path: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn scaffold_lua(path: &Path, types: Option<&Path>) -> Result<(), String> {
-    scaffold_files(path, &[("main.lua", include_str!("../templates/main.lua"))])?;
-    write_exclusive(
-        &path.join("malvado.toml"),
-        b"schema_version = 1\n\n[project]\nlanguage = \"lua\"\n",
+    scaffold_files(
+        path,
+        &[
+            ("main.lua", include_str!("../templates/main.lua")),
+            (
+                "malvado.toml",
+                "schema_version = 1\n\n[project]\nlanguage = \"lua\"\n",
+            ),
+        ],
     )?;
     let config = types.and_then(lua_config);
     let config_path = path.join(".luarc.json");
@@ -220,4 +223,26 @@ fn json_string(value: &str) -> String {
 pub(crate) fn project_path(path: &Path) -> bool {
     let bytes = path.as_os_str().as_encoded_bytes();
     !bytes.is_empty() && !bytes.starts_with(b"-") && bytes.len() <= 4096
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scaffold_failure_rolls_back_created_files() {
+        let root = std::env::temp_dir().join(format!("malvado-scaffold-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        let project = root.join("game");
+        // A duplicate destination forces the exclusive manifest write to fail.
+        let error = scaffold_files(
+            &project,
+            &[("main.lua", ""), ("malvado.toml", ""), ("malvado.toml", "")],
+        )
+        .unwrap_err();
+        assert!(error.contains("malvado.toml"));
+        assert!(!project.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

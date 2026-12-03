@@ -29,8 +29,12 @@
   settings, frame pacing, and logging. Explicit game settings and CLI log-level
   overrides take precedence. Nested entry scripts use the project root for
   module lookup.
+- `malvado new` creates the manifest with the other required project files.
+  If a required write fails, it removes the files created by that attempt.
 - Desktop and Android Lua exports include a generated runtime file for the
-  selected entry and portable startup defaults. They omit the source manifest.
+  selected entry and portable startup defaults. The CLI rejects invalid paths
+  and startup values that exceed launcher limits before it publishes an export.
+  Exports omit the source manifest.
   macOS app exports use manifest name, version, and ID values unless `--id`
   overrides the ID. Android exports use explicit `--id`, `--title`, and
   `--version-name` values before manifest values. Existing defaults remain in

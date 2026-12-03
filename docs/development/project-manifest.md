@@ -50,11 +50,11 @@ present it must be integer `1`.
 | `schema_version` | Integer; if set, exactly `1`. | All. Selects manifest format. |
 | `project.name`, `project.version`, `project.id` | Non-empty strings without control characters. | All. Export metadata where supported; `id` is also the Android package ID input. |
 | `project.language` | `"lua"`, `"c"`, or `"rust"`. | All. Explicitly selects project kind, resolving otherwise ambiguous discovery. |
-| `project.entry` | Portable relative path to an existing `.lua` file. No absolute path, `..`, hidden, `build`, `dist`, control characters, backslashes, or symlink components. | Lua only. Rejected for C and Rust. |
+| `project.entry` | Portable UTF-8 relative path to an existing `.lua` file, at most 4095 bytes (1023 for Android export). No absolute path, empty, `.` or `..` components, hidden, `build`, `dist`, control characters, backslashes, Windows-invalid names, or symlink components. Spaces are allowed. | Lua only. Rejected for C and Rust. |
 | `game.process_fps` | Integer from 0 through 60. | Lua only. Initial process timing default. |
 | `window.title` | Non-empty string without control characters. | Lua only. |
 | `window.width`, `window.height` | Positive integers no greater than the C `int` maximum. | Lua only. |
-| `assets.directory` | Existing directory at the project root; portable relative path, with no hidden, `build`, `dist`, or symlink components. | Lua, C, Rust. Sets initial asset directory. |
+| `assets.directory` | Existing directory at the project root; portable UTF-8 relative path of at most 4094 bytes, with no empty, `.` or `..`, hidden, `build`, `dist`, control-character, backslash, Windows-invalid, or symlink components. Spaces are allowed. | Lua, C, Rust. Sets initial asset directory. |
 | `debug.enabled` | Boolean. | Lua only. `true` selects the default debug preset; `false` clears layers unless individually overridden. |
 | `debug.fps`, `debug.stats`, `debug.colliders`, `debug.world`, `debug.bounds`, `debug.pivots`, `debug.process_ids` | Boolean each. | Lua only. Partial layer settings. |
 | `logging.level` | One of `trace`, `debug`, `info`, `warn`, `error`, `off`. | Lua CLI runs only. Native projects reject it. |
@@ -101,6 +101,13 @@ Desktop and Android exports include generated private runtime data for a Lua
 entry and portable startup settings, or a native asset-directory sidecar.
 Exports omit `malvado.toml`; packaged games do not need the authoring manifest.
 The Lua entry and asset directory must be included by the export's file rules.
+Launcher metadata is bounded before export: UTF-8 text fields are at most 4096
+bytes, and the complete generated startup packet is at most 16384 bytes. Android
+also limits every packaged path to 1023 UTF-8 bytes. Hidden files and directories,
+`build` and `dist` directories, and Rust `target` directories are excluded;
+symbolic links and unsupported file names are rejected. Export paths use `/`
+on every host and reject Windows-reserved names so the same project remains
+portable.
 macOS app exports use project name/version/ID where applicable, with explicit
 CLI ID taking precedence. Android explicit `--id`, `--title`, and
 `--version-name` take precedence over manifest metadata. Missing values retain

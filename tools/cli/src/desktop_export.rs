@@ -301,7 +301,7 @@ fn copy_tree(
             return Err(format!("Reserved project name: {}", name.to_string_lossy()));
         }
         let from = entry.path();
-        let metadata = entry.metadata().map_err(|error| path_error(&from, error))?;
+        let metadata = fs::symlink_metadata(&from).map_err(|error| path_error(&from, error))?;
         if is_link(&metadata) || (!metadata.is_dir() && !metadata.is_file()) {
             return Err(format!("Unsupported project entry: {}", from.display()));
         }
@@ -466,4 +466,34 @@ fn valid_bundle_id(id: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_scan_ignores_excluded_paths_and_rejects_links() {
+        let root = env::temp_dir().join(format!("malvado-export-paths-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("build")).unwrap();
+        fs::create_dir_all(root.join("dist")).unwrap();
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::write(root.join("build/ignored"), "").unwrap();
+        fs::write(root.join("dist/ignored"), "").unwrap();
+        fs::write(root.join(".hidden/ignored"), "").unwrap();
+        fs::write(root.join("space and ünicode"), "").unwrap();
+        assert!(copy_tree(&root, None, 0, Language::Lua).is_ok());
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("space and ünicode"), root.join("link")).unwrap();
+            assert!(
+                copy_tree(&root, None, 0, Language::Lua)
+                    .unwrap_err()
+                    .contains("Unsupported project entry")
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 }

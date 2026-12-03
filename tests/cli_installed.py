@@ -495,14 +495,15 @@ def check_directory_commands(args, cli, project, work, env):
 
 def check_manifest(args, cli, work, env):
     project = work / "manifest project"
-    (project / "game scripts").mkdir(parents=True)
+    script_dir = "game scripts" if os.name == "nt" else "game scripts 空"
+    (project / script_dir).mkdir(parents=True)
     (project / "assets" / "nested").mkdir(parents=True)
     write(project / "assets" / "nested" / "value.txt", "asset")
     write(project / "malvado.toml", """\
 schema_version = 1
 [project]
 language = "lua"
-entry = "game scripts/start.lua"
+entry = "GAME_SCRIPT_DIR/start.lua"
 [game]
 process_fps = 30
 [assets]
@@ -511,8 +512,8 @@ directory = "assets"
 enabled = true
 [logging]
 level = "warn"
-""")
-    write(project / "game scripts" / "start.lua", """\
+""".replace("GAME_SCRIPT_DIR", script_dir))
+    write(project / script_dir / "start.lua", """\
 local mv = require("malvado")
 assert(io.open("executed", "w")):close()
 assert(mv.log_level() == (os.getenv("EXPECTED_LEVEL") or "warn"))
@@ -566,8 +567,15 @@ end
                      env=dict(env, EXPECTED_LEVEL="info"))
         if "manifest-started" not in player.stdout:
             raise RuntimeError("Relocated manifest export did not run the initializer")
-    write(project / "malvado.toml", (project / "malvado.toml").read_text().replace(
-        'entry = "game scripts/start.lua"', 'entry = "game scripts/start.lua"\nunknown = true'))
+    manifest_path = project / "malvado.toml"
+    original = manifest_path.read_text(encoding="utf-8")
+    write(manifest_path, original.replace(f'{script_dir}/start.lua', f'{script_dir}//start.lua'))
+    if args.has_graphics:
+        invalid_output = work / "invalid manifest export"
+        invalid = run(cli, "export", invalid_output, cwd=project, env=env, code=2)
+        if "project.entry" not in invalid.stderr or invalid_output.exists():
+            raise RuntimeError("Invalid manifest export did not fail before publishing")
+    write(manifest_path, original.replace('[project]\n', '[project]\nunknown = true\n'))
     # Invalid manifest diagnostics are reported before the selected entry can run.
     result = run(cli, "run", "--headless", project, cwd=work, env=env, code=2)
     if "unknown" not in result.stderr or "manifest-visible" in result.stderr:

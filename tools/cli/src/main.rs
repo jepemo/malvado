@@ -513,13 +513,20 @@ fn export_android(arguments: Vec<OsString>) -> Result<i32, i32> {
             .as_ref()
             .and_then(|loaded| loaded.entry.as_deref())
             .unwrap_or(Path::new("main.lua"));
+        if entry.as_os_str().as_encoded_bytes().len() > 1023 {
+            return Err(fail(
+                2,
+                "project.entry: Android export paths must be at most 1023 UTF-8 bytes",
+            ));
+        }
         command.arg("--project-entry").arg(entry);
         if let Some(loaded) = &loaded {
             command
                 .arg("--project-startup")
                 .arg(loaded.startup_packet(false));
         }
-    } else if let Some(directory) = loaded
+    }
+    if let Some(directory) = loaded
         .as_ref()
         .and_then(|loaded| loaded.manifest.assets.as_ref())
         .and_then(|assets| assets.directory.as_deref())

@@ -33,7 +33,8 @@ malvado_runtime_entry_valid(const char *entry)
         const char *slash = strchr(component, '/');
         size_t length = slash ? (size_t)(slash - component) : strlen(component);
         if (!length || (length == 1 && component[0] == '.') ||
-            (length == 2 && component[0] == '.' && component[1] == '.')) return 0;
+            (length == 2 && component[0] == '.' && component[1] == '.') ||
+            (slash && !slash[1])) return 0;
         component = slash ? slash + 1 : component + length;
     }
     return 1;

@@ -167,6 +167,10 @@ def main():
     ''')
                 entry=("local mv = require('malvado')\n"
                        "assert(mv.log_level() == 'info' and not mv.debug.config().bounds)\n"
+                       "local empty = assert(io.open(mv.get_assets_dir() .. '/.malvado-empty', 'rb'))\n"
+                       "assert(empty:read('a') == '')\n"
+                       "empty:close()\n"
+                       "mv.set_assets_dir()\n"
                        "return {init = require('behavior')}"
                        if mode == 'declarative' else
                        "require('malvado').start(require('behavior'),{width=320,height=240})")
@@ -175,6 +179,7 @@ def main():
                 if args.ime: entry='MODE_IME=true\n'+entry
                 if mode == 'declarative':
                     (project/'scripts').mkdir()
+                    (project/'empty assets').mkdir()
                     (project/'scripts/start.lua').write_text(entry)
                     (project/'malvado.toml').write_text('''
 [project]
@@ -185,6 +190,8 @@ id = "dev.malvado.manifest"
 [window]
 width = 320
 height = 240
+[assets]
+directory = "empty assets"
 [debug]
 bounds = true
 [logging]
@@ -215,6 +222,7 @@ level = "off"
                     if mode == 'declarative':
                         assert prefix+'assets/scripts/start.lua' in archive.namelist()
                         assert prefix+'assets/malvado.toml' not in archive.namelist()
+                        assert archive.read(prefix+'assets/empty assets/.malvado-empty') == b''
                     assert prefix+'assets/licenses/Lua-readme.html' in archive.namelist()
                     assert prefix+'assets/licenses/raylib-LICENSE' in archive.namelist()
                     notice = args.runtime_sdk/'share/licenses/malvado/raylib-NOTICES.txt'

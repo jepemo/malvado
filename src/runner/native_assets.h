@@ -38,7 +38,8 @@ malvado_native_assets_load(const char *root)
     file = fopen(sidecar, "rb");
     if (!file) return 1;
     length = fread(directory, 1, sizeof(directory), file);
-    int invalid = ferror(file) || fclose(file) != 0;
+    int invalid = ferror(file);
+    if (fclose(file) != 0) invalid = 1;
     if (invalid || length < 2 || length == sizeof(directory) || directory[length - 1] != '\n')
         return 0;
     directory[--length] = '\0';
@@ -50,7 +51,8 @@ malvado_native_assets_load(const char *root)
         const char *end = strchr(component, '/');
         size_t size = end ? (size_t)(end - component) : strlen(component);
         if (!size || (size == 1 && component[0] == '.') ||
-            (size == 2 && component[0] == '.' && component[1] == '.')) return 0;
+            (size == 2 && component[0] == '.' && component[1] == '.') ||
+            (end && !end[1])) return 0;
         component = end ? end + 1 : component + size;
     }
     char absolute[8192];

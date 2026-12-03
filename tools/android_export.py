@@ -20,6 +20,10 @@ def project_files(project, language='lua', entry='main.lua'):
             if prefix == '' and path.name == '.malvado-runtime':
                 raise ValueError('Reserved Android asset name: ' + path.name)
             name = prefix + path.name
+            try:
+                encoded_name = name.encode('utf-8')
+            except UnicodeEncodeError as error:
+                raise ValueError('Packaged path is not valid UTF-8: ' + repr(name)) from error
             if path.name == 'malvado.toml' and path.is_symlink():
                 raise ValueError('Project links are not supported: ' + name)
             if path.name == 'malvado.toml':
@@ -31,7 +35,7 @@ def project_files(project, language='lua', entry='main.lua'):
             if (any(part in ('', '.', '..') for part in name.split('/')) or
                     any(c in name for c in ('\\', '\r', '\n', '\0')) or
                     any(ord(c) < 32 or ord(c) == 127 for c in name) or
-                    len(name.encode()) >= 1024):
+                    len(encoded_name) > 1023):
                 raise ValueError('Invalid packaged path: ' + repr(name))
             if name in ('malvado-files.txt', 'licenses'):
                 raise ValueError('Reserved Android asset name: ' + name)
@@ -57,8 +61,15 @@ def project_runtime_payload(entry, packet):
     if (not entry or entry.startswith('/') or '\\' in entry or
             any(part in ('', '.', '..') for part in parts) or
             any(ord(char) < 32 or ord(char) == 127 for char in entry) or
-            len(entry.encode('utf-8')) >= 4096):
-        raise ValueError('Android project entry must be a portable relative path')
+            len(entry.encode('utf-8')) > 1023 or
+            any(part.endswith((' ', '.')) or
+                any(c in part for c in '<>:"|?*') or
+                part.split('.')[0].upper() in ('CON', 'PRN', 'AUX', 'NUL') or
+                (len(part.split('.')[0]) == 4 and
+                 part.split('.')[0][:3].upper() in ('COM', 'LPT') and
+                 part.split('.')[0][3] in '123456789')
+                for part in parts)):
+        raise ValueError('Android project.entry must be a portable relative path of at most 1023 UTF-8 bytes')
     if (not packet.startswith('v1') or len(packet.encode('ascii', errors='ignore')) >= 16385 or
             (len(packet) > 2 and packet[2] != ';') or
             any(char not in 'abcdefghijklmnopqrstuvwxyz0123456789;=,' for char in packet)):
@@ -76,18 +87,21 @@ def project_runtime_payload(entry, packet):
     return (entry + '\n' + packet + '\n').encode('utf-8')
 
 
-def native_assets_payload(project, directory, files):
+def native_assets_payload(project, directory, files, language='c'):
     parts = directory.split('/')
     if (not directory or any(part in ('', '.', '..') for part in parts) or
             '\\' in directory or
             any(ord(char) < 32 or ord(char) == 127 for char in directory) or
             any(part.startswith('.') or part in ('build', 'dist') or
-                (part == 'target' and (project / 'Cargo.toml').is_file())
+                (part == 'target' and language == 'rust')
                 for part in parts) or
+            len(directory.encode('utf-8')) > 4094 or
             not (project / directory).is_dir()):
         raise ValueError('Invalid assets.directory for Android export')
     prefix = directory + '/'
     placeholder = None if any(name.startswith(prefix) for _, name in files) else prefix + '.malvado-empty'
+    if placeholder is not None and len(placeholder.encode('utf-8')) > 1023:
+        raise ValueError('assets.directory is too long to package an empty directory on Android')
     return (directory + '\n').encode('utf-8'), placeholder
 
 
@@ -290,8 +304,8 @@ def export(project, runtime, sdk, output, package, version, *, release=False, ke
     if project_startup is not None:
         if language != 'lua':
             raise ValueError('Generated project startup data is only valid for Lua projects')
-    if project_assets is not None and language == 'lua':
-        raise ValueError('Generated native asset data is only valid for native projects')
+    if project_assets is not None and language == 'lua' and project_startup is None:
+        raise ValueError('Lua assets.directory requires generated project startup data')
     if language == 'lua':
         library = validate_runtime(runtime, version, release=release)
     else:
@@ -338,14 +352,15 @@ def export(project, runtime, sdk, output, package, version, *, release=False, ke
             runtime_source.write_bytes(project_runtime_payload(project_entry, project_startup))
             files.append((runtime_source, '.malvado-runtime'))
         if project_assets is not None:
-            sidecar_data, placeholder_name = native_assets_payload(project, project_assets, files)
+            sidecar_data, placeholder_name = native_assets_payload(project, project_assets, files, language)
             if placeholder_name:
                 placeholder = work / '.malvado-empty'
                 placeholder.write_bytes(b'')
                 files.append((placeholder, placeholder_name))
-            sidecar = work / '.malvado-assets'
-            sidecar.write_bytes(sidecar_data)
-            files.append((sidecar, '.malvado-assets'))
+            if language != 'lua':
+                sidecar = work / '.malvado-assets'
+                sidecar.write_bytes(sidecar_data)
+                files.append((sidecar, '.malvado-assets'))
         if language == 'rust':
             library = build_rust_game(project, runtime, sdk, work, release, ndk, probe_runner)
         if language == 'c':
