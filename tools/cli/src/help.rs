@@ -3,18 +3,10 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 
+use crate::diagnostics::{DEBUG_LAYERS, LOG_LEVELS};
 use crate::sdk::{HAS_ASSETS, NATIVE_PROJECTS};
 
 pub(crate) const ANDROID_TARGET: &str = "android-arm64";
-pub(crate) const DEBUG_LAYERS: [&str; 7] = [
-    "fps",
-    "stats",
-    "colliders",
-    "world",
-    "bounds",
-    "pivots",
-    "process_ids",
-];
 
 struct Topic {
     name: &'static str,
@@ -227,7 +219,8 @@ Required options:
 Packaging options:
   --bundle-tools <DIR>    Tools for AAB packaging
   --ndk <DIR>             Android NDK for C or Rust builds
-  --probe-runner <FILE>   Executable ABI probe runner (required for Rust)
+  --probe-runner <FILE>   Rust exports require an executable ABI probe runner.
+                         Set it here or via MALVADO_ANDROID_RUNNER.
   --id <ID>               App ID [default: project ID or org.malvado.game]
   --title <TEXT>          App title [default: project name or Malvado game]
   --version-code <INT>    Version code, 1 to 2100000000 [default: 1]
@@ -289,10 +282,11 @@ fn page(name: &OsStr) -> Result<String, String> {
         format!("Unknown help topic {name:?}. Run 'malvado --help' to list commands.")
     })?;
     let details = if topic.name == "run" {
+        let layers: Vec<_> = DEBUG_LAYERS.iter().map(|&(name, _)| name).collect();
         topic
             .details
-            .replace("{layers}", &DEBUG_LAYERS.join(", "))
-            .replace("{levels}", &crate::manifest::LOG_LEVELS.join(", "))
+            .replace("{layers}", &layers.join(", "))
+            .replace("{levels}", &LOG_LEVELS.join(", "))
     } else {
         topic.details.to_owned()
     };

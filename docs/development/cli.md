@@ -199,8 +199,9 @@ template contains the required CMake branch. See [C Android games](android-c-gam
 C export additionally requires CMake and NDK r27c. It supports both debug and
 release APKs, source exclusion, the same manifest options and explicit signing.
 Rust projects now support the same debug/release APK path with a staticlib
-bridge and a target ABI probe runner. New Rust projects include the bridge;
-see [Rust Android games](android-rust-games.md). Existing ABI
+bridge and an executable target ABI probe runner. Use `--probe-runner FILE` or
+set `MALVADO_ANDROID_RUNNER` to the runner path. New Rust projects include the
+bridge; see [Rust Android games](android-rust-games.md). Existing ABI
 checks remain mandatory. Release AAB generation is now available through `--format aab --release
 --bundle-tools PATH` for C, Lua and Rust. It validates the base module with
 bundletool and uses jarsigner for optional signing. See [AAB tools and

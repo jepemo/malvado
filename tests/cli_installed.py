@@ -217,6 +217,8 @@ def check_help(args, cli, project, work, env, version):
     for mode, expected in ((app, ("dist/game.app", "--id", "on macOS")),
                            (android, ("apk|aab", "--release", "--bundle-tools", "--runtime-sdk",
                                       "--android-sdk", "--output", "--keystore", "--key-alias",
+                                      "--probe-runner <FILE>", "MALVADO_ANDROID_RUNNER",
+                                      "Rust exports require an executable ABI probe runner",
                                       "--store-password-env", "--key-password-env"))):
         page = run(cli, *mode, "--help", cwd=work, env=env)
         alias = run(cli, *mode, "-h", cwd=work, env=env)
@@ -311,6 +313,28 @@ def check_diagnostics(args, sdk, cli, work, env):
                     raise RuntimeError(f"Doctor missed a missing SDK file: {file}")
             finally:
                 saved.rename(file)
+
+
+def check_debug_layer_mapping(cli, work, env):
+    project = work / "Debug layers"
+    project.mkdir()
+    write(project / "main.lua", """\
+local mv = require("malvado")
+return {init = function()
+    local config = mv.debug.config()
+    local expected = os.getenv("EXPECTED_LAYER")
+    for _, layer in ipairs({"fps", "stats", "colliders", "world", "bounds", "pivots", "process_ids"}) do
+        assert(config[layer] == (layer == expected), "incorrect debug layer: " .. layer)
+    end
+end}
+""")
+    manifest = project / "malvado.toml"
+    for layer in ("fps", "stats", "colliders", "world", "bounds", "pivots", "process_ids"):
+        layer_env = dict(env, EXPECTED_LAYER=layer)
+        run(cli, "run", "--headless", f"--debug={layer}", cwd=project, env=layer_env)
+        write(manifest, f"[debug]\n{layer}=true\n")
+        run(cli, "run", "--headless", cwd=project, env=layer_env)
+        manifest.unlink()
 
 
 def check_log_levels(cli, project, work, env):
@@ -819,6 +843,7 @@ def check_sdk(args, work):
     run(cli, "run", "--headless", project, cwd=work, env=env)
     check_manifest(args, cli, work, env)
     check_log_levels(cli, project, work, env)
+    check_debug_layer_mapping(cli, work, env)
 
     # Verify the installed CLI applies native-preset and layer overrides after startup options.
     for flags, expected in (

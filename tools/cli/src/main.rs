@@ -2,6 +2,7 @@
 
 mod cargo_project;
 mod desktop_export;
+mod diagnostics;
 mod doctor;
 mod help;
 mod manifest;
@@ -150,11 +151,10 @@ impl Request {
                 }
                 let mut mask = 0u32;
                 for name in value.split(',') {
-                    let index = help::DEBUG_LAYERS
+                    let bit = diagnostics::DEBUG_LAYERS
                         .iter()
-                        .position(|&layer| layer == name)
+                        .find_map(|&(layer, bit)| (layer == name).then_some(bit))
                         .ok_or(ParseError::Usage)?;
-                    let bit = 1 << index;
                     if mask & bit != 0 {
                         return Err(ParseError::Usage);
                     }
@@ -228,7 +228,7 @@ impl Request {
 }
 
 fn parse_log_level(value: &str) -> Option<&'static str> {
-    manifest::LOG_LEVELS
+    diagnostics::LOG_LEVELS
         .into_iter()
         .find(|&level| level == value)
 }
@@ -717,6 +717,43 @@ mod tests {
         }
         assert!(Request::parse(&args(&["run", "--debug", "--no-debug"])).is_err());
         assert!(Request::parse(&args(&["run", "--debug=fps", "--debug=stats"])).is_err());
+    }
+
+    #[test]
+    fn cli_and_manifest_use_native_debug_bits() {
+        // Expected values are the native ABI in malvado.h, independent of help order.
+        for (layer, bit) in [
+            ("fps", 1),
+            ("stats", 2),
+            ("colliders", 4),
+            ("world", 8),
+            ("bounds", 16),
+            ("pivots", 32),
+            ("process_ids", 64),
+        ] {
+            assert!(
+                matches!(
+                    Request::parse(&args(&["run", &format!("--debug={layer}")])),
+                    Ok(Request::Run { debug: Some(DebugSetting::Mask(mask)), .. }) if mask == bit
+                ),
+                "{layer}"
+            );
+            for enabled in [true, false] {
+                let loaded = manifest::Loaded {
+                    manifest: toml::from_str(&format!("[debug]\n{layer}={enabled}")).unwrap(),
+                    path: PathBuf::from("malvado.toml"),
+                    root: PathBuf::from("."),
+                    entry: None,
+                };
+                let active = if enabled { bit } else { 0 };
+                assert_eq!(
+                    loaded.startup_packet(true),
+                    format!("v1;d=0,{bit},{active}"),
+                    "{layer}"
+                );
+                assert_eq!(loaded.startup_packet(false), "v1");
+            }
+        }
     }
 
     #[test]
