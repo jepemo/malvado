@@ -2,6 +2,7 @@
 
 | Version | Scope |
 | --- | --- |
+| [2.2.0](2.2.0.md) | Published stable release with optional project manifests, runtime diagnostics, and selective native SDK targets. |
 | [2.1.0](2.1.0.md) | Published stable release with Lua gameplay API updates and managed windowed Rust games. |
 | [2.0.0](2.0.0.md) | Published stable release. |
 | [Beta.1](2.0.0-beta.1.md) | Published prerelease with three desktop SDKs and a verified source archive. |
