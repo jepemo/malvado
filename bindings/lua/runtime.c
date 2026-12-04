@@ -8196,8 +8196,11 @@ parse_startup_packet(const char *packet, MvContext *context)
 {
     if (strlen(packet) >= 16385 || strncmp(packet, "v1", 2) != 0 ||
         (packet[2] && packet[2] != ';')) return 0;
-    char *copy = strdup(packet + (packet[2] ? 3 : 2));
+    const char *fields = packet + (packet[2] ? 3 : 2);
+    size_t fields_length = strlen(fields);
+    char *copy = malloc(fields_length + 1);
     if (!copy) return 0;
+    memcpy(copy, fields, fields_length + 1);
     for (char *field = copy; field && *field;) {
         char *next = strchr(field, ';');
         if (next) {

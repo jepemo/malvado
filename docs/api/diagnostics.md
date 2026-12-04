@@ -28,9 +28,11 @@ a `DebugPatch` and read the selections with `Game::debug_config`. In C, use
 | `world` | `MV_DEBUG_WORLD` | Stored obstacle rectangles of a standalone collision world, as orange outlines. Drawn only by an explicit frame call that borrows the world (see below). |
 
 Lua uses named options and does not export the native `MV_DEBUG_*` constants.
-In C and Rust, `MV_DEBUG_DEFAULT` is the activation preset for FPS, stats,
-colliders and world obstacles; it is not a Lua value or an additional layer.
-Use the other native `MV_DEBUG_*` flags to select individual layers.
+Setting Lua debug options to `true` selects the `MV_DEBUG_DEFAULT` preset for
+FPS, stats, colliders and world obstacles; `false` clears all layers. In C and
+Rust, `MV_DEBUG_DEFAULT` is the matching activation preset, not an additional
+layer. Use named Lua keys or other native `MV_DEBUG_*` flags to select
+individual layers.
 
 Windowed Lua and Rust runners draw process geometry through the shared process
 renderer, then draw the screen-space FPS/stats HUD last, after scene text and
@@ -86,8 +88,9 @@ The flat functions are available after
 `mv.set_log_level`, `mv.log_level`, and `mv.debug_stats`. The `mv.debug`
 namespace provides `log`, `set_log_level`, `log_level`, `stats`, `set`, and
 `config`. Visual debug also has flat module and global forms:
-`mv.set_debug(options)` enables layers with `true` and disables them with
-`false`; it does not accept a bit mask or preset value. `mv.debug_config()`
+`mv.set_debug(options)` accepts `true` for the default preset and `false` to
+clear all layers; an options table applies partial changes. It does not accept
+a bit mask or numeric preset value. `mv.debug_config()`
 returns all seven layer names as booleans. The flat forms `set_debug(options)`
 and `debug_config()` share these implementations.
 

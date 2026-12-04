@@ -100,6 +100,8 @@ Lua startup receives the directory as an initial setting.
 Desktop and Android exports include generated private runtime data for a Lua
 entry and portable startup settings, or a native asset-directory sidecar.
 Exports omit `malvado.toml`; packaged games do not need the authoring manifest.
+The generated startup data also omits the manifest's `debug` and `logging`
+sections. Game code can still configure diagnostics in an exported player.
 The Lua entry and asset directory must be included by the export's file rules.
 Launcher metadata is bounded before export: UTF-8 text fields are at most 4096
 bytes, and the complete generated startup packet is at most 16384 bytes. Android
