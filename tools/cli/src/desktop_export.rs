@@ -16,6 +16,8 @@ enum Format {
     App { id: Option<OsString> },
 }
 
+const INVALID_APP_ID: &str = "App ID must use dot-separated letters, digits, and hyphens";
+
 pub(crate) struct Export {
     format: Format,
     destination: Option<PathBuf>,
@@ -55,6 +57,16 @@ impl Export {
     pub(crate) fn validate_host(&self) -> Result<(), &'static str> {
         if !cfg!(target_os = "macos") && matches!(self.format, Format::App { .. }) {
             return Err("App export requires macOS");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_arguments(&self) -> Result<(), &'static str> {
+        if let Format::App { id: Some(id) } = &self.format {
+            let id = id.to_str().ok_or("App ID must be valid UTF-8")?;
+            if !valid_bundle_id(id) {
+                return Err(INVALID_APP_ID);
+            }
         }
         Ok(())
     }
@@ -425,7 +437,7 @@ fn bundle_info(
     let id = id.unwrap_or("org.malvado.game");
     let id = Some(id)
         .filter(|id| valid_bundle_id(id))
-        .ok_or("App ID must use dot-separated letters, digits, and hyphens")?;
+        .ok_or(INVALID_APP_ID)?;
     let display_name = xml_escape(if display_name == "Malvado game" {
         name
     } else {

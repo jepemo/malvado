@@ -2,7 +2,9 @@
 
 mod cargo_project;
 mod desktop_export;
+mod diagnostics;
 mod doctor;
+mod help;
 mod manifest;
 mod native;
 mod project;
@@ -13,24 +15,12 @@ use std::env;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process::{self, Command, Stdio};
 
 use project::Language;
 use sdk::{HAS_ASSETS, NATIVE_PROJECTS, Sdk, VERSION};
 
-fn usage() -> String {
-    let fpg = if HAS_ASSETS {
-        "  fpg-export [--transparent-zero] INPUT OUTPUT  Export FPG to PNG and JSON\n"
-    } else {
-        ""
-    };
-    format!(
-        "Usage: malvado COMMAND [OPTIONS]\n\n  new [--lang lua|c|rust] PATH  Create a project\n  build [PATH]  Build a C or Rust project\n  run [--headless] [--debug[=LAYERS]|--no-debug] [--log-level LEVEL|--log-level=LEVEL] [PATH]  Run a game\n  check [PATH]  Check Lua syntax or a C/Rust project\n  export [PATH]  Export a game for this host\n  export --target android-arm64 --format apk|aab [--release] --runtime-sdk SDK --android-sdk SDK --output FILE\n  export --app [--id ID] [PATH]  Export a macOS app\n{fpg}  doctor  Show runtime capabilities\n  --version  Show the version\n\nLua debug layers: fps,stats,colliders,world,bounds,pivots,process_ids.\n--debug enables fps, stats, colliders and world. --no-debug disables all layers.\nFor Lua, --log-level accepts trace, debug, info, warn, error, or off and sets the context level (default: info). It overrides MALVADO_LOG_LEVEL for backend logging; MALVADO_LOG_LEVEL alone only sets the graphics backend logger (default: warn), not the Lua context.\nC and Rust runners reject this CLI option; use mv_diagnostic_set_level for C or Game::set_log_level for Rust. MALVADO_LOG_LEVEL only configures their graphics backend logger.\nLua games can also change the context level later with malvado.set_log_level."
-    )
-}
-
 enum Request {
-    Help,
     Version,
     Doctor,
     Export(desktop_export::Export),
@@ -79,13 +69,18 @@ impl Request {
 
     fn parse_other(args: &[OsString]) -> Option<Self> {
         match args {
-            [flag] if flag == "help" || flag == "-h" || flag == "--help" => Some(Self::Help),
-            [flag] if flag == "--version" => Some(Self::Version),
+            [flag] if flag == "--version" || flag == "-V" => Some(Self::Version),
             [command] if command == "doctor" => Some(Self::Doctor),
-            [command, target, options @ ..] if command == "export" && target == "--target" => {
-                let mut arguments = vec![target.clone()];
-                arguments.extend_from_slice(options);
-                Some(Self::ExportAndroid(arguments))
+            [command, option, target, options @ ..]
+                if command == "export"
+                    && option == "--target"
+                    && target == help::ANDROID_TARGET =>
+            {
+                // Standalone help is handled by the CLI, never by the packager.
+                if options.iter().any(|arg| help::is_help(arg)) {
+                    return None;
+                }
+                Some(Self::ExportAndroid(args[1..].to_vec()))
             }
             [command, options @ ..] if command == "export" => {
                 desktop_export::Export::parse(options).map(Self::Export)
@@ -156,16 +151,10 @@ impl Request {
                 }
                 let mut mask = 0u32;
                 for name in value.split(',') {
-                    let bit = match name {
-                        "fps" => 1,
-                        "stats" => 2,
-                        "colliders" => 4,
-                        "world" => 8,
-                        "bounds" => 16,
-                        "pivots" => 32,
-                        "process_ids" => 64,
-                        _ => return Err(ParseError::Usage),
-                    };
+                    let bit = diagnostics::DEBUG_LAYERS
+                        .iter()
+                        .find_map(|&(layer, bit)| (layer == name).then_some(bit))
+                        .ok_or(ParseError::Usage)?;
                     if mask & bit != 0 {
                         return Err(ParseError::Usage);
                     }
@@ -239,18 +228,9 @@ impl Request {
 }
 
 fn parse_log_level(value: &str) -> Option<&'static str> {
-    if !manifest::validate_log_level(value) {
-        return None;
-    }
-    match value {
-        "trace" => Some("trace"),
-        "debug" => Some("debug"),
-        "info" => Some("info"),
-        "warn" => Some("warn"),
-        "error" => Some("error"),
-        "off" => Some("off"),
-        _ => None,
-    }
+    diagnostics::LOG_LEVELS
+        .into_iter()
+        .find(|&level| level == value)
 }
 
 fn is_log_level_option(bytes: &[u8]) -> bool {
@@ -426,6 +406,10 @@ fn check_lua_tree(sdk: &Sdk, directory: &Path, for_export: bool) -> Result<i32, 
         }
         let mut command = sdk.runner();
         command.current_dir(directory).arg("--check-lua").arg(path);
+        if for_export {
+            // Keep stdout for the export result; syntax errors still go to stderr.
+            command.stdout(Stdio::null());
+        }
         match command.status() {
             Ok(status) => status.success(),
             Err(error) => {
@@ -444,6 +428,12 @@ fn check_lua_tree(sdk: &Sdk, directory: &Path, for_export: bool) -> Result<i32, 
 }
 
 fn export_desktop(export: desktop_export::Export) -> Result<i32, i32> {
+    export.validate_arguments().map_err(|error| {
+        fail(
+            2,
+            format!("{error}. Run 'malvado export --app --help' for usage."),
+        )
+    })?;
     export.validate_host().map_err(|error| fail(1, error))?;
     let directory = sdk::canonical_path(Path::new(".")).map_err(|error| fail(1, error))?;
     let (loaded, language) =
@@ -591,7 +581,6 @@ fn fail(status: i32, message: impl std::fmt::Display) -> i32 {
 
 fn execute(request: Request) -> Result<i32, i32> {
     match request {
-        Request::Help => println!("{}", usage()),
         Request::Version => println!("malvado {VERSION}"),
         Request::Doctor => {
             doctor::report();
@@ -619,7 +608,10 @@ fn execute(request: Request) -> Result<i32, i32> {
         }
         Request::New { path, language } => {
             if !project::project_path(&path) {
-                return Err(fail(2, "Invalid project path"));
+                return Err(fail(
+                    2,
+                    "Invalid project path. Run 'malvado new --help' for usage.",
+                ));
             }
             match language {
                 Language::Lua => {
@@ -659,10 +651,20 @@ fn execute(request: Request) -> Result<i32, i32> {
 
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let Some(page) = help::dispatch(&args) {
+        match page {
+            Ok(text) => println!("{text}"),
+            Err(message) => process::exit(fail(2, message)),
+        }
+        return;
+    }
     let request = match Request::parse(&args) {
         Ok(request) => request,
-        Err(ParseError::Usage) => process::exit(fail(2, usage())),
-        Err(ParseError::RunLogLevel(message)) => process::exit(fail(2, message)),
+        Err(ParseError::Usage) => process::exit(fail(2, help::hint(&args))),
+        Err(ParseError::RunLogLevel(message)) => process::exit(fail(
+            2,
+            format!("{message}. Run 'malvado run --help' for usage."),
+        )),
     };
     match execute(request) {
         Ok(code) | Err(code) => process::exit(code),
@@ -715,6 +717,43 @@ mod tests {
         }
         assert!(Request::parse(&args(&["run", "--debug", "--no-debug"])).is_err());
         assert!(Request::parse(&args(&["run", "--debug=fps", "--debug=stats"])).is_err());
+    }
+
+    #[test]
+    fn cli_and_manifest_use_native_debug_bits() {
+        // Expected values are the native ABI in malvado.h, independent of help order.
+        for (layer, bit) in [
+            ("fps", 1),
+            ("stats", 2),
+            ("colliders", 4),
+            ("world", 8),
+            ("bounds", 16),
+            ("pivots", 32),
+            ("process_ids", 64),
+        ] {
+            assert!(
+                matches!(
+                    Request::parse(&args(&["run", &format!("--debug={layer}")])),
+                    Ok(Request::Run { debug: Some(DebugSetting::Mask(mask)), .. }) if mask == bit
+                ),
+                "{layer}"
+            );
+            for enabled in [true, false] {
+                let loaded = manifest::Loaded {
+                    manifest: toml::from_str(&format!("[debug]\n{layer}={enabled}")).unwrap(),
+                    path: PathBuf::from("malvado.toml"),
+                    root: PathBuf::from("."),
+                    entry: None,
+                };
+                let active = if enabled { bit } else { 0 };
+                assert_eq!(
+                    loaded.startup_packet(true),
+                    format!("v1;d=0,{bit},{active}"),
+                    "{layer}"
+                );
+                assert_eq!(loaded.startup_packet(false), "v1");
+            }
+        }
     }
 
     #[test]

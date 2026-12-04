@@ -271,9 +271,7 @@ impl Loaded {
             .logging
             .as_ref()
             .and_then(|v| v.level.as_deref())
-            .is_some_and(|level| {
-                !matches!(level, "trace" | "debug" | "info" | "warn" | "error" | "off")
-            })
+            .is_some_and(|level| !crate::diagnostics::LOG_LEVELS.contains(&level))
         {
             return Err(error(
                 "logging.level",
@@ -461,16 +459,18 @@ impl Loaded {
             fields.push(format!("a={}", hex(value)));
         }
         if authoring && let Some(debug) = &m.debug {
+            use crate::diagnostics as bits;
+
             let mut mask = 0u32;
             let mut enabled = 0u32;
             for (value, bit) in [
-                (debug.fps, 1),
-                (debug.stats, 2),
-                (debug.colliders, 4),
-                (debug.world, 8),
-                (debug.bounds, 16),
-                (debug.pivots, 32),
-                (debug.process_ids, 64),
+                (debug.fps, bits::FPS),
+                (debug.stats, bits::STATS),
+                (debug.colliders, bits::COLLIDERS),
+                (debug.world, bits::WORLD),
+                (debug.bounds, bits::BOUNDS),
+                (debug.pivots, bits::PIVOTS),
+                (debug.process_ids, bits::PROCESS_IDS),
             ] {
                 if let Some(value) = value {
                     mask |= bit;
@@ -481,7 +481,9 @@ impl Loaded {
             }
             let preset = debug.enabled == Some(true);
             if debug.enabled == Some(false) {
-                mask |= 127;
+                mask |= bits::DEBUG_LAYERS
+                    .iter()
+                    .fold(0, |all, &(_, bit)| all | bit);
             }
             if mask != 0 || preset {
                 fields.push(format!("d={},{mask},{enabled}", u8::from(preset)));
@@ -510,10 +512,6 @@ fn hex(value: &str) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
-}
-
-pub(crate) fn validate_log_level(value: &str) -> bool {
-    matches!(value, "trace" | "debug" | "info" | "warn" | "error" | "off")
 }
 
 #[cfg(test)]

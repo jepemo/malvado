@@ -410,8 +410,17 @@ def export(project, runtime, sdk, output, package, version, *, release=False, ke
     print('Exported ' + kind + ' APK: ' + str(output))
 
 
+class ExportArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        if message.startswith(('ambiguous option ', 'ambiguous option:')):
+            # Candidate lists can include private options forwarded by the CLI.
+            message = message.partition(' could match ')[0] + '; use the full option name'
+        self.exit(2, f"{message}\nRun 'malvado export --target android-arm64 --help' for usage.\n")
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    # The authoring CLI owns help; argparse's generated usage includes private options.
+    parser = ExportArgumentParser(add_help=False)
     parser.add_argument('--target', choices=('android-arm64',), required=True)
     parser.add_argument('--format', choices=('apk', 'aab'), required=True)
     parser.add_argument('--bundle-tools', type=Path)
