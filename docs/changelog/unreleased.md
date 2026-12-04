@@ -1,100 +1,124 @@
 # Unreleased
 
-## Fixed
+## Highlights
 
-- A Lua spawn that runs out of memory leaves no process behind. A collider
-  assignment that cannot allocate native state reports the error and keeps
-  the old collider.
+- One desktop CLI handles C, Lua and Rust projects. Lua projects can use an
+  optional `malvado.toml` to set startup defaults and export metadata.
+- Runtime diagnostics, debug layers, retained text and selective C library
+  compositions make it easier to inspect games and build smaller hosts.
+- The documentation site now has a responsive Process Lab landing page, shared
+  light/dark theme, runnable examples and generated Lua API references.
 
 ## Added
 
-- The `world` visual debug layer now draws stored standalone collision world
-  obstacles as orange outlines. In C, call the explicit synchronous
-  `mv_window_draw_world(ctx, world, projection)` inside an active frame;
-  the world is borrowed for that call only, an optional live process
-  reference projects and clips the outlines through its camera, and the pass
-  stops after 4096 obstacles. The new `mv_collision_world_visit` walks the
-  same authoritative world storage the collision queries use. Rust exposes
-  `frame.debug_world(&game, &world, projection)` on an active frame guard.
-  The managed Lua runner draws the layer automatically: it collects each
-  live process's `self.world` at its per-process preparation safe point,
-  deduplicates one world pointer, and draws right after the scene pass while
-  the borrowed pointers are still alive. Worlds retained by no live process
-  are not drawn automatically in Lua; use the explicit C or Rust frame call.
+- Added optional `malvado.toml` project manifests. Lua startup reads the
+  manifest before the entry script; explicit game settings take precedence,
+  and `--log-level` overrides the manifest logging level. Nested Lua entries
+  resolve modules from the project root. `malvado new` creates the manifest
+  with the required project files and removes files from an unsuccessful
+  creation attempt.
+- Added generated Lua runtime startup data to desktop and Android exports.
+  Export validation checks launcher path and startup limits before publishing;
+  exports omit the authoring manifest. macOS metadata uses manifest values
+  unless CLI values override them. Android CLI `--id`, `--title`, and
+  `--version-name` take precedence over manifest metadata.
+- Added runtime diagnostics guides and APIs for C, Lua, and Rust logging and
+  copied statistics. Rust `ProcessContext` can read diagnostics and log with
+  native process attribution. Profiling, resource inventories and
+  external integrations remain proposals, not delivered APIs.
+- Added the `world` visual debug layer for stored standalone collision-world
+  obstacles. C calls `mv_window_draw_world(ctx, world, projection)` inside an
+  active frame; Rust calls `frame.debug_world(&game, &world, projection)`. Both
+  borrow the world for the call and draw at most 4096 obstacles. Managed Lua
+  collects worlds held by live processes, deduplicates pointers, and draws them
+  after the scene pass. Unretained worlds are not drawn automatically.
+- Added standalone owned C text content, Lua persistent text backed by the
+  native registry, and Rust owned text and context text handles. Native retained
+  text styles can keep fonts alive and draw entries in creation order. Lua and
+  Rust runner text presentation now uses the shared native drawing service.
 
 ## Changed
 
-- Lua project startup now reads the optional project manifest before loading its
-  entry script. It applies project defaults for assets, debug layers, window
-  settings, frame pacing, and logging. Explicit game settings and CLI log-level
-  overrides take precedence. Nested entry scripts use the project root for
-  module lookup.
-- `malvado new` creates the manifest with the other required project files.
-  If a required write fails, it removes the files created by that attempt.
-- Desktop and Android Lua exports include a generated runtime file for the
-  selected entry and portable startup defaults. The CLI rejects invalid paths
-  and startup values that exceed launcher limits before it publishes an export.
-  Exports omit the source manifest.
-  macOS app exports use manifest name, version, and ID values unless `--id`
-  overrides the ID. Android exports use explicit `--id`, `--title`, and
-  `--version-name` values before manifest values. Existing defaults remain in
-  effect when the manifest omits a value.
-- Lua project and loose-script runs accept `--log-level LEVEL` or
-  `--log-level=LEVEL`, including headless runs. The exact lowercase levels set
-  the initial context before game code and backend startup; later Lua setters
-  can change it. Invalid, empty, missing, or repeated values exit with status 2.
-  The option is not persisted in exports. Backend opt-out keeps host logging
-  policy while the CLI still sets the context. See the [CLI guide](../development/cli.md)
-  and [diagnostics guide](../api/diagnostics.md).
-- Lua visual-debug settings now accept `true` for the native `MV_DEBUG_DEFAULT`
-  preset (FPS, stats, colliders and world obstacles) and `false` to clear all
-  layers. Debug option tables remain partial patches. The C and Rust constants
-  use the same preset, while Lua no longer exports C bit-mask constants. The
-  installed CLI sends the named preset to its native companion.
-- The process renderer can show colliders, graphic bounds, pivots, and process
-  IDs and types. The screen-space FPS/stats HUD is a separate pass: managed Lua
-  and Rust draw it after scene text and fades, and native hosts can call
-  `mv_window_draw_debug_hud` before presentation. FPS shows the last measured
-  frame interval and its reciprocal; stats show cumulative ticks and live
-  processes, because ticks per second are not measured. These layers are off
-  by default in C, Lua, and Rust.
-- Raylib backend logs now use the shared runtime diagnostic formatter and a
-  process-global threshold configured with `MALVADO_LOG_LEVEL`. Desktop logs go
-  to stderr; Android logs go to Logcat. The default threshold is `warn`, and
-  embedders can preserve their raylib callback with the `native` setting. An
-  explicit Lua runner `mv.set_log_level` also controls backend logs for that
-  managed session; C and Rust context setters remain independent. Strict
-  thresholds retain raylib startup failure details as errors, and Android
-  window-startup warnings remain visible because raylib can ignore EGL failures.
-- The landing page adapts its header, hero, code examples and install command to
-  narrow screens. The mobile menu and theme control support keyboard use, and
-  code copy reports success or failure. The example panels keep their source
-  text intact while wrapping long lines.
-- On wider screens, the landing code panel fits Hello World and scrolls longer
-  examples without moving the page layout. The current landing and installation
-  guide use the short command to install the latest stable SDK on macOS and Linux.
-- The installed C SDK now provides selective `Malvado::process` and
-  `Malvado::process_graphics` targets alongside the self-contained standard
+- The desktop SDK authoring CLI is now written in Rust and works with its
+  matching installed native `malvado-run` companion. Building the host SDK
+  requires the pinned Rust toolchain; using the prebuilt SDK to create, check,
+  and run Lua games does not require Cargo or rustc. C-only and cross-compiled
+  runtime builds do not require the host CLI.
+- Lua project and loose-script runs accept `--log-level LEVEL` and
+  `--log-level=LEVEL`, including headless runs. Exact lowercase levels set the
+  initial context before game code and backend startup; later Lua setters can
+  change it. Invalid, empty, missing or repeated values exit with status 2.
+  This run-only option is not persisted in exports. With backend logging set
+  to `native`, the host retains its logging policy while the CLI still sets the
+  context threshold.
+- Lua debug settings accept `true` for the default preset (FPS, stats,
+  colliders and world obstacles) and `false` to clear all layers. Option tables
+  remain partial patches. C and Rust use the matching preset constant; Lua
+  exposes named options, not C bit-mask constants.
+- Process rendering can show colliders, graphic bounds, pivots, and process IDs
+  and types. Managed Lua and Rust draw FPS/stats after scene text and fades;
+  native C hosts can call `mv_window_draw_debug_hud` before presentation. FPS
+  reports the last measured frame interval and reciprocal. Stats report
+  cumulative ticks and live processes, not ticks per second. These layers are
+  off by default.
+- Raylib backend logs use the shared diagnostic formatter and a process-global
+  threshold configured with `MALVADO_LOG_LEVEL`. Desktop output goes to stderr;
+  Android output goes to Logcat. The default is `warn`. Embedders can preserve
+  their callback with `native`. Strict thresholds retain raylib startup failure
+  details as errors, and Android window-startup warnings remain visible because
+  raylib can ignore EGL failures.
+  In a managed windowed Lua session, `mv.set_log_level` also updates the
+  backend threshold unless the host selected `native`. C and Rust context
+  setters leave the backend threshold unchanged.
+- The installed C SDK provides selective `Malvado::process` and
+  `Malvado::process_graphics` compositions, alongside self-contained
   `Malvado::core`. The graphics profile adds animation and collision, not
-  drawing, text, cameras or raylib. Use `core` when one executable needs both
-  standard and selective context types; do not link overlapping archives.
-  Capability-dependent `MvResult` calls report `MV_INVALID_ARGUMENT` when the
-  context lacks that capability.
-- The desktop SDK uses a Rust authoring CLI for C, Lua and Rust projects.
-  Existing projects and commands work with the complete new SDK. Building
-  the host SDK from source now needs the pinned Rust toolchain. The prebuilt
-  SDK creates, checks and runs Lua games without Cargo or rustc.
-- The website uses the Process Lab visual identity. The landing page and the
-  documentation share one light/dark theme with a Light, Dark and System
-  selector that remembers the choice. The landing page shows a process field
-  animation. The old warm palette and the landscape illustration are gone.
+  drawing, text, cameras or raylib. Do not link overlapping archives in one
+  executable. Capability-dependent `MvResult` calls return
+  `MV_INVALID_ARGUMENT` when the context lacks that capability.
+- The landing page adapts its header, hero, code examples and install command to
+  narrow screens. Keyboard users can operate the menu and theme control; code
+  copy reports success or failure. Example panels preserve source text while
+  wrapping long lines. The shared landing/docs theme offers Light, Dark and
+  System and remembers the selection. The landing page now has Process Lab
+  styling and a process-field animation.
+- The current landing page and install guide use the short command to install
+  the latest stable SDK on macOS and Linux. The landing code panel fits Hello
+  World on wide screens and scrolls longer examples without shifting the page.
 
-## Added
+## Fixed
 
-- Added a runtime diagnostics API guide for current C, Lua, and Rust logging
-  and copied statistics. Linked the DBG2–DBG5 proposal and clarified that
-  profiling, overlays, inventories, and external tooling are not delivered.
-  Rust `ProcessContext` can now log and query the same context diagnostics as
-  `Game`, so process callbacks can emit records with native process attribution.
-- The documentation changelog collects published releases, identifies breaking
-  changes and links to the documentation for each SDK where available.
+- A Lua spawn that runs out of memory leaves no process behind. A collider
+  assignment that cannot allocate native state reports the error and keeps the
+  old collider.
+
+## Upgrade, compatibility and limits
+
+- The compatibility baseline for this milestone is the published v2.1.0 SDK.
+  There is no general source migration step for the features above. Changes
+  made only between v2.1.0 and this unreleased revision are not described as
+  breaks in a published release. Malvado 2.x does not promise C ABI
+  compatibility; use the matching headers, libraries, CLI and companion from
+  one SDK installation.
+- If building the desktop SDK from source, install the pinned Rust toolchain.
+  This is a build-time requirement only. Users of the prebuilt SDK do not need
+  Cargo or rustc for Lua project creation, checks or runs. Cross-compiled and
+  C-only runtime builds remain independent of the host CLI.
+- Existing commands remain available through the Rust CLI, but the installed
+  CLI and native `malvado-run` companion must come from the same SDK. Do not
+  mix binaries from different SDK versions.
+- Manifests are optional. For a folder with both Lua and native entry points,
+  set `project.language` to select the project; to run only a Lua script,
+  pass its path to `malvado run`. Native projects may use metadata and the
+  asset directory but reject Lua entry, window, timing, debug and logging
+  settings. See the [project manifest reference](../development/project-manifest.md).
+- Lua exports omit CLI and manifest diagnostics settings. Set diagnostics in
+  game code if the exported player needs them. `MALVADO_LOG_LEVEL` configures
+  the raylib backend; it does not initialize C or Rust context logging.
+- Automatic world-overlay drawing applies only to managed Lua worlds retained
+  by live processes. Use the explicit C or Rust frame call for other worlds.
+  World rendering is capped at 4096 obstacles. FPS and tick statistics do not
+  provide profiling or per-process timing.
+- Selective C archives are alternatives, not additive layers: use `core` when
+  one executable needs both standard and selective context types. For desktop
+  drawing and raylib, use the standard SDK graphics target.

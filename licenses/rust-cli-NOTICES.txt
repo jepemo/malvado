@@ -11,7 +11,8 @@ serde_derive 1.0.229, serde_spanned 0.6.9, syn 3.0.10, toml 0.8.23,
 toml_datetime 0.6.11, toml_edit 0.22.27, toml_write 0.1.2, and
 unicode-ident 1.0.27 are available under MIT terms. unicode-ident also
 requires the Unicode-3.0 license, included below. memchr is available under
-Unlicense or MIT; this distribution selects MIT.
+Unlicense or MIT; this distribution selects MIT. winnow 0.7.15 is available
+under MIT terms.
 
 The crates above that declare Apache-2.0 OR MIT or MIT OR Apache-2.0 are
 distributed here under MIT. The Apache-2.0 text is available in the

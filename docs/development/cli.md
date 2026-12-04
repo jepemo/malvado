@@ -104,9 +104,11 @@ malvado export
 
 Run this command from the project directory. It creates `dist/game`. You can also pass a destination outside the project, for example `malvado export ../my-game-export`. The destination must not exist. The folder contains `game` (`game.exe` on Windows), the project files, and engine dependency licenses. Native C/Rust payloads use `game-bin` (`game-bin.exe` on Windows). Run the player executable to start the game. For Lua, the exporter checks the syntax of all included Lua files. For C, it builds the `game` target and excludes `.c` and `.h` files and `CMakeLists.txt` from the output. Both paths skip hidden entries and directories named `build` or `dist`, and reject symbolic links and special files. The project root cannot contain entries named `game`, `game-bin`, or `licenses`. Windows also reserves the executable names and compares reserved names without case. The exporter prepares the game in a temporary directory and publishes it only after copying succeeds. It does not replace an existing destination. The export targets the current host. It does not cross-compile or validate all dependencies.
 
-On macOS, `malvado export --app [--id ID] [PATH]` creates an application bundle. The default is `dist/game.app`; a specified path must end in `.app`. The file name sets the bundle name and must be valid UTF-8 without control characters. The optional ID must have dot-separated components that contain ASCII letters, digits, or hyphens. Components cannot start or end with a hyphen. Without an ID, the bundle uses `org.malvado.game`, which is shared by all default exports. The bundle contains the launcher, game files, and notices. It is not signed or notarized by Malvado.
+On macOS, `malvado export --app [--id ID] [PATH]` creates an application bundle. The default is `dist/game.app`; a specified path must end in `.app`. The file name must be valid UTF-8 without control characters. The optional ID must have dot-separated components that contain ASCII letters, digits, or hyphens. Components cannot start or end with a hyphen. Without a CLI or manifest ID, the bundle uses `org.malvado.game`. See the [project manifest reference](project-manifest.md#assets-and-export-metadata) for bundle metadata. The bundle contains the launcher, game files, and notices. It is not signed or notarized by Malvado.
 
-If a folder contains both `main.lua` and a C project, `run` and `export` select Lua.
+Without a manifest, a folder with both `main.lua` and a C project selects Lua.
+To select a different project or resolve ambiguity, set `project.language` in the
+[project manifest reference](project-manifest.md#discovery-and-command-scope).
 
 ## Android APK export (Lua)
 
@@ -114,7 +116,8 @@ For `malvado.toml` entry, startup defaults, and metadata behavior, see the
 [project manifest reference](project-manifest.md).
 
 An installed graphical SDK on macOS or Linux can export a Lua project as a
-runnable Android arm64 debug APK. The current project must contain `main.lua`.
+runnable Android arm64 debug APK. Use `main.lua` or select a Lua entry in the
+project manifest.
 Both explicit and declarative entry forms use the same player.
 
 ```sh
