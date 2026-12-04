@@ -45,14 +45,22 @@ pub(crate) fn run(
     log_level: Option<&str>,
 ) -> Result<i32, i32> {
     let root = sdk::canonical_path(root).map_err(|error| fail(2, error))?;
+    // The parent is already canonical. Keep the entry name even when the file
+    // is missing, and keep the original argument for standalone launches.
+    let default_entry = if project_mode {
+        root.join("main.lua")
+    } else {
+        root.join(
+            script
+                .file_name()
+                .ok_or_else(|| fail(2, "Expected a Lua script path"))?,
+        )
+    };
     watch_child::install_interrupt_handler().map_err(|error| fail(1, error))?;
-    reject_initial_native(&root, script, project_mode)?;
+    reject_initial_native(&root, project_mode)?;
     eprintln!("[watch] Watching {}", root.display());
     eprintln!("[watch] Press Ctrl+C to stop.");
-    let mut policy = WatchPolicy::default();
-    policy.files.push(normalize_script(script));
-    policy.files.push(root.join("main.lua"));
-    policy.files.push(root.join("malvado.toml"));
+    let mut policy = policy_for(&root, &default_entry, None);
     let mut previous = snapshot(&root, &policy);
     let mut child: Option<ManagedChild> = None;
     let mut pending = Some(Instant::now());
@@ -111,7 +119,7 @@ pub(crate) fn run(
             changed_paths.clear();
         }
 
-        let resolved = resolve_generation(&root, script, project_mode);
+        let resolved = resolve_generation(&root, &default_entry, project_mode);
         let (loaded, entry, launch_root) = match resolved {
             Ok(value) => value,
             Err(error) => {
@@ -171,7 +179,7 @@ pub(crate) fn run(
             LaunchOptions {
                 startup_manifest: loaded.as_ref(),
                 directory: launch_root.as_deref(),
-                script: &entry,
+                script: if project_mode { &entry } else { script },
                 implicit: project_mode,
                 headless,
                 debug,
@@ -257,17 +265,13 @@ fn validation_state(has_game: bool) -> &'static str {
     }
 }
 
-fn reject_initial_native(root: &Path, script: &Path, project_mode: bool) -> Result<(), i32> {
+fn reject_initial_native(root: &Path, project_mode: bool) -> Result<(), i32> {
     let language = if project_mode {
         manifest::Loaded::resolve(root)
             .ok()
             .map(|(_, language)| language)
     } else {
-        let parent = script
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        manifest::Loaded::resolve_script(parent)
+        manifest::Loaded::resolve_script(root)
             .ok()
             .flatten()
             .map(|(_, language)| language)
@@ -283,7 +287,7 @@ fn reject_initial_native(root: &Path, script: &Path, project_mode: bool) -> Resu
 
 fn resolve_generation(
     root: &Path,
-    script: &Path,
+    default_entry: &Path,
     project_mode: bool,
 ) -> Result<(Option<manifest::Loaded>, PathBuf, Option<PathBuf>), String> {
     if project_mode {
@@ -293,19 +297,13 @@ fn resolve_generation(
                 "watch mode supports Lua only; this project is {language:?}. Run it without --watch"
             ));
         }
-        let entry = root.join(
-            loaded
-                .as_ref()
-                .and_then(|loaded| loaded.entry.as_deref())
-                .unwrap_or(Path::new("main.lua")),
-        );
+        let entry = loaded
+            .as_ref()
+            .and_then(|loaded| loaded.entry.as_deref())
+            .map_or_else(|| default_entry.to_path_buf(), |entry| root.join(entry));
         Ok((loaded, entry, Some(root.to_path_buf())))
     } else {
-        let parent = script
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let manifest = manifest::Loaded::resolve_script(parent)?;
+        let manifest = manifest::Loaded::resolve_script(root)?;
         if let Some((_, language)) = &manifest
             && !matches!(language, Language::Lua)
         {
@@ -313,24 +311,10 @@ fn resolve_generation(
         }
         Ok((
             manifest.map(|(loaded, _)| loaded),
-            script.to_path_buf(),
+            default_entry.to_path_buf(),
             None,
         ))
     }
-}
-
-fn normalize_script(script: &Path) -> PathBuf {
-    let path = if script.is_absolute() {
-        script.to_path_buf()
-    } else {
-        std::env::current_dir().unwrap_or_default().join(script)
-    };
-    if let Some(parent) = path.parent()
-        && let Ok(parent) = fs::canonicalize(parent)
-    {
-        return parent.join(path.file_name().unwrap_or_default());
-    }
-    path
 }
 
 fn policy_for(root: &Path, entry: &Path, loaded: Option<&manifest::Loaded>) -> WatchPolicy {
@@ -362,7 +346,7 @@ fn lua_sources(snapshot: &Snapshot, root: &Path, entry: &Path) -> Vec<PathBuf> {
         .filter(|path| path.as_os_str().as_encoded_bytes().ends_with(b".lua"))
         .map(|path| root.join(path))
         .collect();
-    files.push(entry.to_path_buf()); // Entry validation is mandatory, including external scripts.
+    files.push(entry.to_path_buf()); // Validate the entry even when it is missing from the snapshot.
     files.sort();
     files.dedup();
     files
@@ -487,6 +471,7 @@ fn watched_asset_extension(name: &[u8]) -> bool {
             | b"svg"
             | b"dds"
             | b"tga"
+            | b"fpg"
             | b"ogg"
             | b"wav"
             | b"mp3"
@@ -526,12 +511,13 @@ fn snapshot(root: &Path, policy: &WatchPolicy) -> Snapshot {
     let mut result = BTreeMap::new();
     scan(root, root, 0, policy, &mut result);
     for path in &policy.files {
-        if let Ok(metadata) = fs::symlink_metadata(path)
+        if let Ok(relative) = path.strip_prefix(root)
+            && let Ok(metadata) = fs::symlink_metadata(path)
             && metadata.is_file()
             && !crate::project::is_link(&metadata)
             && let Some(stamp) = file_stamp(path, &metadata)
         {
-            result.insert(path.strip_prefix(root).unwrap_or(path).to_path_buf(), stamp);
+            result.insert(relative.to_path_buf(), stamp);
         }
     }
     result
@@ -579,11 +565,10 @@ fn scan(root: &Path, directory: &Path, depth: u32, policy: &WatchPolicy, result:
             if !in_asset_tree && !watched_asset_extension(bytes) {
                 continue;
             }
-            if let Some(stamp) = file_stamp(&path, &metadata) {
-                result.insert(
-                    path.strip_prefix(root).unwrap_or(&path).to_path_buf(),
-                    stamp,
-                );
+            if let Ok(relative) = path.strip_prefix(root)
+                && let Some(stamp) = file_stamp(&path, &metadata)
+            {
+                result.insert(relative.to_path_buf(), stamp);
             }
         }
     }

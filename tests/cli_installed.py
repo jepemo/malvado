@@ -112,6 +112,10 @@ def check_watch(cli, work, env):
     (project / "nested").mkdir()
     (project / "assets").mkdir()
     write(project / "assets" / "value.txt", "asset")
+    (project / "art").mkdir()
+    fpg = project / "art" / "sprites.FPG"
+    fpg_fixture = Path(__file__).parent / "fixtures" / "fpg" / "bennugd-8.fpg"
+    shutil.copyfile(fpg_fixture, fpg)
     marker = outside / "events.log"
     heartbeat = outside / "heartbeat"
     output = outside / "watch.log"
@@ -298,6 +302,12 @@ end
         # An asset-only edit starts a new generation without changing Lua.
         write(project / "assets" / "value.txt", "changed")
         wait_event(process, "atomic-save:changed")
+        # An FPG replacement outside a configured asset directory also restarts.
+        count = marker.read_text(encoding="utf-8").count("atomic-save:changed\n")
+        replacement = fpg.with_suffix(".tmp")
+        shutil.copyfile(fpg_fixture, replacement)
+        os.replace(replacement, fpg)
+        wait_marker_count(process, "atomic-save:changed\n", count)
         # Editor scratch files are excluded from the watched set.
         before = marker.read_bytes()
         write(project / "nested" / "draft.lua.tmp", "invalid")
@@ -540,27 +550,62 @@ level = "warn"
             if process.poll() is None:
                 stop(process)
 
-    # A standalone script path is resolved from its own directory, not cwd.
-    standalone = project / "standalone.lua"
-    standalone_marker = work / "standalone watched"
-    standalone_env = dict(settings_env, STANDALONE_MARKER=str(standalone_marker))
-    write(standalone, '''\
-local file = assert(io.open(os.getenv("STANDALONE_MARKER"), "a"))
-file:write("started\\n")
-file:close()
-while true do end
-''')
-    with output.open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(
-            [cli, "run", "--watch", "--headless", str(standalone)], cwd=work,
-            env=standalone_env, stdout=log, stderr=subprocess.STDOUT,
-            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
-        )
     try:
-        wait_text(standalone_marker, "started", process)
+        # Use a loose script in a directory with spaces and Unicode. Lua must
+        # still open relative files from the caller's working directory.
+        standalone = work / "My game café"
+        sibling = work / "caller"
+        (standalone / "nested").mkdir(parents=True)
+        sibling.mkdir()
+        source = standalone / "main.lua"
+        write(standalone / "nested" / "value.lua", 'return "nested"')
+        marker = work / "standalone events.log"
+        standalone_env = dict(env, STANDALONE_MARKER=str(marker),
+                              STANDALONE_MODULES=standalone.as_posix())
+        for cwd in (standalone, work, sibling):
+            write(cwd / "caller-cwd", ("inside" if cwd == standalone else cwd.name) + "\n")
+
+        def standalone_script(label, cwd):
+            expected = "inside" if cwd == standalone else cwd.name
+            return f'''\
+local cwd = assert(io.open("caller-cwd"))
+assert(cwd:read("a") == "{expected}\\n")
+cwd:close()
+package.path = os.getenv("STANDALONE_MODULES") .. "/?.lua;" .. package.path
+assert(require("nested.value") == "nested")
+local file = assert(io.open(os.getenv("STANDALONE_MARKER"), "a"))
+file:write("{label}\\n")
+file:close()
+'''
+
+        for index, (cwd, argument) in enumerate((
+            (standalone, "main.lua"),
+            (standalone, "./main.lua"),
+            (work, f"{standalone.name}/main.lua"),
+            (sibling, f"../{standalone.name}/main.lua"),
+            (work, str(source)),
+        )):
+            write(source, standalone_script(f"start-{index}", cwd))
+            with output.open("w", encoding="utf-8") as log:
+                process = subprocess.Popen(
+                    [cli, "run", "--watch", "--headless", argument], cwd=cwd,
+                    env=standalone_env, stdout=log, stderr=subprocess.STDOUT,
+                    **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
+                )
+            try:
+                wait_text(marker, f"start-{index}\n", process)
+                if index == 2:
+                    source.unlink()
+                    wait_text(output, "Cannot access Lua source", process)
+                replacement = source.with_suffix(".tmp")
+                write(replacement, standalone_script(f"restart-{index}", cwd))
+                os.replace(replacement, source)
+                wait_text(marker, f"restart-{index}\n", process)
+                wait_text(output, "[watch] Changed: main.lua", process)
+            finally:
+                if process.poll() is None:
+                    stop(process)
     finally:
-        if process.poll() is None:
-            stop(process)
         if os.name == "nt" and own_console:
             kernel.FreeConsole()
 

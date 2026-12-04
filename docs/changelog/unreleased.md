@@ -3,9 +3,10 @@
 ## CLI
 
 - Add Lua `malvado run --watch` for syntax-checked whole-game restarts after
-  project changes. Validation errors keep the current game running. Watch mode
-  does not preserve runtime state or hot-reload code, and does not support C or
-  Rust projects. Closing the game window leaves the watcher idle; press Ctrl+C
+  changes to project files, including FPG graphics libraries. Validation errors
+  keep the current game running. Watch mode does not preserve runtime state or
+  hot-reload code, and does not support C or Rust projects. Closing the game
+  window leaves the watcher idle; press Ctrl+C
   in the terminal to stop it. A successful syntax check does not confirm game
   initialization. The five-second syntax-check deadline and future E0.1 window
   workflow are described in the CLI reference and live-editing roadmap.

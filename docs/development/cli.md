@@ -115,7 +115,7 @@ For a project, the watcher follows the selected Lua entry and project files,
 including Lua modules, plus the asset directory selected by the manifest. For a
 loose script, it follows that script and Lua files in its containing directory.
 It tracks Lua sources, `malvado.toml`, and common image, sound, font, shader,
-and data formats (such as PNG, WAV, TTF, JSON, CSV, and plain text) inside the
+and data formats (such as PNG, FPG, WAV, TTF, JSON, CSV, and plain text) inside the
 project root. An in-project `[assets].directory` also watches other formats
 and can include hidden paths and build directories. Elsewhere, hidden paths
 and `build`, `build-*`, `dist`, and `target` directories are skipped.
