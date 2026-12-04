@@ -512,9 +512,7 @@ fn hex(value: &str) -> String {
         .collect()
 }
 
-pub(crate) fn validate_log_level(value: &str) -> bool {
-    matches!(value, "trace" | "debug" | "info" | "warn" | "error" | "off")
-}
+pub(crate) const LOG_LEVELS: [&str; 6] = ["trace", "debug", "info", "warn", "error", "off"];
 
 #[cfg(test)]
 mod tests {

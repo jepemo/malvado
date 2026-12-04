@@ -76,7 +76,16 @@ project directory for C; individual-file syntax checking remains a Lua operation
 asset support but no window. The destination must not exist. See the
 [FPG contract](../api/fpg.md) for transparency, metadata, and cleanup behavior.
 
-Use `malvado --help` to list commands and `malvado --version` to show the client version.
+Use `malvado --help`, `malvado -h`, or `malvado help` to list available
+commands. Use `malvado --version` or `malvado -V` to show the client version.
+Help exits with status 0, writes the page to stdout, and leaves stderr empty.
+With no arguments, the CLI writes a short usage hint to stderr and exits with
+status 2. Add `--help` or `-h` to a command for its usage, or use
+`malvado help COMMAND`. The app and Android export modes have focused pages:
+`malvado export --app --help` and
+`malvado export --target android-arm64 --help`. These pages do not need a
+project manifest or SDK tools. Invalid command arguments exit with status 2
+and point to the relevant help page.
 
 For Lua games, `malvado run --debug [PATH]` enables FPS, stats, colliders and
 world obstacles before the game initializer. Use `--debug=fps,colliders` to select an

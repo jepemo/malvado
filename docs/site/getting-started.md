@@ -65,6 +65,11 @@ malvado --version
 The command prints the installed Malvado version. Use a desktop session
 with graphics support to open the starter game window.
 
+Use `malvado --help` (or `malvado -h` or `malvado help`) to list available
+commands. Add `--help` to a command for its options, for example
+`malvado run --help`. Help prints to stdout and exits successfully without
+opening a game. `malvado --version` and `malvado -V` print the version.
+
 ## Uninstall the SDK
 
 To remove an SDK installed with the script, run:

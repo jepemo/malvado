@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -140,19 +141,7 @@ def check_scaffolding(args, work, sdk, cli, env):
     )
     if version.stdout.strip() != f"malvado {metadata['version']}":
         raise RuntimeError("The CLI did not report the SDK version")
-    for flag in ("--help", "-h", "help"):
-        help_text = run(cli, flag, cwd=work, env=env).stdout
-        if "new [--lang lua|c|rust] PATH" not in help_text or "check [PATH]" not in help_text:
-            raise RuntimeError("The CLI help omitted a supported command")
-        if "--log-level accepts trace, debug, info, warn, error, or off" not in help_text:
-            raise RuntimeError("The CLI help omitted log-level values or their defaults")
-        if not all(text in help_text for text in (
-            "--log-level LEVEL|--log-level=LEVEL", "context level (default: info)",
-            "graphics backend logger (default: warn)", "mv_diagnostic_set_level",
-            "Game::set_log_level", "malvado.set_log_level", "overrides MALVADO_LOG_LEVEL",
-            "not the Lua context",
-        )):
-            raise RuntimeError("The CLI help omitted log-level syntax, scopes, or native alternatives")
+    check_help(args, cli, project, work, env, version.stdout)
 
     if args.native_projects and os.name == "posix":
         quoted = sdk.with_name('SDK "quoted" \\ path')
@@ -173,6 +162,114 @@ def check_scaffolding(args, work, sdk, cli, env):
         finally:
             quoted.rename(sdk)
     return project
+
+
+def check_help(args, cli, project, work, env, version):
+    for flag in ("-V", "--version"):
+        result = run(cli, flag, cwd=work, env=env)
+        if result.stdout != version or result.stderr:
+            raise RuntimeError("-V and --version did not print the same version to stdout")
+    global_help = run(cli, "--help", cwd=work, env=env)
+    for form in (("--help",), ("-h",), ("help",)):
+        result = run(cli, *form, cwd=work, env=env)
+        if (result.stdout, result.stderr, result.returncode) != (
+            global_help.stdout, "", 0
+        ):
+            raise RuntimeError("Global help aliases did not produce identical successful output")
+    help_text = global_help.stdout
+    commands = ["new", "run", "build", "check", "export", "doctor", "help"]
+    if args.fpg_fixture is not None:
+        commands.append("fpg-export")
+    if any(f"  {command} " not in help_text for command in commands):
+        raise RuntimeError("Global help omitted an available command")
+    if bool(args.fpg_fixture) != ("fpg-export" in help_text):
+        raise RuntimeError("Help reported an incorrect FPG capability")
+    if len(help_text.splitlines()) > 22 or any(text in help_text for text in (
+        "--debug", "--log-level", "--runtime-sdk", "MALVADO_LOG_LEVEL",
+    )):
+        raise RuntimeError("Global help included command-specific details")
+
+    command_help = {}
+    for command in commands:
+        pages = [run(cli, command, "--help", cwd=work, env=env),
+                 run(cli, command, "-h", cwd=work, env=env),
+                 run(cli, "help", command, cwd=work, env=env)]
+        command_help[command] = pages[0].stdout
+        if "Usage:" not in pages[0].stdout or any(
+            (page.stdout, page.stderr) != (pages[0].stdout, "") for page in pages
+        ):
+            raise RuntimeError(f"Help forms differ for {command}")
+    for command, expected in (
+        ("run", ("--headless", "--debug[=LAYERS]", "--no-debug", "--log-level <LEVEL>",
+                 "--log-level=LEVEL", "trace, debug, info, warn, error, off",
+                 "fps, stats, colliders, world, bounds, pivots, process_ids",
+                 "mutually exclusive", "independent of visual debugging",
+                 "Lua context defaults to info", "graphics backend to warn")),
+        ("new", ("PATH", "--lang", "lua, c, or rust", "default: lua")),
+        ("export", ("[OUTPUT]", "dist/game", "dist/game.app", "--format", "--runtime-sdk",
+                    "--android-sdk", "--output")),
+    ):
+        if not all(text in command_help[command] for text in expected):
+            raise RuntimeError(f"Help omitted options, defaults, or constraints for {command}")
+
+    android = ("export", "--target", "android-arm64")
+    app = ("export", "--app")
+    for mode, expected in ((app, ("dist/game.app", "--id", "on macOS")),
+                           (android, ("apk|aab", "--release", "--bundle-tools", "--runtime-sdk",
+                                      "--android-sdk", "--output", "--keystore", "--key-alias",
+                                      "--store-password-env", "--key-password-env"))):
+        page = run(cli, *mode, "--help", cwd=work, env=env)
+        alias = run(cli, *mode, "-h", cwd=work, env=env)
+        if (alias.stdout, alias.stderr, page.stderr) != (page.stdout, "", "") or not all(
+            text in page.stdout for text in expected
+        ):
+            raise RuntimeError(f"Missing or inconsistent focused export help: {mode}")
+        if any(text in page.stdout for text in ("--engine-version", "--project-")):
+            raise RuntimeError("Help advertised private packager options")
+    if "--keystore" in command_help["export"]:
+        raise RuntimeError("General export help included signing details")
+
+    invalid_cases = [
+        ((), "malvado --help"), (("--version", "extra"), "malvado --help"),
+        (("help", "missing"), "Unknown help topic"), (("unknown",), "Unknown command"),
+        (("run", "--help", "--typo"), "malvado run --help"),
+        (("build", "-h", "extra"), "malvado build --help"),
+        (("check", "--help", "extra"), "malvado check --help"),
+        (("new", "--lang", "lua", "--help"), "Invalid project path"),
+        ((*app, "--bogus"), "malvado export --app --help"),
+        ((*app, "--id", "--help"), "App ID must use dot-separated"),
+        ((*android, "--bogus", "--help"), "malvado export --target android-arm64 --help"),
+    ]
+    if args.fpg_fixture is None:
+        invalid_cases.extend([(("help", "fpg-export"), "Unknown help topic"),
+                              (("fpg-export", "--help"), "Unknown command")])
+    for invalid, hint in invalid_cases:
+        result = run(cli, *invalid, cwd=work, env=env, code=2)
+        if hint not in result.stderr or result.stdout or "Commands:" in result.stderr:
+            raise RuntimeError(f"Invalid CLI arguments lacked a focused stderr error: {invalid}")
+    if args.native_projects and os.name == "posix":
+        for options, message in ((('--title=--help', '--format', 'invalid'), 'invalid choice'),
+                                 (('--project',), 'ambiguous option')):
+            result = run(cli, *android, *options, cwd=project,
+                         env=dict(env, PATH=os.environ["PATH"]), code=2)
+            if (message not in result.stderr or "android-arm64 --help" not in result.stderr
+                    or "--project-" in result.stderr or "--engine-version" in result.stderr
+                    or result.stdout):
+                raise RuntimeError(f"Invalid Android arguments {options}: {result.stderr}")
+    if (work / "dist").exists() or (project / "dist").exists():
+        raise RuntimeError("Invalid export arguments created an output folder")
+
+    # Copy only the CLI; help must not need the relocated SDK or a valid manifest.
+    detached = work / f"detached-{cli.name}"
+    shutil.copy2(cli, detached)
+    write(project / "malvado.toml", "invalid = [")
+    before = set(project.iterdir())
+    for form in (("--help",), ("-V",), *((command, "--help") for command in commands),
+                 (*app, "--help"), (*android, "--help")):
+        result = run(detached, *form, cwd=project, env=env)
+        if not result.stdout or result.stderr or set(project.iterdir()) != before:
+            raise RuntimeError(f"Help needed the SDK or had project side effects: {form}")
+    (project / "malvado.toml").unlink()
 
 
 def check_diagnostics(args, sdk, cli, work, env):
@@ -274,9 +371,6 @@ end}
 
 
 def check_fpg(args, cli, work, env):
-    help_text = run(cli, "--help", cwd=work, env=env).stdout
-    if bool(args.fpg_fixture) != ("fpg-export" in help_text):
-        raise RuntimeError("Help reported an incorrect FPG capability")
     if args.fpg_fixture is None:
         run(cli, "fpg-export", "input", "output", cwd=work, env=env, code=2)
         if (work / "output").exists():
