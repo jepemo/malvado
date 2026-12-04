@@ -123,7 +123,8 @@ do not need a window.
 The watcher monitors project Lua files and the manifest-selected asset
 directory. A loose script watches its file and Lua files in its directory.
 It does not follow links or monitor arbitrary external assets/modules. See the
-[CLI reference](../development/cli.md#command-name) for the exact watch scope.
+[CLI reference](https://github.com/jepemo/malvado/blob/main/docs/development/cli.md#command-name)
+for the exact watch scope.
 
 ### Read the starter
 

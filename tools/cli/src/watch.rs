@@ -11,10 +11,13 @@ use crate::manifest;
 use crate::project::Language;
 use crate::sdk::{self, Sdk};
 use crate::watch_child::{self, ManagedChild};
-use crate::{DebugSetting, fail, lua_launch_command};
+use crate::{DebugSetting, LaunchOptions, fail, lua_launch_command};
 
 const POLL: Duration = Duration::from_millis(100);
 const DEBOUNCE: Duration = Duration::from_millis(200);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CHANGED_PATHS: usize = 8;
+const MAX_PENDING_PATHS: usize = 64;
 
 type Snapshot = BTreeMap<PathBuf, FileStamp>;
 
@@ -44,116 +47,213 @@ pub(crate) fn run(
     let root = sdk::canonical_path(root).map_err(|error| fail(2, error))?;
     watch_child::install_interrupt_handler().map_err(|error| fail(1, error))?;
     reject_initial_native(&root, script, project_mode)?;
-    println!("malvado watch: watching {}", root.display());
+    eprintln!("[watch] Watching {}", root.display());
+    eprintln!("[watch] Press Ctrl+C to stop.");
     let mut policy = WatchPolicy::default();
     policy.files.push(normalize_script(script));
     policy.files.push(root.join("main.lua"));
+    policy.files.push(root.join("malvado.toml"));
     let mut previous = snapshot(&root, &policy);
     let mut child: Option<ManagedChild> = None;
     let mut pending = Some(Instant::now());
+    let mut changed_paths = std::collections::BTreeSet::new();
+    let mut ever_started = false;
 
     loop {
         if watch_child::interrupted() {
-            if let Some(mut old) = child.take() {
-                old.stop();
+            eprintln!("[watch] Stopping...");
+            if let Some(mut old) = child.take()
+                && !old.stop()
+            {
+                eprintln!("[watch] Could not confirm game cleanup.");
+                return Err(1);
             }
             return Ok(0);
         }
-        if let Some(running) = child.as_mut() {
-            match running.try_wait().map_err(|error| fail(1, error))? {
-                Some(status) => {
-                    if !status.success() {
-                        eprintln!(
-                            "malvado: watched game exited with {status}; waiting for changes"
-                        );
-                    }
-                    child = None;
-                }
-                None => {}
-            }
+        if let Some(running) = child.as_mut()
+            && let Some(status) = running.try_wait().map_err(|error| fail(1, error))?
+        {
+            let result = if status.success() {
+                "normally"
+            } else {
+                "with an error"
+            };
+            eprintln!("[watch] Game process exited {result} ({status}). Waiting for changes...");
+            child = None;
         }
 
         thread::sleep(POLL);
-        note_snapshot(&mut previous, snapshot(&root, &policy), &mut pending);
+        note_snapshot(
+            &mut previous,
+            snapshot(&root, &policy),
+            &mut pending,
+            &mut changed_paths,
+        );
         if !pending.is_some_and(|time| time.elapsed() >= DEBOUNCE) {
             continue;
         }
         pending = None;
+        if !changed_paths.is_empty() {
+            let listed: Vec<_> = changed_paths
+                .iter()
+                .take(MAX_CHANGED_PATHS)
+                .map(|path| path.display().to_string())
+                .collect();
+            let omitted = changed_paths.len().saturating_sub(listed.len());
+            let suffix = if changed_paths.len() == MAX_PENDING_PATHS {
+                " (+more paths omitted)".to_owned()
+            } else if omitted > 0 {
+                format!(" (+{omitted} more)")
+            } else {
+                String::new()
+            };
+            eprintln!("[watch] Changed: {}{suffix}", listed.join(", "));
+            changed_paths.clear();
+        }
 
         let resolved = resolve_generation(&root, script, project_mode);
         let (loaded, entry, launch_root) = match resolved {
             Ok(value) => value,
             Err(error) => {
                 eprintln!(
-                    "malvado watch: {error}; keeping the current game and waiting for changes"
+                    "[watch] Project validation failed: {error}. {}",
+                    validation_state(child.is_some())
                 );
-                note_snapshot(&mut previous, snapshot(&root, &policy), &mut pending);
+                note_snapshot(
+                    &mut previous,
+                    snapshot(&root, &policy),
+                    &mut pending,
+                    &mut changed_paths,
+                );
                 continue;
             }
         };
 
         policy = policy_for(&root, &entry, loaded.as_ref());
-        if note_snapshot(&mut previous, snapshot(&root, &policy), &mut pending) {
+        if note_snapshot(
+            &mut previous,
+            snapshot(&root, &policy),
+            &mut pending,
+            &mut changed_paths,
+        ) {
             continue;
         }
 
         let files = lua_sources(&previous, &root, &entry);
-        if !check_generation(sdk, files) {
+        if !check_generation(sdk, files).map_err(|error| fail(1, error))? {
             if watch_child::interrupted() {
-                if let Some(mut old) = child.take() {
-                    old.stop();
+                eprintln!("[watch] Stopping...");
+                if let Some(mut old) = child.take()
+                    && !old.stop()
+                {
+                    eprintln!("[watch] Could not confirm game cleanup.");
+                    return Err(1);
                 }
                 return Ok(0);
             }
-            eprintln!("malvado watch: Lua syntax check failed; keeping the current game");
-            note_snapshot(&mut previous, snapshot(&root, &policy), &mut pending);
+            eprintln!(
+                "[watch] Lua syntax check failed. {}",
+                validation_state(child.is_some())
+            );
+            note_snapshot(
+                &mut previous,
+                snapshot(&root, &policy),
+                &mut pending,
+                &mut changed_paths,
+            );
             continue;
         }
 
         // Build before stopping the current game. If the source changed during
         // validation, keep the old game and debounce the newer snapshot instead.
-        let mut command = lua_launch_command(
+        let mut command = match lua_launch_command(
             sdk,
-            loaded.as_ref(),
-            launch_root.as_deref(),
-            &entry,
-            project_mode,
-            headless,
-            debug,
-            log_level,
-        )
-        .map_err(|error| fail(2, error))?;
+            LaunchOptions {
+                startup_manifest: loaded.as_ref(),
+                directory: launch_root.as_deref(),
+                script: &entry,
+                implicit: project_mode,
+                headless,
+                debug,
+                log_level,
+            },
+        ) {
+            Ok(command) => command,
+            Err(error) => {
+                eprintln!(
+                    "[watch] Cannot prepare game launch: {error}. {}",
+                    validation_state(child.is_some())
+                );
+                continue;
+            }
+        };
         command.arg("--watch-startup-gate");
-        if note_snapshot(&mut previous, snapshot(&root, &policy), &mut pending) {
+        if note_snapshot(
+            &mut previous,
+            snapshot(&root, &policy),
+            &mut pending,
+            &mut changed_paths,
+        ) {
             continue;
         }
         if watch_child::interrupted() {
-            if let Some(mut old) = child.take() {
-                old.stop();
+            eprintln!("[watch] Stopping...");
+            if let Some(mut old) = child.take()
+                && !old.stop()
+            {
+                eprintln!("[watch] Could not confirm game cleanup.");
+                return Err(1);
             }
             return Ok(0);
         }
         if let Some(mut old) = child.take() {
+            eprintln!("[watch] Restarting game...");
             if !old.stop() {
-                eprintln!("malvado watch: old game cleanup failed; refusing to start another");
+                eprintln!("[watch] Could not confirm game cleanup. No replacement was started.");
                 return Err(1);
             }
         }
         if watch_child::interrupted() {
+            eprintln!("[watch] Stopping...");
             return Ok(0);
         }
-        if note_snapshot(&mut previous, snapshot(&root, &policy), &mut pending) {
+        if note_snapshot(
+            &mut previous,
+            snapshot(&root, &policy),
+            &mut pending,
+            &mut changed_paths,
+        ) {
             continue;
         }
         match ManagedChild::spawn(&mut command, true) {
             Ok(running) => {
-                println!("malvado watch: running {}", entry.display());
+                let kind = if ever_started { "Restarted" } else { "Started" };
+                eprintln!(
+                    "[watch] {kind} game process: {}",
+                    entry.strip_prefix(&root).unwrap_or(&entry).display()
+                );
                 child = Some(running);
+                ever_started = true;
             }
-            Err(error) => eprintln!("malvado watch: cannot start game: {error}"),
+            Err(error) => {
+                eprintln!("[watch] Cannot spawn game process: {error}. Waiting for changes...")
+            }
         }
         // Edits during stop/start remain visible to the next polling pass.
-        note_snapshot(&mut previous, snapshot(&root, &policy), &mut pending);
+        note_snapshot(
+            &mut previous,
+            snapshot(&root, &policy),
+            &mut pending,
+            &mut changed_paths,
+        );
+    }
+}
+
+fn validation_state(has_game: bool) -> &'static str {
+    if has_game {
+        "Keeping current game. Waiting for changes..."
+    } else {
+        "Waiting for changes..."
     }
 }
 
@@ -206,10 +306,10 @@ fn resolve_generation(
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let manifest = manifest::Loaded::resolve_script(parent)?;
-        if let Some((_, language)) = &manifest {
-            if !matches!(language, Language::Lua) {
-                return Err("watch mode supports Lua only; this directory has a native manifest. Run it without --watch".to_owned());
-            }
+        if let Some((_, language)) = &manifest
+            && !matches!(language, Language::Lua)
+        {
+            return Err("watch mode supports Lua only; this directory has a native manifest. Run it without --watch".to_owned());
         }
         Ok((
             manifest.map(|(loaded, _)| loaded),
@@ -225,17 +325,17 @@ fn normalize_script(script: &Path) -> PathBuf {
     } else {
         std::env::current_dir().unwrap_or_default().join(script)
     };
-    if let Some(parent) = path.parent() {
-        if let Ok(parent) = fs::canonicalize(parent) {
-            return parent.join(path.file_name().unwrap_or_default());
-        }
+    if let Some(parent) = path.parent()
+        && let Ok(parent) = fs::canonicalize(parent)
+    {
+        return parent.join(path.file_name().unwrap_or_default());
     }
     path
 }
 
 fn policy_for(root: &Path, entry: &Path, loaded: Option<&manifest::Loaded>) -> WatchPolicy {
     let mut policy = WatchPolicy {
-        files: vec![entry.to_path_buf()],
+        files: vec![entry.to_path_buf(), root.join("malvado.toml")],
         directories: Vec::new(),
     };
     if let Some(directory) = loaded
@@ -243,7 +343,13 @@ fn policy_for(root: &Path, entry: &Path, loaded: Option<&manifest::Loaded>) -> W
         .and_then(|assets| assets.directory.as_deref())
     {
         let directory = root.join(directory);
-        if directory.starts_with(root) {
+        if directory.starts_with(root)
+            && !directory
+                .strip_prefix(root)
+                .unwrap_or(Path::new(".."))
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
             policy.directories.push(directory);
         }
     }
@@ -262,48 +368,59 @@ fn lua_sources(snapshot: &Snapshot, root: &Path, entry: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn check_generation(sdk: &Sdk, files: Vec<PathBuf>) -> bool {
+fn check_generation(sdk: &Sdk, files: Vec<PathBuf>) -> Result<bool, String> {
     for file in files {
         if watch_child::interrupted() {
-            return false;
+            return Ok(false);
         }
-        let Ok(file) = fs::canonicalize(file) else {
-            eprintln!("malvado watch: cannot access Lua source for syntax check");
-            return false;
+        let Ok(file) = fs::canonicalize(&file) else {
+            eprintln!("[watch] Cannot access Lua source: {}", file.display());
+            return Ok(false);
         };
         let mut command = sdk.runner();
         command
             .arg("--check-lua")
-            .arg(file)
+            .arg(&file)
             .arg("--watch-startup-gate")
             .stdout(Stdio::null());
         let mut check = match ManagedChild::spawn(&mut command, true) {
             Ok(check) => check,
             Err(error) => {
-                eprintln!("malvado watch: cannot start Lua syntax checker: {error}");
-                return false;
+                eprintln!("[watch] Cannot start Lua syntax checker: {error}");
+                return Ok(false);
             }
         };
-        match check.wait_bounded() {
+        match check.wait_checker_bounded(CHECK_TIMEOUT) {
             Ok(Some(status)) if status.success() => {}
-            Ok(Some(_)) => return false,
-            Ok(None) => return false,
-            Err(error) => {
-                eprintln!("malvado watch: Lua syntax checker failed: {error}");
-                return false;
+            Ok(Some(_)) => return Ok(false),
+            Ok(None) if watch_child::interrupted() => return Ok(false),
+            Ok(None) => {
+                eprintln!(
+                    "[watch] Lua syntax checker timed out after {} seconds: {}",
+                    CHECK_TIMEOUT.as_secs(),
+                    file.display()
+                );
+                return Ok(false);
             }
+            Err(error) => return Err(error.to_string()),
         }
     }
-    true
+    Ok(true)
 }
 
 fn note_snapshot(
     previous: &mut Snapshot,
     current: Snapshot,
     pending: &mut Option<Instant>,
+    changed_paths: &mut std::collections::BTreeSet<PathBuf>,
 ) -> bool {
     if *previous == current {
         return false;
+    }
+    for path in previous.keys().chain(current.keys()) {
+        if previous.get(path) != current.get(path) && changed_paths.len() < MAX_PENDING_PATHS {
+            changed_paths.insert(path.clone());
+        }
     }
     *previous = current;
     *pending = Some(Instant::now());
@@ -326,6 +443,83 @@ fn ignored_file(name: &[u8]) -> bool {
         .any(|suffix| name.ends_with(suffix))
         || (name.starts_with(b"#") && name.ends_with(b"#"))
         || name.starts_with(b".#")
+        || [
+            b".log".as_slice(),
+            b".sav",
+            b".save",
+            b".screenshot",
+            b".shot",
+        ]
+        .iter()
+        .any(|suffix| name.to_ascii_lowercase().ends_with(suffix))
+}
+
+fn always_excluded_directory(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b".git"
+            | b".hg"
+            | b".svn"
+            | b"tmp"
+            | b"temp"
+            | b"logs"
+            | b"saves"
+            | b"screenshots"
+            | b"output"
+            | b"outputs"
+            | b"out"
+    )
+}
+
+fn watched_asset_extension(name: &[u8]) -> bool {
+    let Some(index) = name.iter().rposition(|byte| *byte == b'.') else {
+        return false;
+    };
+    matches!(
+        name[index + 1..].to_ascii_lowercase().as_slice(),
+        b"lua"
+            | b"png"
+            | b"jpg"
+            | b"jpeg"
+            | b"bmp"
+            | b"gif"
+            | b"webp"
+            | b"svg"
+            | b"dds"
+            | b"tga"
+            | b"ogg"
+            | b"wav"
+            | b"mp3"
+            | b"flac"
+            | b"mid"
+            | b"midi"
+            | b"mp4"
+            | b"webm"
+            | b"ttf"
+            | b"otf"
+            | b"bin"
+            | b"dat"
+            | b"data"
+            | b"json"
+            | b"json5"
+            | b"txt"
+            | b"text"
+            | b"md"
+            | b"csv"
+            | b"tsv"
+            | b"xml"
+            | b"yaml"
+            | b"yml"
+            | b"ini"
+            | b"cfg"
+            | b"atlas"
+            | b"fnt"
+            | b"glsl"
+            | b"vert"
+            | b"frag"
+            | b"vs"
+            | b"fs"
+    )
 }
 
 fn snapshot(root: &Path, policy: &WatchPolicy) -> Snapshot {
@@ -333,7 +527,8 @@ fn snapshot(root: &Path, policy: &WatchPolicy) -> Snapshot {
     scan(root, root, 0, policy, &mut result);
     for path in &policy.files {
         if let Ok(metadata) = fs::symlink_metadata(path)
-            && (metadata.is_file() || crate::project::is_link(&metadata))
+            && metadata.is_file()
+            && !crate::project::is_link(&metadata)
             && let Some(stamp) = file_stamp(&metadata)
         {
             result.insert(path.strip_prefix(root).unwrap_or(path).to_path_buf(), stamp);
@@ -367,18 +562,21 @@ fn scan(root: &Path, directory: &Path, depth: u32, policy: &WatchPolicy, result:
             .directories
             .iter()
             .any(|asset| asset.starts_with(&path));
-        if (bytes.starts_with(b".") || ignored_file(bytes)) && !in_asset_tree && !on_asset_path {
+        if ignored_file(bytes) || (metadata.is_dir() && always_excluded_directory(bytes)) {
+            continue;
+        }
+        if bytes.starts_with(b".") && !in_asset_tree && !on_asset_path {
             continue;
         }
         if metadata.is_dir() {
-            let generated = matches!(bytes, b"build" | b"dist" | b"target" | b".git")
-                || bytes.starts_with(b"build-");
+            let generated =
+                matches!(bytes, b"build" | b"dist" | b"target") || bytes.starts_with(b"build-");
             if generated && !in_asset_tree && !on_asset_path {
                 continue;
             }
             scan(root, &path, depth + 1, policy, result);
         } else if metadata.is_file() {
-            if ignored_file(bytes) && !in_asset_tree {
+            if !in_asset_tree && !watched_asset_extension(bytes) {
                 continue;
             }
             if let Some(stamp) = file_stamp(&metadata) {
@@ -433,12 +631,16 @@ mod tests {
         fs::write(base.join("main.lua"), "return 1").unwrap();
         fs::write(base.join("src/module.lua"), "return 2").unwrap();
         fs::write(base.join("asset.png"), "asset").unwrap();
+        fs::write(base.join("level.json"), "{}").unwrap();
+        fs::write(base.join("notes.md"), "not watched").unwrap();
         fs::write(base.join("ignored.tmp"), "x").unwrap();
         fs::write(base.join("target/ignored.lua"), "bad").unwrap();
         fs::write(base.join("build-debug/ignored.lua"), "bad").unwrap();
         let before = snapshot(&base, &WatchPolicy::default());
         assert!(before.contains_key(Path::new("src/module.lua")));
         assert!(before.contains_key(Path::new("asset.png")));
+        assert!(before.contains_key(Path::new("level.json")));
+        assert!(before.contains_key(Path::new("notes.md")));
         assert!(!before.contains_key(Path::new("ignored.tmp")));
         assert!(!before.contains_key(Path::new("target/ignored.lua")));
         assert!(!before.contains_key(Path::new("build-debug/ignored.lua")));
@@ -456,6 +658,8 @@ mod tests {
         fs::create_dir_all(root.join("target/assets/.cache")).unwrap();
         fs::write(root.join("target/entry.lua"), "return 1").unwrap();
         fs::write(root.join("target/assets/picture.bin"), "img").unwrap();
+        fs::write(root.join("target/assets/rawdata"), "data").unwrap();
+        fs::write(root.join("target/assets/cache.tmp"), "temp").unwrap();
         let policy = WatchPolicy {
             files: vec![root.join("target/entry.lua")],
             directories: vec![root.join("target/assets")],
@@ -463,6 +667,8 @@ mod tests {
         let watched = snapshot(&root, &policy);
         assert!(watched.contains_key(Path::new("target/entry.lua")));
         assert!(watched.contains_key(Path::new("target/assets/picture.bin")));
+        assert!(watched.contains_key(Path::new("target/assets/rawdata")));
+        assert!(!watched.contains_key(Path::new("target/assets/cache.tmp")));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -475,11 +681,13 @@ mod tests {
         fs::write(root.join("main.lua"), "bad").unwrap();
         let mut baseline = snapshot(&root, &WatchPolicy::default());
         let mut pending = None;
+        let mut changed_paths = std::collections::BTreeSet::new();
         fs::write(root.join("main.lua"), "good").unwrap();
         assert!(note_snapshot(
             &mut baseline,
             snapshot(&root, &WatchPolicy::default()),
-            &mut pending
+            &mut pending,
+            &mut changed_paths,
         ));
         assert!(pending.is_some());
         fs::remove_dir_all(root).unwrap();

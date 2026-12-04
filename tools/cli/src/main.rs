@@ -352,28 +352,30 @@ fn run(
     launch(
         lua_launch_command(
             sdk,
-            startup_manifest.as_ref(),
-            directory,
-            script,
-            implicit,
-            headless,
-            debug,
-            log_level,
+            LaunchOptions {
+                startup_manifest: startup_manifest.as_ref(),
+                directory,
+                script,
+                implicit,
+                headless,
+                debug,
+                log_level,
+            },
         )
         .map_err(|error| fail(2, error))?,
     )
 }
 
-fn lua_launch_command(
-    sdk: &Sdk,
-    startup_manifest: Option<&manifest::Loaded>,
-    directory: Option<&Path>,
-    script: &Path,
-    implicit: bool,
-    headless: bool,
-    debug: Option<DebugSetting>,
-    log_level: Option<&str>,
-) -> Result<Command, String> {
+fn lua_launch_command(sdk: &Sdk, options: LaunchOptions<'_>) -> Result<Command, String> {
+    let LaunchOptions {
+        startup_manifest,
+        directory,
+        script,
+        implicit,
+        headless,
+        debug,
+        log_level,
+    } = options;
     let mut command = sdk.runner();
     if let Some(loaded) = &startup_manifest {
         let root = sdk::canonical_path(&loaded.root).map_err(|error| error.to_string())?;
@@ -416,6 +418,16 @@ fn lua_launch_command(
             .unwrap_or(script),
     );
     Ok(command)
+}
+
+pub(crate) struct LaunchOptions<'a> {
+    pub(crate) startup_manifest: Option<&'a manifest::Loaded>,
+    pub(crate) directory: Option<&'a Path>,
+    pub(crate) script: &'a Path,
+    pub(crate) implicit: bool,
+    pub(crate) headless: bool,
+    pub(crate) debug: Option<DebugSetting>,
+    pub(crate) log_level: Option<&'a str>,
 }
 
 fn explicit_script_manifest(script: &Path) -> Result<Option<manifest::Loaded>, i32> {

@@ -17,6 +17,13 @@ Two large sprites appear. The one on the right is rotated 45 degrees.
 Press Escape or close the window to exit. The ZIP includes the Apache 2.0
 license and credits for the original Malvado atlas assets.
 
+To restart the complete game after a watched source or asset change, use
+`malvado run --watch`. See the
+[CLI watch reference](https://github.com/jepemo/malvado/blob/main/docs/development/cli.md#command-name)
+for watched paths, excluded output folders and shutdown behavior. Watch mode
+does not hot-reload a sprite or preserve runtime state. The versioned site fixes
+the source revision when it is built.
+
 <!-- example -->
 
 ## Choose a graphic and an origin

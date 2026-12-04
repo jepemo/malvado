@@ -7,8 +7,9 @@ CLI console does not depend on these editing milestones.
 
 Status: planning. E0's standalone CLI watcher is implemented and locally
 verified with an installed SDK in headless mode. It is not a runtime editing
-service. E0.1 and E1–E7 below remain future milestones. Milestones are dependency
-units, not assigned releases, alphas or gates. Apply the
+service. E0.1 and E1–E7 below remain future milestones. E0.1's window-lifetime
+acceptance, including normal window close and idle behavior, is not implemented.
+Milestones are dependency units, not assigned releases, alphas or gates. Apply the
 [roadmap reevaluation rule](../README.md#promotion-into-a-release) before
 promoting each unit. The first 2.0 release gates remain unchanged.
 
@@ -70,7 +71,7 @@ The watcher polls/debounces files, handles Ctrl+C, and runs headless through the
 ordinary Lua runner when requested. Its exact source and asset scope and
 exclusions are documented in the [CLI reference](../../development/cli.md).
 
-## E0.1: window lifetime and iteration workflow
+## E0.1: window lifetime and iteration workflow — future
 
 - **Goal:** define how a useful windowed development session starts, stays
   responsive, and exits while the CLI supervises a game.

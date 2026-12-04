@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import argparse
+import errno
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -134,16 +135,19 @@ def check_watch(cli, work, env):
         with output.open(encoding="utf-8", errors="replace") as stream:
             return stream.read()
 
-    def wait_output(text, process, timeout=12):
+    def wait_fresh_output(text, offset, process, timeout=12):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             contents = read_output()
-            if text in contents:
+            if text in contents[offset:]:
                 return contents
             if process.poll() is not None:
-                raise RuntimeError(f"Watch exited before output {text!r}: {contents}")
+                raise RuntimeError(f"Watch exited before fresh output {text!r}: {contents}")
             time.sleep(0.03)
-        raise RuntimeError(f"Timed out waiting for output {text!r}: {read_output()}")
+        raise RuntimeError(f"Timed out waiting for fresh output {text!r}: {read_output()}")
+
+    def log_offset():
+        return len(read_output())
 
     def wait_marker_count(process, event, count, timeout=12):
         deadline = time.monotonic() + timeout
@@ -155,7 +159,7 @@ def check_watch(cli, work, env):
             time.sleep(0.03)
         raise RuntimeError(f"Timed out waiting for marker {event!r}: {read_output()}")
 
-    def game_source(label, module=True, asset_value="asset"):
+    def game_source(label, module=True):
         dependency = 'assert(require("nested.module") == "module")' if module else ""
         return f'''\
 local file = assert(io.open(os.getenv("WATCH_MARKER"), "a"))
@@ -163,6 +167,11 @@ local file = assert(io.open(os.getenv("WATCH_MARKER"), "a"))
 local asset = assert(io.open("assets/value.txt"))
 local value = asset:read("a")
 asset:close()
+for _, path in ipairs({{"game.log", "game.sav", "logs/runtime.log", "screenshots/frame.png"}}) do
+    local generated = assert(io.open(path, "a"))
+    generated:write("generated at startup\\n")
+    generated:close()
+end
 file:write("{label}:" .. value .. "\\n")
 file:close()
 while true do
@@ -187,6 +196,8 @@ end
     manifest.unlink()
     (project / "main.c").unlink()
     (project / "CMakeLists.txt").unlink()
+    for directory in ("logs", "screenshots"):
+        (project / directory).mkdir()
 
     own_console = False
     kernel = None
@@ -204,17 +215,28 @@ end
             **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
         )
     try:
-        wait_output("Lua syntax check failed", process)
+        wait_fresh_output("Lua syntax check failed", 0, process)
         entry(game_source("initial-recovered"))
         wait_event(process, "initial-recovered:asset")
         # A syntax error must not stop the running generation. Repairing the
         # imported module and editing the entry both start new generations.
         wait_for_runner(process, heartbeat)
+        # Generated runtime output must not trigger restarts.
+        before = marker.read_bytes()
+        time.sleep(0.7)
+        if marker.read_bytes() != before:
+            raise RuntimeError("Generated log, save, or screenshot output restarted the game")
+        diagnostic_offset = log_offset()
         write(imported, "function invalid(")
+        wait_fresh_output(f"Changed: {Path('nested/module.lua')}", diagnostic_offset, process)
+        wait_fresh_output("module.lua:1:", diagnostic_offset, process)
+        wait_fresh_output("Lua syntax check failed", diagnostic_offset, process)
         previous_heartbeat = heartbeat.read_bytes()
-        wait_output("Lua syntax check failed", process)
         if marker.read_text(encoding="utf-8").count("initial-recovered:asset\n") != 1:
             raise RuntimeError("A syntax error restarted or stopped the current game")
+        heartbeat_deadline = time.monotonic() + 3
+        while heartbeat.read_bytes() == previous_heartbeat and time.monotonic() < heartbeat_deadline:
+            time.sleep(0.03)
         if heartbeat.read_bytes() == previous_heartbeat:
             raise RuntimeError("The running game did not survive an imported Lua syntax error")
         previous_count = marker.read_text(encoding="utf-8").count("initial-recovered:asset\n")
@@ -228,6 +250,39 @@ end
             time.sleep(0.03)
         else:
             raise RuntimeError(f"Module-only repair did not restart game: {read_output()}")
+        time.sleep(0.7)  # Observe at least one debounce interval for an unexpected restart.
+        if marker.read_text(encoding="utf-8").count("initial-recovered:asset\n") != previous_count + 1:
+            raise RuntimeError(f"Module repair did not start exactly one game: {read_output()}")
+        if os.name == "posix":
+            # A FIFO lets the real syntax checker block without changing the SDK.
+            # Its writer can only open once the checker has begun to read.
+            diagnostic_offset = log_offset()
+            source.unlink()
+            os.mkfifo(source)
+            deadline = time.monotonic() + 4
+            while True:
+                try:
+                    writer = os.open(source, os.O_WRONLY | os.O_NONBLOCK)
+                    break
+                except OSError as error:
+                    if error.errno != errno.ENXIO or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.03)
+            try:
+                # Save a fresh entry while the old checker still holds the FIFO.
+                replacement = project / "main.lua.tmp"
+                write(replacement, game_source("saved-during-check"))
+                os.replace(replacement, source)
+                wait_fresh_output("Lua syntax checker timed out", diagnostic_offset, process)
+                try:
+                    os.write(writer, b"return {}\n")
+                except BrokenPipeError:
+                    pass
+                else:
+                    raise RuntimeError("The timed-out checker still holds the FIFO")
+                wait_event(process, "saved-during-check:asset")
+            finally:
+                os.close(writer)
         entry(game_source("entry-edit"))
         wait_event(process, "entry-edit:asset")
         # Replacing a complete file models an editor's atomic-save behavior.
@@ -244,14 +299,17 @@ end
         time.sleep(0.7)
         if marker.read_bytes() != before:
             raise RuntimeError("An editor temporary file restarted the game")
-        # A syntax error in the first generation must recover on a later edit.
+        diagnostic_offset = log_offset()
         entry("function invalid(")
-        wait_output("Lua syntax check failed", process)
+        wait_fresh_output("main.lua:1:", diagnostic_offset, process)
+        wait_fresh_output("Lua syntax check failed", diagnostic_offset, process)
         entry(game_source("syntax-recovered"))
         wait_event(process, "syntax-recovered:changed")
         # A runtime error ends only that game. The watcher remains available.
+        diagnostic_offset = log_offset()
         entry('error("watch runtime failure")')
-        wait_output("watch runtime failure", process)
+        wait_fresh_output("watch runtime failure", diagnostic_offset, process)
+        wait_fresh_output("exited with an error", diagnostic_offset, process)
         entry(game_source("runtime-recovered"))
         wait_event(process, "runtime-recovered:changed")
         # A valid added/renamed/removed Lua source changes the watched set.
@@ -308,6 +366,190 @@ return {}''')
                 except subprocess.TimeoutExpired:
                     process.kill()
             process.wait(timeout=5)
+        if os.name == "nt" and own_console:
+            kernel.FreeConsole()
+
+
+def check_watch_settings(cli, work, env):
+    project = work / "watch settings"
+    entry_dir = project / "nested" / "game"
+    asset_dir = project / "content" / "assets"
+    entry_dir.mkdir(parents=True)
+    asset_dir.mkdir(parents=True)
+    entry = entry_dir / "start.lua"
+    manifest = project / "malvado.toml"
+    events = work / "watch settings events.log"
+    heartbeat = work / "watch settings heartbeat"
+    settings_env = dict(env, SETTINGS_EVENTS=str(events), SETTINGS_HEARTBEAT=str(heartbeat))
+
+    def script(generation, expected_level, expected_layers):
+        layer_checks = "\n".join(
+            f'    assert(config.{layer} == {str(layer in expected_layers).lower()})'
+            for layer in ("fps", "stats", "colliders", "world", "bounds", "pivots", "process_ids")
+        )
+        return f'''\
+local mv = require("malvado")
+return {{init = function()
+    local config = mv.debug.config()
+{layer_checks}
+    assert(mv.log_level() == "{expected_level}")
+    local asset = assert(io.open(mv.get_assets_dir() .. "/marker.txt"))
+    assert(asset:read("a") == "configured asset")
+    asset:close()
+    mv.log("debug", "settings-debug-{generation}")
+    mv.log("warn", "settings-warn-{generation}")
+    local output = assert(io.open(os.getenv("SETTINGS_EVENTS"), "a"))
+    output:write("generation:{generation}\\n")
+    output:close()
+    local worker = mv.process(function()
+        while true do
+            local beat = assert(io.open(os.getenv("SETTINGS_HEARTBEAT"), "w"))
+            beat:write("{generation}:" .. tostring(os.clock()))
+            beat:close()
+            mv.frame()
+        end
+    end)
+    worker()
+end}}
+'''
+
+    write(asset_dir / "marker.txt", "configured asset")
+    write(manifest, '''\
+schema_version = 1
+[project]
+language = "lua"
+entry = "nested/game/start.lua"
+[assets]
+directory = "content/assets"
+[debug]
+fps = true
+[logging]
+level = "debug"
+''')
+    write(entry, script("manifest-default", "debug", {"fps"}))
+    output = work / "watch settings output.log"
+
+    def wait_text(path, text, process, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if path.exists() and text in path.read_text(encoding="utf-8", errors="replace"):
+                return
+            if process.poll() is not None:
+                raise RuntimeError(f"Watch settings exited before {text!r}: {read_log()}")
+            time.sleep(0.03)
+        raise RuntimeError(f"Timed out waiting for {text!r}: {read_log()}")
+
+    def read_log():
+        return output.read_text(encoding="utf-8", errors="replace") if output.exists() else ""
+
+    def run_watch(flags=()):
+        with output.open("w", encoding="utf-8") as log:
+            return subprocess.Popen(
+                [cli, "run", "--watch", "--headless", *flags, str(project)],
+                cwd=work, env=settings_env, stdout=log, stderr=subprocess.STDOUT,
+                **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
+            )
+
+    def stop(process):
+        if os.name == "nt":
+            process.send_signal(signal.CTRL_BREAK_EVENT)
+        else:
+            process.send_signal(signal.SIGINT)
+        if process.wait(timeout=12) != 0:
+            raise RuntimeError("Watch settings runner did not stop cleanly")
+
+    def assert_log(text, present):
+        found = text in read_log()
+        if found != present:
+            raise RuntimeError(f"Unexpected watched diagnostic {text!r}: {read_log()}")
+
+    own_console = False
+    kernel = None
+    if os.name == "nt":
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        own_console = kernel.GetConsoleCP() == 0
+        if own_console and not kernel.AllocConsole():
+            raise ctypes.WinError()
+    process = run_watch()
+    try:
+        wait_text(events, "generation:manifest-default", process)
+        wait_text(heartbeat, "manifest-default:", process)
+        assert_log("settings-debug-manifest-default", True)
+        assert_log("settings-warn-manifest-default", True)
+
+        # A bad manifest must retain the current process. Restoring it starts
+        # the edited generation with its new defaults.
+        previous = heartbeat.read_bytes()
+        write(manifest, "schema_version = [")
+        wait_text(output, "Project validation failed", process)
+        heartbeat_deadline = time.monotonic() + 3
+        while heartbeat.read_bytes() == previous and time.monotonic() < heartbeat_deadline:
+            time.sleep(0.03)
+        if heartbeat.read_bytes() == previous:
+            raise RuntimeError("Invalid manifest stopped the current watched game")
+        write(manifest, '''\
+schema_version = 1
+[project]
+language = "lua"
+entry = "nested/game/start.lua"
+[assets]
+directory = "content/assets"
+[debug]
+fps = false
+[logging]
+level = "warn"
+''')
+        write(entry, script("manifest-edited", "warn", set()))
+        wait_text(events, "generation:manifest-edited", process)
+        assert_log("settings-debug-manifest-edited", False)
+        assert_log("settings-warn-manifest-edited", True)
+    finally:
+        if process.poll() is None:
+            stop(process)
+
+    # CLI options override the manifest and apply again after each restart.
+    for flags, generation, level, fps, show_debug in (
+        (("--debug",), "cli-debug", "warn", {"fps", "stats", "colliders", "world"}, False),
+        (("--debug=fps",), "cli-debug-layer", "warn", {"fps"}, False),
+        (("--no-debug",), "cli-no-debug", "warn", set(), False),
+        (("--log-level=debug",), "cli-log", "debug", set(), True),
+    ):
+        write(entry, script(generation, level, fps))
+        process = run_watch(flags)
+        try:
+            wait_text(events, f"generation:{generation}", process)
+            assert_log(f"settings-debug-{generation}", show_debug)
+            assert_log(f"settings-warn-{generation}", True)
+            write(entry, script(generation + "-restart", level, fps))
+            wait_text(events, f"generation:{generation}-restart", process)
+            assert_log(f"settings-debug-{generation}-restart", show_debug)
+        finally:
+            if process.poll() is None:
+                stop(process)
+
+    # A standalone script path is resolved from its own directory, not cwd.
+    standalone = project / "standalone.lua"
+    standalone_marker = work / "standalone watched"
+    standalone_env = dict(settings_env, STANDALONE_MARKER=str(standalone_marker))
+    write(standalone, '''\
+local file = assert(io.open(os.getenv("STANDALONE_MARKER"), "a"))
+file:write("started\\n")
+file:close()
+while true do end
+''')
+    with output.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            [cli, "run", "--watch", "--headless", str(standalone)], cwd=work,
+            env=standalone_env, stdout=log, stderr=subprocess.STDOUT,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
+        )
+    try:
+        wait_text(standalone_marker, "started", process)
+    finally:
+        if process.poll() is None:
+            stop(process)
         if os.name == "nt" and own_console:
             kernel.FreeConsole()
 
@@ -1053,6 +1295,7 @@ def check_sdk(args, work):
     check_manifest(args, cli, work, env)
     check_log_levels(cli, project, work, env)
     check_debug_layer_mapping(cli, work, env)
+    check_watch_settings(cli, work, env)
 
     # Verify the installed CLI applies native-preset and layer overrides after startup options.
     for flags, expected in (

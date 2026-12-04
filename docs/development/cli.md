@@ -114,14 +114,28 @@ without a window.
 For a project, the watcher follows the selected Lua entry and project files,
 including Lua modules, plus the asset directory selected by the manifest. For a
 loose script, it follows that script and Lua files in its containing directory.
-It ignores symbolic links, hidden paths (except inside the selected asset tree),
-temporary/editor backup files, and generated `build`, `build-*`, `dist`,
-`target`, and `.git` directories unless they are part of the selected asset
-directory. It does not watch arbitrary external assets or Lua modules outside
-the watched root. Keep development inputs in the project or configured asset
-directory. Native C and Rust projects are not supported by `--watch`; run them
-without this option. This restarts the whole game process. It does not preserve
-runtime state or reload code in place.
+It tracks Lua sources, `malvado.toml`, and common image, sound, font, shader,
+and data formats (such as PNG, WAV, TTF, JSON, CSV, and plain text) inside the
+project root. An in-project `[assets].directory` also watches other formats
+and can include hidden paths and build directories. Elsewhere, hidden paths
+and `build`, `build-*`, `dist`, and `target` directories are skipped.
+
+The watcher skips symbolic links, version-control metadata, editor temporary
+files, logs, saves, and directories such as `logs`, `saves`, `screenshots`, and
+`output`. It cannot tell whether a PNG or JSON file is authored or generated.
+Put generated files in an excluded directory such as `output`. External assets
+and Lua modules can still load as usual, but edits outside the watched root do
+not trigger a restart. Native C and Rust projects do not support `--watch`.
+
+Each accepted change stops and starts the whole game process. Runtime state is
+not preserved and code is not reloaded in place. Syntax validation and project
+resolution happen before the current game is stopped; passing validation does
+not confirm that the new game initialized successfully. If the game exits,
+watch mode stays idle until a watched change. Closing a game window is not a
+watcher exit signal. Press Ctrl+C in the terminal to stop the game and watcher.
+The child receives a private startup-gate byte on stdin, then that pipe closes;
+stdin is not a watcher control channel. The Lua syntax checker has a five-second
+deadline per file.
 
 A native desktop build with Lua and the authoring CLI enabled requires Cargo
 and rustc. Run `cmake --install build --prefix /path/to/sdk` to install the
