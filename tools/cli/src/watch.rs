@@ -529,7 +529,7 @@ fn snapshot(root: &Path, policy: &WatchPolicy) -> Snapshot {
         if let Ok(metadata) = fs::symlink_metadata(path)
             && metadata.is_file()
             && !crate::project::is_link(&metadata)
-            && let Some(stamp) = file_stamp(&metadata)
+            && let Some(stamp) = file_stamp(path, &metadata)
         {
             result.insert(path.strip_prefix(root).unwrap_or(path).to_path_buf(), stamp);
         }
@@ -579,7 +579,7 @@ fn scan(root: &Path, directory: &Path, depth: u32, policy: &WatchPolicy, result:
             if !in_asset_tree && !watched_asset_extension(bytes) {
                 continue;
             }
-            if let Some(stamp) = file_stamp(&metadata) {
+            if let Some(stamp) = file_stamp(&path, &metadata) {
                 result.insert(
                     path.strip_prefix(root).unwrap_or(&path).to_path_buf(),
                     stamp,
@@ -589,7 +589,7 @@ fn scan(root: &Path, directory: &Path, depth: u32, policy: &WatchPolicy, result:
     }
 }
 
-fn file_stamp(metadata: &Metadata) -> Option<FileStamp> {
+fn file_stamp(_path: &Path, metadata: &Metadata) -> Option<FileStamp> {
     #[cfg(unix)]
     let (identity, changed) = {
         use std::os::unix::fs::MetadataExt;
@@ -602,7 +602,7 @@ fn file_stamp(metadata: &Metadata) -> Option<FileStamp> {
     let (identity, changed) = {
         use std::os::windows::fs::MetadataExt;
         (
-            0,
+            windows_file_identity(_path).unwrap_or_default(),
             u128::from(metadata.last_write_time())
                 ^ u128::from(metadata.creation_time()).rotate_left(64),
         )
@@ -615,6 +615,32 @@ fn file_stamp(metadata: &Metadata) -> Option<FileStamp> {
         identity,
         changed,
     })
+}
+
+#[cfg(windows)]
+fn windows_file_identity(path: &Path) -> Option<u128> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle,
+    };
+
+    // NTFS can give two different files identical times and sizes. Open a
+    // metadata-only handle so a same-size atomic replacement is still visible.
+    let file = fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
+        return None;
+    }
+    let info = unsafe { info.assume_init() };
+    Some(
+        (u128::from(info.dwVolumeSerialNumber) << 64)
+            | (u128::from(info.nFileIndexHigh) << 32)
+            | u128::from(info.nFileIndexLow),
+    )
 }
 
 #[cfg(test)]

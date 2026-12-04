@@ -174,10 +174,15 @@ for _, path in ipairs({{"game.log", "game.sav", "logs/runtime.log", "screenshots
 end
 file:write("{label}:" .. value .. "\\n")
 file:close()
+local last = -1
 while true do
-    local beat = assert(io.open(os.getenv("WATCH_HEARTBEAT"), "w"))
-    beat:write(tostring(os.clock()))
-    beat:close()
+    local now = os.clock()
+    if now - last >= 0.03 then
+        local beat = assert(io.open(os.getenv("WATCH_HEARTBEAT"), "a"))
+        beat:write("{label}\\n")
+        beat:close()
+        last = now
+    end
 end
 '''
 
@@ -231,14 +236,14 @@ end
         wait_fresh_output(f"Changed: {Path('nested/module.lua')}", diagnostic_offset, process)
         wait_fresh_output("module.lua:1:", diagnostic_offset, process)
         wait_fresh_output("Lua syntax check failed", diagnostic_offset, process)
-        previous_heartbeat = heartbeat.read_bytes()
+        previous_heartbeat = heartbeat.stat().st_size
         if marker.read_text(encoding="utf-8").count("initial-recovered:asset\n") != 1:
             raise RuntimeError("A syntax error restarted or stopped the current game")
         heartbeat_deadline = time.monotonic() + 3
-        while heartbeat.read_bytes() == previous_heartbeat and time.monotonic() < heartbeat_deadline:
+        while heartbeat.stat().st_size <= previous_heartbeat and time.monotonic() < heartbeat_deadline:
             time.sleep(0.03)
-        if heartbeat.read_bytes() == previous_heartbeat:
-            raise RuntimeError("The running game did not survive an imported Lua syntax error")
+        if heartbeat.stat().st_size <= previous_heartbeat:
+            raise RuntimeError(f"The running game did not survive an imported Lua syntax error: {read_output()}")
         previous_count = marker.read_text(encoding="utf-8").count("initial-recovered:asset\n")
         write(imported, 'return "module"')
         deadline = time.monotonic() + 12
@@ -402,10 +407,14 @@ return {{init = function()
     output:write("generation:{generation}\\n")
     output:close()
     local worker = mv.process(function()
+        local counter = 0
         while true do
-            local beat = assert(io.open(os.getenv("SETTINGS_HEARTBEAT"), "w"))
-            beat:write("{generation}:" .. tostring(os.clock()))
-            beat:close()
+            counter = counter + 1
+            if counter % 6 == 1 then
+                local beat = assert(io.open(os.getenv("SETTINGS_HEARTBEAT"), "a"))
+                beat:write("{generation}:" .. counter .. "\\n")
+                beat:close()
+            end
             mv.frame()
         end
     end)
@@ -481,14 +490,16 @@ level = "debug"
 
         # A bad manifest must retain the current process. Restoring it starts
         # the edited generation with its new defaults.
-        previous = heartbeat.read_bytes()
         write(manifest, "schema_version = [")
         wait_text(output, "Project validation failed", process)
+        previous = heartbeat.stat().st_size
         heartbeat_deadline = time.monotonic() + 3
-        while heartbeat.read_bytes() == previous and time.monotonic() < heartbeat_deadline:
+        while heartbeat.stat().st_size <= previous and time.monotonic() < heartbeat_deadline:
             time.sleep(0.03)
-        if heartbeat.read_bytes() == previous:
-            raise RuntimeError("Invalid manifest stopped the current watched game")
+        if heartbeat.stat().st_size <= previous or events.read_text().splitlines() != [
+            "generation:manifest-default"
+        ]:
+            raise RuntimeError(f"Invalid manifest did not preserve the game: {read_log()}")
         write(manifest, '''\
 schema_version = 1
 [project]
