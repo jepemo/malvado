@@ -44,6 +44,7 @@ Arguments:
 
 Options:
   --headless          Run without graphics (Lua only)
+  --watch             Restart Lua games when project files change
   --debug[=LAYERS]    Enable visual debugging (Lua only)
   --no-debug          Disable visual debugging (Lua only)
   --log-level <LEVEL> Set initial logging (Lua only); also --log-level=LEVEL

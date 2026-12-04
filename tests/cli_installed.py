@@ -103,6 +103,215 @@ end
             kernel.FreeConsole()
 
 
+def check_watch(cli, work, env):
+    project = work / "watch project"
+    outside = work / "watch markers"
+    project.mkdir()
+    outside.mkdir()
+    (project / "nested").mkdir()
+    (project / "assets").mkdir()
+    write(project / "assets" / "value.txt", "asset")
+    marker = outside / "events.log"
+    heartbeat = outside / "heartbeat"
+    output = outside / "watch.log"
+    source = project / "main.lua"
+    imported = project / "nested" / "module.lua"
+
+    def entry(text):
+        write(source, text)
+
+    def wait_event(process, event, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if marker.exists() and event in marker.read_text(encoding="utf-8"):
+                return
+            if process.poll() is not None:
+                raise RuntimeError(f"Watch exited before {event}: {process.returncode}; {read_output()}")
+            time.sleep(0.03)
+        raise RuntimeError(f"Timed out waiting for watch event: {event}; {read_output()}")
+
+    def read_output():
+        with output.open(encoding="utf-8", errors="replace") as stream:
+            return stream.read()
+
+    def wait_output(text, process, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            contents = read_output()
+            if text in contents:
+                return contents
+            if process.poll() is not None:
+                raise RuntimeError(f"Watch exited before output {text!r}: {contents}")
+            time.sleep(0.03)
+        raise RuntimeError(f"Timed out waiting for output {text!r}: {read_output()}")
+
+    def wait_marker_count(process, event, count, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if marker.exists() and marker.read_text(encoding="utf-8").count(event) > count:
+                return
+            if process.poll() is not None:
+                raise RuntimeError(f"Watch exited before marker {event!r}: {read_output()}")
+            time.sleep(0.03)
+        raise RuntimeError(f"Timed out waiting for marker {event!r}: {read_output()}")
+
+    def game_source(label, module=True, asset_value="asset"):
+        dependency = 'assert(require("nested.module") == "module")' if module else ""
+        return f'''\
+local file = assert(io.open(os.getenv("WATCH_MARKER"), "a"))
+{dependency}
+local asset = assert(io.open("assets/value.txt"))
+local value = asset:read("a")
+asset:close()
+file:write("{label}:" .. value .. "\\n")
+file:close()
+while true do
+    local beat = assert(io.open(os.getenv("WATCH_HEARTBEAT"), "w"))
+    beat:write(tostring(os.clock()))
+    beat:close()
+end
+'''
+
+    write(imported, 'return "module"')
+    entry("function invalid(")
+    watch_env = dict(env, WATCH_MARKER=str(marker))
+    watch_env["WATCH_HEARTBEAT"] = str(heartbeat)
+    manifest = project / "malvado.toml"
+    write(manifest, 'schema_version = 1\n[project]\nlanguage = "c"\n')
+    write(project / "main.c", "int main(void) { return 0; }\n")
+    write(project / "CMakeLists.txt", "project(native C)\n")
+    native = run(cli, "run", "--watch", "--headless", project, cwd=outside,
+                 env=watch_env, code=2)
+    if "--watch supports Lua only" not in native.stderr:
+        raise RuntimeError(f"Watch accepted a native project: {native.stderr}")
+    manifest.unlink()
+    (project / "main.c").unlink()
+    (project / "CMakeLists.txt").unlink()
+
+    own_console = False
+    kernel = None
+    if os.name == "nt":
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        own_console = kernel.GetConsoleCP() == 0
+        if own_console and not kernel.AllocConsole():
+            raise ctypes.WinError()
+    with output.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            [cli, "run", "--watch", "--headless", str(project)], cwd=outside,
+            env=watch_env, stdout=log, stderr=subprocess.STDOUT,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
+        )
+    try:
+        wait_output("Lua syntax check failed", process)
+        entry(game_source("initial-recovered"))
+        wait_event(process, "initial-recovered:asset")
+        # A syntax error must not stop the running generation. Repairing the
+        # imported module and editing the entry both start new generations.
+        wait_for_runner(process, heartbeat)
+        write(imported, "function invalid(")
+        previous_heartbeat = heartbeat.read_bytes()
+        wait_output("Lua syntax check failed", process)
+        if marker.read_text(encoding="utf-8").count("initial-recovered:asset\n") != 1:
+            raise RuntimeError("A syntax error restarted or stopped the current game")
+        if heartbeat.read_bytes() == previous_heartbeat:
+            raise RuntimeError("The running game did not survive an imported Lua syntax error")
+        previous_count = marker.read_text(encoding="utf-8").count("initial-recovered:asset\n")
+        write(imported, 'return "module"')
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            if marker.read_text(encoding="utf-8").count("initial-recovered:asset\n") > previous_count:
+                break
+            if process.poll() is not None:
+                raise RuntimeError(f"Watch exited after module repair: {read_output()}")
+            time.sleep(0.03)
+        else:
+            raise RuntimeError(f"Module-only repair did not restart game: {read_output()}")
+        entry(game_source("entry-edit"))
+        wait_event(process, "entry-edit:asset")
+        # Replacing a complete file models an editor's atomic-save behavior.
+        temporary = project / "main.lua.tmp"
+        write(temporary, game_source("atomic-save"))
+        os.replace(temporary, source)
+        wait_event(process, "atomic-save:asset")
+        # An asset-only edit starts a new generation without changing Lua.
+        write(project / "assets" / "value.txt", "changed")
+        wait_event(process, "atomic-save:changed")
+        # Editor scratch files are excluded from the watched set.
+        before = marker.read_bytes()
+        write(project / "nested" / "draft.lua.tmp", "invalid")
+        time.sleep(0.7)
+        if marker.read_bytes() != before:
+            raise RuntimeError("An editor temporary file restarted the game")
+        # A syntax error in the first generation must recover on a later edit.
+        entry("function invalid(")
+        wait_output("Lua syntax check failed", process)
+        entry(game_source("syntax-recovered"))
+        wait_event(process, "syntax-recovered:changed")
+        # A runtime error ends only that game. The watcher remains available.
+        entry('error("watch runtime failure")')
+        wait_output("watch runtime failure", process)
+        entry(game_source("runtime-recovered"))
+        wait_event(process, "runtime-recovered:changed")
+        # A valid added/renamed/removed Lua source changes the watched set.
+        extra = project / "nested" / "extra.lua"
+        previous_count = marker.read_text(encoding="utf-8").count("runtime-recovered:changed\n")
+        write(extra, 'return "extra"')
+        wait_marker_count(process, "runtime-recovered:changed\n", previous_count)
+        renamed = project / "nested" / "renamed.lua"
+        previous_count = marker.read_text(encoding="utf-8").count("runtime-recovered:changed\n")
+        extra.rename(renamed)
+        wait_marker_count(process, "runtime-recovered:changed\n", previous_count)
+        renamed.unlink()
+        previous_count = marker.read_text(encoding="utf-8").count("runtime-recovered:changed\n")
+        wait_marker_count(process, "runtime-recovered:changed\n", previous_count)
+        # Multiple quick writes should settle on the final generation.
+        entry(game_source("coalesce-old"))
+        time.sleep(0.03)
+        entry(game_source("coalesce-final"))
+        wait_event(process, "coalesce-final:changed")
+        if "coalesce-old:changed\n" in marker.read_text(encoding="utf-8"):
+            raise RuntimeError("Rapid writes launched an intermediate generation")
+        entry('''local file = assert(io.open(os.getenv("WATCH_MARKER"), "a"))
+file:write("natural-exit\\n")
+file:close()
+return {}''')
+        wait_event(process, "natural-exit")
+        time.sleep(0.7)
+        if marker.read_text(encoding="utf-8").count("natural-exit\n") != 1:
+            raise RuntimeError("A naturally exited game restarted without a source change")
+        entry(game_source("interrupt-active"))
+        wait_event(process, "interrupt-active:changed")
+        if os.name == "nt":
+            process.send_signal(signal.CTRL_BREAK_EVENT)
+        else:
+            process.send_signal(signal.SIGINT)
+        if process.wait(timeout=12) != 0:
+            raise RuntimeError("The watch runner did not exit cleanly on interruption")
+        before = heartbeat.read_bytes()
+        time.sleep(0.4)
+        if heartbeat.read_bytes() != before:
+            raise RuntimeError("The watched game survived runner interruption")
+    finally:
+        if process.poll() is None:
+            if os.name == "nt":
+                process.send_signal(signal.CTRL_BREAK_EVENT)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+            else:
+                process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+            process.wait(timeout=5)
+        if os.name == "nt" and own_console:
+            kernel.FreeConsole()
+
+
 def check_scaffolding(args, work, sdk, cli, env):
     project = work / "Jeu café"
     explicit = work / "Explicit Lua"
@@ -944,6 +1153,7 @@ mv.start(function() end)
         check_interruption(cli, project, env)
     elif os.name == "nt":
         check_windows_interruption(cli, project, env)
+    check_watch(cli, work, env)
     if args.graphics:
         write(project / "main.lua", """
 local mv = require("malvado")

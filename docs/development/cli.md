@@ -97,7 +97,31 @@ native `MV_DEBUG_DEFAULT` is the C activation preset, not a Lua export. The CLI 
 options. This forwarding is private to the development Lua companion. Exported
 games do not read these CLI options. C and Rust projects reject either option;
 configure their debug layers in game code (`mv_debug_set` or
-`Game::set_debug`). The CLI does not currently provide file watching or restart.
+`Game::set_debug`).
+
+`malvado run --watch [PATH]` is available for Lua development. It watches a
+project or loose Lua script, checks changed Lua files for syntax errors, and
+restarts the game after a valid change. The watcher polls every 100 ms and
+debounces changes for 200 ms. It keeps the current game running if syntax
+validation or project resolution fails. A game that exits is not restarted
+until a later watched change. Ctrl+C stops the game and exits the watcher.
+Without `--headless`, the watched game opens its normal window; with
+`--headless`, it uses the ordinary headless Lua runner. The watcher itself does
+not use stdin as a control channel; the child gets a private startup-gate byte
+on stdin, then that pipe closes. Use `--headless` only for games that can run
+without a window.
+
+For a project, the watcher follows the selected Lua entry and project files,
+including Lua modules, plus the asset directory selected by the manifest. For a
+loose script, it follows that script and Lua files in its containing directory.
+It ignores symbolic links, hidden paths (except inside the selected asset tree),
+temporary/editor backup files, and generated `build`, `build-*`, `dist`,
+`target`, and `.git` directories unless they are part of the selected asset
+directory. It does not watch arbitrary external assets or Lua modules outside
+the watched root. Keep development inputs in the project or configured asset
+directory. Native C and Rust projects are not supported by `--watch`; run them
+without this option. This restarts the whole game process. It does not preserve
+runtime state or reload code in place.
 
 A native desktop build with Lua and the authoring CLI enabled requires Cargo
 and rustc. Run `cmake --install build --prefix /path/to/sdk` to install the

@@ -5,10 +5,10 @@ inventory. Live editing can reuse the local opt-in [DBG3 protocol](runtime-proto
 through [DBG6 GUI integration](diagnostics.md#dbg6--gui-integration). The DBG3
 CLI console does not depend on these editing milestones.
 
-Status: future planning only. No external runtime service, editor transport,
-scene format or reload API is implemented by this proposal. Existing runner
-hooks do not provide a general external editing service. Milestones below are
-dependency units, not assigned alpha or minor versions. Apply the
+Status: planning. E0's standalone CLI watcher is implemented and locally
+verified with an installed SDK in headless mode. It is not a runtime editing
+service. E0.1 and E1–E7 below remain future milestones. Milestones are dependency
+units, not assigned releases, alphas or gates. Apply the
 [roadmap reevaluation rule](../README.md#promotion-into-a-release) before
 promoting each unit. The first 2.0 release gates remain unchanged.
 
@@ -59,27 +59,62 @@ saved into a scene. A terminated managed instance can have no live association;
 restarting it must be an explicit policy, not accidental resurrection on every
 file event. Scene membership does not create a special process parent.
 
-## E0: independent CLI/runtime proof (#85)
+## E0: independent CLI/runtime proof (#85) — implemented
 
-E0 is a bounded proof that a command-line client can launch a separate game,
-capture logs and exit status, and use an opt-in read-only runtime connection
-without requiring malvado-gui. It is independent of the GUI toolkit and G0
-prototype. Keep it small: establish the process/session boundary, client
-responsiveness when the game is slow or exits, and copied read-only state. It
-does not deliver property mutation, scene editing or code reload. Check the
-exact #85 scope and acceptance criteria before promotion.
+E0 is a standalone CLI watcher: `malvado run --watch [PATH]` launches a separate
+Lua game, checks Lua syntax before replacing a running game, and waits for later
+changes after a failed validation or game exit. Locally verified with a real
+headless installed SDK. It does not provide external runtime connection,
+read-only inspection, property mutation, scene editing or in-place code reload.
+The watcher polls/debounces files, handles Ctrl+C, and runs headless through the
+ordinary Lua runner when requested. Its exact source and asset scope and
+exclusions are documented in the [CLI reference](../../development/cli.md).
 
-The future watcher work in #85 should forward any selected run log level on
-each restart. The current CLI setting applies only to its current run; this
-handoff does not implement watching or restart behavior.
+## E0.1: window lifetime and iteration workflow
+
+- **Goal:** define how a useful windowed development session starts, stays
+  responsive, and exits while the CLI supervises a game.
+- **Workflow:** launch from the CLI, make and save a source or in-project asset
+  edit, observe a clean full restart, then stop from the terminal with Ctrl+C.
+  Headless mode remains available for games that do not need a window.
+- **Dependencies:** E0 process supervision and installed SDK behavior; platform
+  window lifecycle and child cleanup must be verified before expanding the
+  workflow.
+- **Boundaries:** do not promise preserved game state, live mutation, an editor
+  connection or a universal window manager. Do not equate stdin with the
+  watcher control channel: the child receives a private startup-gate byte and
+  then stdin closes. Keep Ctrl+C as the explicit terminal exit path.
+- **Acceptance:** demonstrate repeated save/restart, syntax-failure recovery,
+  normal window close, Ctrl+C cleanup, and headless operation using the installed
+  SDK on supported hosts. Confirm that no child remains after exit.
+- **Open questions:** should closing the game window end watch mode or leave it
+  idle for the next edit? Which platform-specific close behavior is required?
+  What is the desired log-level forwarding behavior on each restart?
+
+## Future shared development interface (optional)
+
+An optional local CLI/GUI/MCP interface could share a bounded set of operations:
+`list_processes`, `get_process`, `get_property`, `set_property`, `pause`,
+`resume`, `step`, `screenshot`, and `reload_image`. This is a proposal, not an
+implemented public API. Define session/process identity and stale-handle errors;
+bound payloads and operation limits; version the protocol; require explicit
+local opt-in; enforce owner-thread execution; and provide no arbitrary code
+evaluation or remote default. Keep export/runtime distribution disabled unless
+an operator deliberately enables a development build. An inspection/change
+workflow should inspect a process, change its position, capture a screenshot,
+then persist the intended value in source. Runtime changes are not source saves.
+
+A small interface spike may follow E0 and E1, only after the inspection and
+validated-edit contracts exist. It should test those operations and ownership
+boundaries, not commit to a transport or MCP API.
 
 ## E1: live inspection and built-in property editing
 
-- **Goal:** inspect a running game, then change an actor's position while paused
-  without restart.
+- **Goal:** inspect a running game, validate process edits, pause it and step
+  ticks without restart.
 - **Scope:** begin read-only with process tree, logs, identity/type/status and
-  common properties; add a small set of validated edits only after read-only
-  snapshots and session identity are reliable. Candidate properties include
+  common properties; add a small set of validated edits and pause/step controls
+  only after read-only snapshots and session identity are reliable. Candidate properties include
   x/y/z, angle, size/scale, graph and existing selection
   fields. Explicitly distinguish writable properties from read-only identity,
   ownership and diagnostic data. Status changes use lifecycle operations.
@@ -87,14 +122,16 @@ handoff does not implement watching or restart behavior.
   runner safe points. Investigate reusing the local opt-in diagnostics channel;
   transport, schema and public names remain undecided. Conceptual operations are
   list_processes, get_process, get_property and set_property.
-- **Behavior:** malvado-gui first displays copied, age-marked snapshots and logs.
+- **Behavior:** a client first displays copied, age-marked snapshots and logs.
   For edits it sends a bounded request to the runtime owner thread. Pausing
   stops simulation ticks while control requests remain serviceable. Validate
   current session/liveness and return the accepted value or a useful error.
   Resource-valued graph edits resolve valid resources, not arbitrary pointers.
 - **Acceptance:** edit position, angle, graph and scale on C/Lua/Rust actors;
   verify frozen/paused visibility and native readback, invalid/dead/foreign keys,
-  readonly rejection and an unchanged process identity. Measure snapshot/command
+  readonly rejection and an unchanged process identity. Verify pause prevents
+  ticks while control operations remain responsive, and step advances exactly
+  the documented tick count. Measure snapshot/command
   overhead with a useful process count; do not copy entire language heaps.
 - **Non-goals:** arbitrary VM evaluation, raw Rust/C field access, remote service,
   code reload or a second object model.
@@ -114,7 +151,9 @@ separate explicit rule. Never access Lua or process memory from a UI/watch threa
   code reload independent. Add atlas/animation or other asset families separately.
 - **Dependencies:** development asset provenance, current immutable image/graph
   ownership, renderer-safe replacement and diagnostics from E1 where useful.
-- **Behavior:** load and validate a candidate before replacing references. Prefer
+- **Behavior:** load and validate a candidate before replacing references. If
+  loading or validation fails, keep the existing resource and all its references
+  unchanged. Prefer
   stable logical asset identity while native backing objects may change. Current
   immutable resources must not silently acquire incompatible mutation semantics.
 - **Acceptance:** multiple processes see a valid replacement and keep their PIDs;
@@ -224,6 +263,18 @@ association changes. Define restart/unload handling to avoid duplicated survivor
 - **Open questions:** dependency tracking, dynamic instances of affected types,
   shared modules, opt-out rules, restart sequencing and candidate isolation.
 
+Selective restart is not a simple replacement operation. Define what happens to
+multiple instances of an edited definition; authored initial values versus
+current runtime values; owned and detached children; public handles; queued
+mailboxes/messages; referenced resources; shared modules; and side effects during
+candidate loading or restart. Failures after old instances stop cannot restore
+their suspended executions. Lua coroutines are suspended at scheduler yield
+points; updating a function definition does not rewrite the saved coroutine
+stack or its local variables. Do not describe E5 as coroutine migration.
+Arbitrary stack migration is a separate research problem. Dynamic native-code
+reuse also needs research into module lifetime, allocator/destructor ownership,
+ABI and type-layout changes; it is not implied by E5.
+
 Separate definition validation from registration commit and destructive restart.
 Executing candidate Lua can have side effects; define a restricted registration
 contract or state the rollback boundary. A failure after old instances terminate
@@ -282,7 +333,7 @@ need cycle, identity, ownership, resource-path and override rules. Promotion of 
 dynamic process into authored data must be an explicit user operation. Neither
 capability selects a prefab schema or introduces a node hierarchy today.
 
-## Scheduling and first useful malvado-gui editor
+## Scheduling and first useful editor
 
 E1 and E2 can deliver independent useful development tools. E3 adds authored
 levels; E4 adds incremental editing. Together these form a useful first live scene
@@ -290,8 +341,9 @@ editor without code reload. E6 can move ahead of E3 for a concrete inexpensive
 property need. E5 and Rust rebuild/restart can follow independently; advanced
 native reload and prefabs remain long-term research.
 
-Group or split these units into small future feature alphas only when scheduled.
-There is no one-phase/one-version requirement and no additional 2.0 release gate.
+Keep E0–E7 as separate dependency units. Group or split them only when a human
+assigns delivery scope. There is no one-phase/one-release requirement and no
+additional 2.0 release gate.
 All promoted work needs C/Lua/Rust behavior where applicable, lifecycle/resource
 checks and relevant supported-platform automation. Later effects, shader reload
 and spatial attachment inspectors consume these foundations; they do not block
