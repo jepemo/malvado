@@ -113,6 +113,19 @@ malvado run
 The window should display **Hello from my game!**. Try changing `x` from
 `40` to `120` to move the greeting to the right.
 
+For faster Lua iteration, use `malvado run --watch`. Save a valid edit to
+restart the game automatically. A syntax error leaves the current game running;
+fix and save again to retry. The watcher restarts the whole game, so runtime
+positions and other state reset. Press **Ctrl+C** in the terminal to stop the
+game and watcher. `malvado run --watch --headless` is available for games that
+do not need a window.
+
+The watcher monitors project Lua files and the manifest-selected asset
+directory. A loose script watches its file and Lua files in its directory.
+It does not follow links or monitor arbitrary external assets/modules. See the
+[CLI reference](https://github.com/jepemo/malvado/blob/main/docs/development/cli.md#command-name)
+for the exact watch scope.
+
 ### Read the starter
 
 The Lua runner opens `main.lua`. The script returns a table with the window

@@ -97,7 +97,45 @@ native `MV_DEBUG_DEFAULT` is the C activation preset, not a Lua export. The CLI 
 options. This forwarding is private to the development Lua companion. Exported
 games do not read these CLI options. C and Rust projects reject either option;
 configure their debug layers in game code (`mv_debug_set` or
-`Game::set_debug`). The CLI does not currently provide file watching or restart.
+`Game::set_debug`).
+
+`malvado run --watch [PATH]` is available for Lua development. It watches a
+project or loose Lua script, checks changed Lua files for syntax errors, and
+restarts the game after a valid change. The watcher polls every 100 ms and
+debounces changes for 200 ms. It keeps the current game running if syntax
+validation or project resolution fails. A game that exits is not restarted
+until a later watched change. Ctrl+C stops the game and exits the watcher.
+Without `--headless`, the watched game opens its normal window; with
+`--headless`, it uses the ordinary headless Lua runner. The watcher itself does
+not use stdin as a control channel; the child gets a private startup-gate byte
+on stdin, then that pipe closes. Use `--headless` only for games that can run
+without a window.
+
+For a project, the watcher follows the selected Lua entry and project files,
+including Lua modules, plus the asset directory selected by the manifest. For a
+loose script, it follows that script and Lua files in its containing directory.
+It tracks Lua sources, `malvado.toml`, and common image, sound, font, shader,
+and data formats (such as PNG, FPG, WAV, TTF, JSON, CSV, and plain text) inside the
+project root. An in-project `[assets].directory` also watches other formats
+and can include hidden paths and build directories. Elsewhere, hidden paths
+and `build`, `build-*`, `dist`, and `target` directories are skipped.
+
+The watcher skips symbolic links, version-control metadata, editor temporary
+files, logs, saves, and directories such as `logs`, `saves`, `screenshots`, and
+`output`. It cannot tell whether a PNG or JSON file is authored or generated.
+Put generated files in an excluded directory such as `output`. External assets
+and Lua modules can still load as usual, but edits outside the watched root do
+not trigger a restart. Native C and Rust projects do not support `--watch`.
+
+Each accepted change stops and starts the whole game process. Runtime state is
+not preserved and code is not reloaded in place. Syntax validation and project
+resolution happen before the current game is stopped; passing validation does
+not confirm that the new game initialized successfully. If the game exits,
+watch mode stays idle until a watched change. Closing a game window is not a
+watcher exit signal. Press Ctrl+C in the terminal to stop the game and watcher.
+The child receives a private startup-gate byte on stdin, then that pipe closes;
+stdin is not a watcher control channel. The Lua syntax checker has a five-second
+deadline per file.
 
 A native desktop build with Lua and the authoring CLI enabled requires Cargo
 and rustc. Run `cmake --install build --prefix /path/to/sdk` to install the

@@ -14,9 +14,43 @@ requires the Unicode-3.0 license, included below. memchr is available under
 Unlicense or MIT; this distribution selects MIT. winnow 0.7.15 is available
 under MIT terms.
 
-The crates above that declare Apache-2.0 OR MIT or MIT OR Apache-2.0 are
-distributed here under MIT. The Apache-2.0 text is available in the
+The following locked crates were added for CLI process watching. The named
+Windows target crates are included because they are part of the locked
+windows-sys dependency tree, even when they are not built on this host:
+
+bitflags 2.13.2, cfg-if 1.0.5, libc 0.2.191, windows-link 0.2.1,
+windows-sys 0.59.0 and 0.61.2, windows-targets 0.52.6,
+windows_aarch64_gnullvm 0.52.6, windows_aarch64_msvc 0.52.6,
+windows_i686_gnu 0.52.6, windows_i686_gnullvm 0.52.6,
+windows_i686_msvc 0.52.6, windows_x86_64_gnu 0.52.6,
+windows_x86_64_gnullvm 0.52.6, and windows_x86_64_msvc 0.52.6
+are available under MIT terms. Their license files also offer Apache-2.0;
+this distribution selects MIT. The Apache-2.0 text is available in the
 repository's root LICENSE file.
+
+cfg_aliases 0.2.2 and nix 0.32.0 are available under MIT terms.
+block2 0.6.2, objc2 0.6.5 and objc2-encode 4.1.0 are available under MIT
+terms. dispatch2 0.3.1 is available under Zlib, Apache-2.0 or MIT terms;
+this distribution selects MIT. ctrlc 3.5.3 is available under MIT or
+Apache-2.0 terms; this distribution selects MIT.
+
+Copyright notices from the added crate license files and package metadata:
+
+Copyright (c) 2014 The Rust Project Developers (bitflags)
+Copyright (c) 2014 Alex Crichton (cfg-if)
+Copyright (c) 2020 Katharos Technology (cfg_aliases)
+Copyright (c) The Rust Project Developers (libc)
+Copyright (c) 2015 Carl Lerche + nix-rust Authors (nix)
+Copyright (c) Microsoft Corporation (windows-link, windows-sys,
+windows-targets and architecture target crates)
+Copyright Mads Marquart and contributors (block2, dispatch2, objc2,
+objc2-encode)
+Copyright 2017 CtrlC developers (ctrlc)
+
+The MIT notice below applies to the selected MIT-licensed crates above and
+the added crates. Their copyright holders are listed here and in the
+corresponding package license files. The existing Unicode License V3 notice
+for unicode-ident remains below.
 
 MIT License
 -----------

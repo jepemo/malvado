@@ -35,6 +35,19 @@ int main(int argc, char **argv) {
         argv += 2;
         argc -= 2;
     }
+    /* A watch-only gate lets the CLI attach the process to its lifetime group
+       before user Lua can execute. Normal launches do not use this option. */
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--watch-startup-gate") == 0) {
+            if (fgetc(stdin) != '1') {
+                fprintf(stderr, "malvado: watch startup gate failed\n");
+                return 1;
+            }
+            memmove(&argv[i], &argv[i + 1], (size_t)(argc - i) * sizeof(*argv));
+            --argc;
+            break;
+        }
+    }
     if (argc == 3 && strcmp(argv[1], "--check-lua") == 0)
         return malvado_check_lua_script(argv[2]);
 #endif

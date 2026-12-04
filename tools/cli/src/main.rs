@@ -10,6 +10,8 @@ mod native;
 mod project;
 mod publication;
 mod sdk;
+mod watch;
+mod watch_child;
 
 use std::env;
 use std::ffi::OsString;
@@ -37,6 +39,7 @@ enum Request {
     Build(Option<PathBuf>),
     Run {
         path: Option<PathBuf>,
+        watch: bool,
         headless: bool,
         debug: Option<DebugSetting>,
         log_level: Option<&'static str>,
@@ -68,6 +71,13 @@ impl Request {
     }
 
     fn parse_other(args: &[OsString]) -> Option<Self> {
+        if matches!(
+            args.first().and_then(|arg| arg.to_str()),
+            Some("build" | "check")
+        ) && args.iter().any(|arg| arg == "--watch")
+        {
+            return None;
+        }
         match args {
             [flag] if flag == "--version" || flag == "-V" => Some(Self::Version),
             [command] if command == "doctor" => Some(Self::Doctor),
@@ -129,6 +139,7 @@ impl Request {
 
     fn run_request(options: &[OsString]) -> Result<Self, ParseError> {
         let mut path = None;
+        let mut watch = false;
         let mut headless = false;
         let mut debug = None;
         let mut debug_seen = false;
@@ -137,7 +148,9 @@ impl Request {
         let mut index = 0;
         while index < options.len() {
             let option = &options[index];
-            if option == "--headless" && !headless {
+            if option == "--watch" && !watch {
+                watch = true;
+            } else if option == "--headless" && !headless {
                 headless = true;
             } else if option == "--no-debug" && !debug_seen {
                 debug = Some(DebugSetting::Clear);
@@ -208,6 +221,7 @@ impl Request {
         }
         Ok(Self::Run {
             path,
+            watch,
             headless,
             debug,
             log_level,
@@ -258,6 +272,7 @@ fn build_rust(sdk: &Sdk, directory: &Path, action: cargo_project::Action) -> Res
 fn run(
     sdk: &Sdk,
     path: Option<PathBuf>,
+    watch: bool,
     headless: bool,
     debug: Option<DebugSetting>,
     log_level: Option<&str>,
@@ -269,6 +284,24 @@ fn run(
     } else {
         (None, path.as_path())
     };
+    if watch {
+        let project_root = directory.map(Path::to_path_buf).unwrap_or_else(|| {
+            script
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+                .to_path_buf()
+        });
+        return watch::run(
+            sdk,
+            &project_root,
+            script,
+            directory.is_some() || implicit,
+            headless,
+            debug,
+            log_level,
+        );
+    }
     let startup_manifest = if let Some(root) =
         directory.or_else(|| implicit.then(|| Path::new(".")))
     {
@@ -316,9 +349,36 @@ fn run(
     } else {
         explicit_script_manifest(script)?
     };
+    launch(
+        lua_launch_command(
+            sdk,
+            LaunchOptions {
+                startup_manifest: startup_manifest.as_ref(),
+                directory,
+                script,
+                implicit,
+                headless,
+                debug,
+                log_level,
+            },
+        )
+        .map_err(|error| fail(2, error))?,
+    )
+}
+
+fn lua_launch_command(sdk: &Sdk, options: LaunchOptions<'_>) -> Result<Command, String> {
+    let LaunchOptions {
+        startup_manifest,
+        directory,
+        script,
+        implicit,
+        headless,
+        debug,
+        log_level,
+    } = options;
     let mut command = sdk.runner();
     if let Some(loaded) = &startup_manifest {
-        let root = sdk::canonical_path(&loaded.root).map_err(|error| fail(2, error))?;
+        let root = sdk::canonical_path(&loaded.root).map_err(|error| error.to_string())?;
         let mut argument = OsString::from("--project-root=");
         argument.push(root);
         command.arg(argument);
@@ -357,7 +417,17 @@ fn run(
             .filter(|_| directory.is_some() || implicit)
             .unwrap_or(script),
     );
-    launch(command)
+    Ok(command)
+}
+
+pub(crate) struct LaunchOptions<'a> {
+    pub(crate) startup_manifest: Option<&'a manifest::Loaded>,
+    pub(crate) directory: Option<&'a Path>,
+    pub(crate) script: &'a Path,
+    pub(crate) implicit: bool,
+    pub(crate) headless: bool,
+    pub(crate) debug: Option<DebugSetting>,
+    pub(crate) log_level: Option<&'a str>,
 }
 
 fn explicit_script_manifest(script: &Path) -> Result<Option<manifest::Loaded>, i32> {
@@ -634,12 +704,13 @@ fn execute(request: Request) -> Result<i32, i32> {
         }
         Request::Run {
             path,
+            watch,
             headless,
             debug,
             log_level,
         } => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
-            return run(&sdk, path, headless, debug, log_level);
+            return run(&sdk, path, watch, headless, debug, log_level);
         }
         Request::Check(path) => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
@@ -779,7 +850,7 @@ mod tests {
         }
         assert!(matches!(
             Request::parse(&args(&["run", "--headless", "--debug=fps", "--log-level", "info", "my game/main.lua"])),
-            Ok(Request::Run { path: Some(path), headless: true, debug: Some(DebugSetting::Mask(1)), log_level: Some("info") }) if path == Path::new("my game/main.lua")
+            Ok(Request::Run { path: Some(path), headless: true, debug: Some(DebugSetting::Mask(1)), log_level: Some("info"), .. }) if path == Path::new("my game/main.lua")
         ));
         for invalid in [
             args(&["run", "--log-level"]),
@@ -827,5 +898,14 @@ mod tests {
                 Ok(Request::Check(Some(path))) if path == PathBuf::from(format!("./{form}"))
             ));
         }
+    }
+
+    #[test]
+    fn run_watch_flag_is_unique_and_keeps_path() {
+        assert!(matches!(Request::parse(&args(&["run", "--watch", "game"])),
+            Ok(Request::Run { watch: true, path: Some(path), .. }) if path == Path::new("game")));
+        assert!(Request::parse(&args(&["run", "--watch", "--watch"])).is_err());
+        assert!(Request::parse(&args(&["check", "--watch"])).is_err());
+        assert!(Request::parse(&args(&["build", "--watch"])).is_err());
     }
 }
