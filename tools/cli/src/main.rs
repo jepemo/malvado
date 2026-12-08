@@ -305,10 +305,12 @@ fn run(
             &project_root,
             script,
             directory.is_some() || implicit,
-            headless,
-            debug,
-            log_level,
-            game_args,
+            watch::Options {
+                headless,
+                debug,
+                log_level,
+                game_args: &game_args,
+            },
         );
     }
     let startup_manifest = if let Some(root) =

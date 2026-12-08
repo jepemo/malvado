@@ -88,7 +88,7 @@ fn main() -> Result<(), Error> {
     }
     Ok(())
 }
-''')
+''', encoding="utf-8")
     (game / ".cargo").mkdir()
     (game / ".cargo/config.toml").write_text('[build]\ntarget = "unsupported-target"\n')
     # The native host target overrides ambient cross-target configuration.
