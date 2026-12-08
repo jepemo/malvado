@@ -60,11 +60,11 @@ pub(crate) fn build(sdk: &Sdk, directory: &Path, action: Action) -> Result<(), S
     Ok(())
 }
 
-pub(crate) fn run(sdk: &Sdk, directory: &Path) -> Result<i32, String> {
+pub(crate) fn run(sdk: &Sdk, directory: &Path, args: &[std::ffi::OsString]) -> Result<i32, String> {
     let directory = project_directory(directory)?;
     let executable = binary(sdk, &directory)?;
     let loaded = crate::manifest::Loaded::read(&directory)?;
-    run_game(&directory, &executable, loaded.as_ref())
+    run_game(&directory, &executable, loaded.as_ref(), args)
 }
 
 // The caller supplies an absolute, already selected Rust project directory.

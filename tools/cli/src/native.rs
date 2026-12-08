@@ -60,10 +60,10 @@ pub(crate) fn build(sdk: &Sdk, directory: &Path) -> Result<PathBuf, String> {
     Ok(directory)
 }
 
-pub(crate) fn run(sdk: &Sdk, directory: &Path) -> Result<i32, String> {
+pub(crate) fn run(sdk: &Sdk, directory: &Path, args: &[OsString]) -> Result<i32, String> {
     let directory = build(sdk, directory)?;
     let loaded = crate::manifest::Loaded::read(&directory)?;
-    run_game(&directory, &binary(&directory), loaded.as_ref())
+    run_game(&directory, &binary(&directory), loaded.as_ref(), args)
 }
 
 pub(crate) fn binary(directory: &Path) -> PathBuf {
@@ -76,12 +76,14 @@ pub(crate) fn run_game(
     directory: &Path,
     executable: &Path,
     manifest: Option<&crate::manifest::Loaded>,
+    args: &[OsString],
 ) -> Result<i32, String> {
     let mut command = Command::new(executable);
     command
         .current_dir(directory)
         .env("MALVADO_GAME_DIR", directory)
         .env("RUSTUP_AUTO_INSTALL", "0");
+    command.args(args);
     if let Some(assets) = manifest
         .and_then(|loaded| loaded.manifest.assets.as_ref())
         .and_then(|assets| assets.directory.as_deref())

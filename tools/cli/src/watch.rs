@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -43,6 +44,7 @@ pub(crate) fn run(
     headless: bool,
     debug: Option<DebugSetting>,
     log_level: Option<&str>,
+    game_args: Vec<OsString>,
 ) -> Result<i32, i32> {
     let root = sdk::canonical_path(root).map_err(|error| fail(2, error))?;
     // The parent is already canonical. Keep the entry name even when the file
@@ -184,6 +186,8 @@ pub(crate) fn run(
                 headless,
                 debug,
                 log_level,
+                game_args: &game_args,
+                watch_gate: true,
             },
         ) {
             Ok(command) => command,
@@ -195,7 +199,6 @@ pub(crate) fn run(
                 continue;
             }
         };
-        command.arg("--watch-startup-gate");
         if note_snapshot(
             &mut previous,
             snapshot(&root, &policy),

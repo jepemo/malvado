@@ -196,6 +196,17 @@ export default {
     related: ['rand'],
   },
 
+  'module/get_args': {
+    description: 'Read the arguments passed to this game launch. With `malvado run`, put game arguments after `--`.',
+    signatures: ['mv.get_args()', 'get_args()'],
+    params: [],
+    returns: 'A new 1-indexed array of strings in launch order, or an empty array if none were passed. Extra arguments raise a Lua error.',
+    exampleId: 'room-arguments',
+    exampleSetup: 'With the Malvado SDK installed, save `main.lua` and run `malvado run --headless main.lua -- forest bridge`.',
+    exampleResult: 'The game starts in the forest and prints `Room: forest, checkpoint: bridge`.',
+    notes: 'Available before the initializer runs. Changing the returned array does not change later results. Watch restarts keep the launch arguments.',
+    related: ['import_globals', 'start'],
+  },
   'module/import_globals': {
     description: 'Install the supported Malvado functions and constants in the Lua global environment. Use this at the top of a game script to call operations by their short names.',
     signatures: ['mv.import_globals()'],

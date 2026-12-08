@@ -130,6 +130,10 @@ const examples = {
     assets: { 'tile.png': '../features/image/assets/tile.png' },
     credit: 'The red tile is original artwork by the Malvado project.',
   },
+  'room-arguments': {
+    directory: 'examples/room-arguments/',
+    source: 'main.lua',
+  },
   image: {
     directory: 'examples/features/image/',
     source: 'lua/main.lua',

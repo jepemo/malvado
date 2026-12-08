@@ -14,6 +14,7 @@ file(WRITE "${WORK}/C game/assets/texture.h/pixel.dat" "pixel")
 file(WRITE "${WORK}/C game/assets/ignored.c" "source")
 file(WRITE "${WORK}/C game/main.c" [=[
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <malvado/malvado.h>
 #ifdef _WIN32
@@ -22,7 +23,11 @@ file(WRITE "${WORK}/C game/main.c" [=[
 #else
 #include <unistd.h>
 #endif
-int main(void) {
+int main(int argc, char **argv) {
+  if ((argc > 1 || getenv("EXPECT_NATIVE_ARGS")) &&
+      (argc != 5 || strcmp(argv[1], "--help") != 0 ||
+      strcmp(argv[2], "") != 0 || strcmp(argv[3], "two words") != 0 ||
+      strcmp(argv[4], "a;$(x)") != 0)) return 3;
   char text[6] = {0};
   FILE *file = fopen("assets/value.txt", "rb");
   if (!file) return 1;
@@ -69,7 +74,9 @@ execute_process(COMMAND "${CLI}" check "${WORK}/invalid C game" RESULT_VARIABLE 
 if(result EQUAL 0)
   message(FATAL_ERROR "C check accepted invalid C source")
 endif()
-execute_process(COMMAND "${CLI}" run "${WORK}/C game" WORKING_DIRECTORY "${WORK}/elsewhere"
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env EXPECT_NATIVE_ARGS=1
+  "${CLI}" run "${WORK}/C game" -- "--help" "" "two words" "a;$(x)"
+  WORKING_DIRECTORY "${WORK}/elsewhere"
   RESULT_VARIABLE result OUTPUT_VARIABLE output)
 if(NOT result EQUAL 0 OR NOT output MATCHES "native game works")
   message(FATAL_ERROR "Native run failed: ${output}")

@@ -45,6 +45,7 @@ tick-based `fade_off` and `fade_on`.
 | `rect_overlaps` | `mv.rect_overlaps` |
 | `rect_contains` | `mv.rect_contains` |
 | `process` | `mv.process` |
+| `get_args` | `mv.get_args` |
 | `spawn` | `mv.spawn` |
 | `find` | `mv.find` |
 | `children` | `mv.children` |

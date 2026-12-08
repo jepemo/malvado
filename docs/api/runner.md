@@ -1,6 +1,11 @@
 # Lua runner startup and shutdown
 
-`malvado_run(argc, argv)` accepts one entry script and an optional `--headless` flag. The command-line runner and the packaged Lua launcher use this function. A C host can call it again after it returns. It must not call it while another runner is active. The function uses the runner thread and does not change its signature or transfer ownership of the argument strings.
+`malvado_run(argc, argv)` accepts `RUNNER [--headless] SCRIPT [-- GAME_ARGS...]`.
+Place `--` after the script to pass arguments to the game. The runner copies
+the following strings into the Lua state before loading the script. It does
+not take ownership of the caller's strings. The command-line runner and the
+packaged Lua launcher use this function. A C host can call it again after it
+returns, but must not call it while another runner is active.
 
 The runner returns `0` when the script and any game run complete without a recorded failure. It returns `1` for context or Lua state creation failure, Lua initialization failure, an uncaught script or configuration error, window creation failure, initializer failure, process failure, or a reported process close failure. It returns `2` for invalid runner arguments or a nested runner call. Both headless and windowed runs use these status rules. Headless runs do not open a window.
 

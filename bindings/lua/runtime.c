@@ -6132,6 +6132,7 @@ static const struct { const char *name; const char *value; } api_constants[] = {
     X(BROWN, 165, 42, 42, 255)
 
 static const char *const global_names[] = {
+    "get_args",
     "set_debug", "debug_config",
     "camera_create", "camera_set", "camera_move", "camera_follow", "camera_position", "camera_destroy",
     "collision", "world_create", "world_add_rect", "world_overlap", "world_sweep",
@@ -8149,8 +8150,29 @@ search_game_module(lua_State *L)
 }
 
 static int
+get_args(lua_State *L)
+{
+    if (lua_gettop(L) != 0) return luaL_error(L, "expected get_args()");
+    lua_newtable(L);
+    lua_pushvalue(L, lua_upvalueindex(1));
+    size_t count = lua_rawlen(L, -1);
+    for (size_t i = 1; i <= count; ++i) {
+        lua_rawgeti(L, -1, (lua_Integer)i);
+        lua_rawseti(L, 1, (lua_Integer)i);
+    }
+    lua_settop(L, 1);
+    return 1;
+}
+
+typedef struct {
+    int count;
+    char **values;
+} GameArguments;
+
+static int
 initialize_lua(lua_State *L)
 {
+    const GameArguments *args = lua_touserdata(L, 1);
     luaL_openlibs(L);
     lua_getglobal(L, "package");
     lua_getfield(L, -1, "searchers");
@@ -8163,6 +8185,13 @@ initialize_lua(lua_State *L)
     lua_pop(L, 2);
     protect_process_coroutines(L);
     luaL_requiref(L, "malvado", open_module, 0);
+    lua_createtable(L, args->count, 0);
+    for (int i = 0; i < args->count; ++i) {
+        lua_pushstring(L, args->values[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_pushcclosure(L, get_args, 1);
+    lua_setfield(L, -2, "get_args");
     lua_pop(L, 1);
     luaL_requiref(L, "malvado.compat.legacy", open_legacy_module, 0);
     lua_pop(L, 1);
@@ -8311,16 +8340,20 @@ malvado_run(int argc, char **argv)
         }
         index++;
     }
-    if (argc != index + 1) {
-        fprintf(stderr, "Usage: malvado-run [--headless] game.lua\n");
+    int script_index = index;
+    if (script_index >= argc ||
+        (script_index + 1 < argc && strcmp(argv[script_index + 1], "--") != 0)) {
+        fprintf(stderr, "Usage: malvado-run [--headless] SCRIPT [-- GAME_ARGS...]\n");
         return 2;
     }
+    int args_index = script_index + 1;
+    if (args_index < argc) ++args_index;
     (void)mv_draw_state_init(&engine.draw);
-    char *script = malvado_path_absolute(argv[index]);
+    char *script = malvado_path_absolute(argv[script_index]);
     char *directory = project_root ? malvado_path_absolute(project_root) :
                       script ? malvado_path_parent(script) : NULL;
     if (!directory) {
-        fprintf(stderr, "Could not determine game directory for %s\n", argv[index]);
+        fprintf(stderr, "Could not determine game directory for %s\n", argv[script_index]);
         free(script);
         return 1;
     }
@@ -8364,8 +8397,10 @@ malvado_run(int argc, char **argv)
         engine.L = NULL;
         return 1;
     }
+    GameArguments args = {argc - args_index, argv + args_index};
     lua_pushcfunction(engine.L, initialize_lua);
-    int status = lua_pcall(engine.L, 0, 0, 0);
+    lua_pushlightuserdata(engine.L, &args);
+    int status = lua_pcall(engine.L, 1, 0, 0);
     if (status == LUA_OK)
         status = luaL_loadfile(engine.L, script);
     free(script);

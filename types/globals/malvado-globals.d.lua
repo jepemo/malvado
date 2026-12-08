@@ -13,6 +13,11 @@
 
 ---@meta
 
+---Return a fresh, 1-indexed copy of this game's command-line arguments.
+---Available during startup. The array is empty when no arguments were passed.
+---@return string[] arguments
+function get_args() end
+
 ---@param level MvLogLevel
 ---@param message string
 function log(level, message) end

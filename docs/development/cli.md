@@ -15,6 +15,7 @@ Use one user-facing command, `malvado`, for common tasks. For example:
 malvado new my-game
 malvado run
 malvado run main.lua
+malvado run --headless main.lua -- room 3
 ```
 
 ```text
@@ -27,6 +28,32 @@ creating a project. If you used `new --c` in an earlier build, use
 `new --lang c` now.
 
 For Lua projects, `new` creates a directory and `main.lua`. `run` executes `main.lua` in the current directory, a specified file, or `main.lua` in a specified project directory. When given a directory, `run` enters it before starting the game. When given a Lua file, `run` preserves the caller’s working directory. Both forms use the entry script’s directory for [asset paths](../api/asset-sources.md#game-asset-paths) and local Lua modules. `run --headless [PATH]` is available for scripts that terminate without a window. The CLI uses a private SDK companion to run Lua scripts.
+
+## Command-line game arguments
+
+The command form is `malvado run [OPTIONS] [PATH] [-- GAME_ARGS...]`. The
+first exact `--` ends CLI option parsing. It is a delimiter, not a game
+argument. Every later argument is passed unchanged, including empty values,
+repeated values, and further literal `--` values. Place engine options before
+the delimiter. `mv.get_args()` returns these values as a fresh, 1-indexed Lua
+array. Watch mode reuses the initial arguments after every restart. For
+example, `malvado run --headless main.lua -- room 3` makes `room` and `3`
+available to the game.
+
+See the runnable [room and checkpoint example](../../examples/room-arguments/README.md).
+
+The direct runner uses `malvado-run [--headless] SCRIPT [-- GAME_ARGS...]`.
+Desktop Lua export launchers pass ordinary arguments to the game. They consume
+an initial `--headless` flag and an optional following `--`, or an initial
+`--` by itself. Use `game -- --headless` to pass a literal `--headless`; use
+an additional `--` to pass a literal `--`. On macOS, one legacy Finder
+`-psn_*` argument is skipped. Export launchers do not interpret or bake in
+authoring CLI flags. Android intent handling is unchanged. C and Rust games
+launched by `malvado run` receive ordinary arguments without the delimiter.
+Watch mode supports Lua only. `get_args` is per run, defaults to an empty
+table, and is not the standard Lua `arg` global. Arguments are byte strings:
+Unix passes argv bytes as received; Windows narrow argv uses the active code
+page and does not preserve all Unicode. Operating systems cannot pass NUL bytes.
 
 Managed C and Rust games use the project root for assets. The CLI passes the absolute root to the child through `MALVADO_GAME_DIR`. Desktop launchers pass the packaged content directory, and Android uses its staged content directory. The export includes files inside the project. Absolute paths to external assets work at runtime when accessible. Place assets inside the project for portable exports.
 

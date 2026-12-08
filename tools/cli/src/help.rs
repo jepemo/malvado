@@ -36,11 +36,12 @@ Examples:
     Topic {
         name: "run",
         description: "Run a game project or Lua script",
-        details: "Usage: malvado run [OPTIONS] [PATH]
+        details: "Usage: malvado run [OPTIONS] [PATH] [-- GAME_ARGS...]
 
 Arguments:
   [PATH]              Project directory or Lua script [default: .]
                       An explicit script keeps your working directory.
+  GAME_ARGS           Arguments passed to the game after the first exact --
 
 Options:
   --headless          Run without graphics (Lua only)
@@ -49,6 +50,11 @@ Options:
   --no-debug          Disable visual debugging (Lua only)
   --log-level <LEVEL> Set initial logging (Lua only); also --log-level=LEVEL
   -h, --help          Show help
+
+Put the first exact -- after the optional path to end CLI option parsing.
+All following values are passed unchanged, including empty values, repeated
+values, and later -- values. Engine options only work before this boundary.
+Watch mode starts every restart with the same initial game arguments.
 
 Debug layers:
   {layers}

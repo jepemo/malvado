@@ -27,10 +27,10 @@ main(int argc, char **argv)
 #ifdef __APPLE__
     if (argc == 2 && strncmp(argv[1], "-psn_", 5) == 0) argc = 1;
 #endif
-    if (argc > 2 || (argc == 2 && strcmp(argv[1], "--headless") != 0)) {
-        fprintf(stderr, "Usage: game [--headless]\n");
-        return 2;
-    }
+    int headless = argc > 1 && strcmp(argv[1], "--headless") == 0;
+    int first_game_arg = headless ? 2 : 1;
+    if (first_game_arg < argc && strcmp(argv[first_game_arg], "--") == 0)
+        ++first_game_arg;
     if (!malvado_enter_game_directory()) {
         fprintf(stderr, "Cannot open game directory\n");
         return 1;
@@ -39,28 +39,27 @@ main(int argc, char **argv)
         fprintf(stderr, "Invalid generated project runtime file\n");
         return 2;
     }
-    if (argc == 2) {
-        char *args[6] = {argv[0], "--headless", "--project-root=.", NULL, NULL, NULL};
-        int count = 3;
-        if (runtime.present) {
-            args[count] = malloc(strlen(runtime.packet) + 19);
-            if (!args[count]) return 1;
-            sprintf(args[count++], "--project-startup=%s", runtime.packet);
-        }
-        args[count++] = runtime.entry;
-        int result = malvado_run(count, args);
-        free(runtime.present ? args[3] : NULL);
-        return result;
-    }
-    char *args[5] = {argv[0], "--project-root=.", NULL, NULL, NULL};
-    int count = 2;
+    int game_count = argc - first_game_arg;
+    char **args = calloc((size_t)game_count + 7, sizeof(*args));
+    if (!args) return 1;
+    args[0] = argv[0];
+    int count = 1;
+    if (headless) args[count++] = "--headless";
+    args[count++] = "--project-root=.";
+    char *packet = NULL;
     if (runtime.present) {
-        args[count] = malloc(strlen(runtime.packet) + 19);
-        if (!args[count]) return 1;
-        sprintf(args[count++], "--project-startup=%s", runtime.packet);
+        packet = malloc(strlen(runtime.packet) + 19);
+        if (!packet) { free(args); return 1; }
+        sprintf(packet, "--project-startup=%s", runtime.packet);
+        args[count++] = packet;
     }
     args[count++] = runtime.entry;
+    if (game_count > 0) {
+        args[count++] = "--";
+        for (int i = first_game_arg; i < argc; ++i) args[count++] = argv[i];
+    }
     int result = malvado_run(count, args);
-    free(runtime.present ? args[2] : NULL);
+    free(packet);
+    free(args);
     return result;
 }
