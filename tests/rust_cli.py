@@ -78,13 +78,17 @@ fn main() -> Result<(), Error> {
     game.tick()?;
     game.tick()?;
     assert_eq!(game.process_count(), 0);
+    if std::env::var_os("MALVADO_TEST_ARGS").is_some() {
+        assert_eq!(std::env::args().skip(1).collect::<Vec<_>>(),
+            vec!["--help", "two words", "🚀"]);
+    }
     if std::env::var_os("MALVADO_TEST_EXIT").is_some() { std::process::exit(7); }
     if std::env::var_os("MALVADO_TEST_MANAGED").is_some() {
         assert_eq!(std::env::var("RUSTUP_AUTO_INSTALL").as_deref(), Ok("0"));
     }
     Ok(())
 }
-''')
+''', encoding="utf-8")
     (game / ".cargo").mkdir()
     (game / ".cargo/config.toml").write_text('[build]\ntarget = "unsupported-target"\n')
     # The native host target overrides ambient cross-target configuration.
@@ -101,7 +105,8 @@ fn main() -> Result<(), Error> {
     timestamp = binary.stat().st_mtime_ns
     run(cli, "build", game, cwd=work)
     assert binary.stat().st_mtime_ns == timestamp
-    output = run(cli, "run", game, cwd=work, env=dict(os.environ, MALVADO_TEST_MANAGED="yes"))
+    output = run(cli, "run", game, "--", "--help", "two words", "🚀", cwd=work,
+                 env=dict(os.environ, MALVADO_TEST_MANAGED="yes", MALVADO_TEST_ARGS="yes"))
     assert "rust: first\nrust: second" in output
     assert (game / "executed").read_text() == "yes"
     output = run(cli, "run", "--log-level", "info", game, cwd=work, code=2)

@@ -27,6 +27,16 @@ Run the [complete C and Lua examples](../../examples/c/processes/README.md), or 
 
 See the [global export table](lua-globals.md) for all current names.
 
+## Read game arguments
+
+`mv.get_args()` returns a fresh, 1-indexed array of the arguments passed to
+the game after the command-line separator. It is available before the entry
+function runs and works with both `mv.start()` and returned game-table
+initializers. Importing globals also installs it as `get_args()`. Each call
+returns a separate copy. With no arguments it returns an empty table; this is
+not Lua's standard `arg` global. See the [CLI argument contract](../development/cli.md#command-line-game-arguments)
+and the [room example](../../examples/room-arguments/README.md).
+
 ## Lua API conventions
 
 Use the module or import its procedural operations and constants into the

@@ -43,6 +43,7 @@ enum Request {
         headless: bool,
         debug: Option<DebugSetting>,
         log_level: Option<&'static str>,
+        game_args: Vec<OsString>,
     },
     Check(Option<PathBuf>),
 }
@@ -138,6 +139,11 @@ impl Request {
     }
 
     fn run_request(options: &[OsString]) -> Result<Self, ParseError> {
+        let separator = options.iter().position(|option| option == "--");
+        let (options, game_args) = match separator {
+            Some(index) => (&options[..index], options[index + 1..].to_vec()),
+            None => (options, Vec::new()),
+        };
         let mut path = None;
         let mut watch = false;
         let mut headless = false;
@@ -225,6 +231,7 @@ impl Request {
             headless,
             debug,
             log_level,
+            game_args,
         })
     }
 
@@ -276,6 +283,7 @@ fn run(
     headless: bool,
     debug: Option<DebugSetting>,
     log_level: Option<&str>,
+    game_args: Vec<OsString>,
 ) -> Result<i32, i32> {
     let implicit = path.is_none();
     let path = path.unwrap_or_else(|| PathBuf::from("main.lua"));
@@ -297,9 +305,12 @@ fn run(
             &project_root,
             script,
             directory.is_some() || implicit,
-            headless,
-            debug,
-            log_level,
+            watch::Options {
+                headless,
+                debug,
+                log_level,
+                game_args: &game_args,
+            },
         );
     }
     let startup_manifest = if let Some(root) =
@@ -330,7 +341,9 @@ fn run(
             Language::C if headless => {
                 return Err(fail(2, "Headless mode is not available for C projects"));
             }
-            Language::C => return native::run(sdk, root).map_err(|error| fail(1, error)),
+            Language::C => {
+                return native::run(sdk, root, &game_args).map_err(|error| fail(1, error));
+            }
             Language::Rust if debug.is_some() => {
                 return Err(fail(
                     2,
@@ -343,7 +356,9 @@ fn run(
                     "--headless is only available for Lua projects; Rust owns its host loop",
                 ));
             }
-            Language::Rust => return cargo_project::run(sdk, root).map_err(|error| fail(1, error)),
+            Language::Rust => {
+                return cargo_project::run(sdk, root, &game_args).map_err(|error| fail(1, error));
+            }
         }
         loaded
     } else {
@@ -360,6 +375,8 @@ fn run(
                 headless,
                 debug,
                 log_level,
+                game_args: &game_args,
+                watch_gate: false,
             },
         )
         .map_err(|error| fail(2, error))?,
@@ -375,6 +392,8 @@ fn lua_launch_command(sdk: &Sdk, options: LaunchOptions<'_>) -> Result<Command, 
         headless,
         debug,
         log_level,
+        game_args,
+        watch_gate,
     } = options;
     let mut command = sdk.runner();
     if let Some(loaded) = &startup_manifest {
@@ -417,6 +436,12 @@ fn lua_launch_command(sdk: &Sdk, options: LaunchOptions<'_>) -> Result<Command, 
             .filter(|_| directory.is_some() || implicit)
             .unwrap_or(script),
     );
+    if watch_gate {
+        command.arg("--watch-startup-gate");
+    }
+    if !game_args.is_empty() {
+        command.arg("--").args(game_args);
+    }
     Ok(command)
 }
 
@@ -428,6 +453,8 @@ pub(crate) struct LaunchOptions<'a> {
     pub(crate) headless: bool,
     pub(crate) debug: Option<DebugSetting>,
     pub(crate) log_level: Option<&'a str>,
+    pub(crate) game_args: &'a [OsString],
+    pub(crate) watch_gate: bool,
 }
 
 fn explicit_script_manifest(script: &Path) -> Result<Option<manifest::Loaded>, i32> {
@@ -708,9 +735,10 @@ fn execute(request: Request) -> Result<i32, i32> {
             headless,
             debug,
             log_level,
+            game_args,
         } => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
-            return run(&sdk, path, watch, headless, debug, log_level);
+            return run(&sdk, path, watch, headless, debug, log_level, game_args);
         }
         Request::Check(path) => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
@@ -722,7 +750,12 @@ fn execute(request: Request) -> Result<i32, i32> {
 
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    if let Some(page) = help::dispatch(&args) {
+    let help_args = if args.first().is_some_and(|arg| arg == "run") {
+        args.split(|arg| arg == "--").next().unwrap_or(&args)
+    } else {
+        &args
+    };
+    if let Some(page) = help::dispatch(help_args) {
         match page {
             Ok(text) => println!("{text}"),
             Err(message) => process::exit(fail(2, message)),
@@ -907,5 +940,37 @@ mod tests {
         assert!(Request::parse(&args(&["run", "--watch", "--watch"])).is_err());
         assert!(Request::parse(&args(&["check", "--watch"])).is_err());
         assert!(Request::parse(&args(&["build", "--watch"])).is_err());
+    }
+
+    #[test]
+    fn run_separator_preserves_game_arguments_and_ends_option_parsing() {
+        let parsed = Request::parse(&args(&[
+            "run",
+            "--headless",
+            "game",
+            "--",
+            "--help",
+            "--watch",
+            "--watch-startup-gate",
+            "",
+            "two words",
+            "*;$(x)",
+            "🚀",
+        ]))
+        .unwrap();
+        assert!(matches!(parsed, Request::Run {
+            headless: true,
+            watch: false,
+            game_args,
+            ..
+        } if game_args == args(&["--help", "--watch", "--watch-startup-gate", "", "two words", "*;$(x)", "🚀"])));
+        assert!(matches!(
+            Request::parse(&args(&["run", "--watch", "game", "--", "--watch"])),
+            Ok(Request::Run { watch: true, game_args, .. }) if game_args == args(&["--watch"])
+        ));
+        assert!(matches!(
+            Request::parse(&args(&["run", "--", "--headless", "game"])),
+            Ok(Request::Run { game_args, .. }) if game_args == args(&["--headless", "game"])
+        ));
     }
 }

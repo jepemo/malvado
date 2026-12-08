@@ -166,6 +166,11 @@ def check_watch(cli, work, env):
     def game_source(label, module=True):
         dependency = 'assert(require("nested.module") == "module")' if module else ""
         return f'''\
+local args = require("malvado").get_args()
+assert(args[1] == "--watch-startup-gate" and args[2] == "--help")
+assert(args[3] == "" and args[4] == "two words" and args[5] == "--" and args[6] == nil)
+args[1] = "changed"
+assert(require("malvado").get_args()[1] == "--watch-startup-gate")
 local file = assert(io.open(os.getenv("WATCH_MARKER"), "a"))
 {dependency}
 local asset = assert(io.open("assets/value.txt"))
@@ -219,7 +224,8 @@ end
             raise ctypes.WinError()
     with output.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
-            [cli, "run", "--watch", "--headless", str(project)], cwd=outside,
+            [cli, "run", "--watch", "--headless", str(project), "--",
+             "--watch-startup-gate", "--help", "", "two words", "--"], cwd=outside,
             env=watch_env, stdout=log, stderr=subprocess.STDOUT,
             **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
         )
@@ -935,6 +941,14 @@ assert(mv.log_level() == "error")
 mv.log("info", "export-muted")
 mv.log("error", "export-runtime")
 for _, enabled in pairs(mv.debug.config()) do assert(not enabled) end
+if os.getenv("EXPECT_EXPORT_ARGS") then
+    local args = mv.get_args()
+    assert(args[1] == "--authoring-debug=default")
+    assert(args[2] == "--authoring-log-level=trace" and args[3] == "--scene")
+    assert(args[4] == "--" and args[5] == nil)
+else
+    assert(#mv.get_args() == 0)
+end
 print('export race works')
 """)
     authoring = run(cli, "run", "--headless", "--log-level=off", project, cwd=work,
@@ -981,8 +995,11 @@ print('export race works')
         raise RuntimeError("The losing publisher left its staging directory")
     suffix = ".exe" if os.name == "nt" else ""
     game = destination / f"game{suffix}"
-    run(game, "--headless", "--authoring-debug=default", cwd=work, env=env, code=2)
-    run(game, "--headless", "--authoring-log-level=trace", cwd=work, env=env, code=2)
+    result = run(game, "--headless", "--authoring-debug=default",
+                 "--authoring-log-level=trace", "--scene", "--", cwd=work,
+                 env=dict(env, MALVADO_LOG_LEVEL="trace", EXPECT_EXPORT_ARGS="1"))
+    if "export race works" not in result.stdout:
+        raise RuntimeError("Authoring-looking arguments changed the exported game startup")
     result = run(game, "--headless", cwd=work, env=dict(env, MALVADO_LOG_LEVEL="trace"))
     if "export race works" not in result.stdout:
         raise RuntimeError("The winning export was not playable")
@@ -990,6 +1007,53 @@ print('export race works')
         raise RuntimeError("The relocated export did not preserve default/runtime logging")
     if "export-muted" in result.stderr:
         raise RuntimeError("The relocated export ignored the runtime context level change")
+
+
+def check_run_arguments(cli, work, env):
+    values = ["--help", "--watch", "", "two words", "*;$(x)", "--watch", "--", "--headless"]
+    if os.name != "nt":  # The C runner uses the Windows CRT's narrow argv.
+        values.append("🚀")
+    expected = "{" + ", ".join(repr(value) for value in values) + "}"
+
+    def source(declarative):
+        check = f'''\
+local mv = require("malvado")
+mv.import_globals()
+assert(arg == nil)
+local expected = {expected}
+local function check_args()
+    local first = mv.get_args()
+    assert(#first == {len(values)})
+    for i, value in ipairs(expected) do assert(first[i] == value) end
+    first[1] = "mutated"
+    local second = get_args()
+    for i, value in ipairs(expected) do assert(second[i] == value, i .. ":" .. tostring(second[i]) .. ":" .. value) end
+    assert(not pcall(mv.get_args, "extra"))
+end
+check_args()
+'''
+        return check + ("return {init = check_args}\n" if declarative else "mv.start(check_args)\n")
+
+    explicit = work / "argument script.lua"
+    write(explicit, source(False))
+    run(cli, "run", "--headless", explicit, "--", *values, cwd=work, env=env)
+    empty = work / "empty arguments.lua"
+    write(empty, '''local mv = require("malvado")
+assert(#mv.get_args() == 0)
+local a, b = mv.get_args(), mv.get_args()
+assert(a ~= b and #b == 0)
+return {}
+''')
+    run(cli, "run", "--headless", empty, "--", cwd=work, env=env)
+    project = work / "argument manifest project"
+    project.mkdir()
+    write(project / "malvado.toml", '''schema_version = 1
+[project]
+language = "lua"
+entry = "entry.lua"
+''')
+    write(project / "entry.lua", source(True))
+    run(cli, "run", "--headless", project, "--", *values, cwd=work, env=env)
 
 
 def check_android_export(args, cli, work, env):
@@ -1432,6 +1496,7 @@ mv.start(function() end)
     (other_path / runner.name).rename(runner)
 
     check_directory_commands(args, cli, project, work, env)
+    check_run_arguments(cli, work, env)
     if args.native_projects and not args.graphics:
         check_native_projects(args, sdk, cli, work, env)
         rust_work = work / "Cargo projects"

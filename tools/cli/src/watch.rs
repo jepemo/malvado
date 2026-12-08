@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -35,14 +36,19 @@ struct WatchPolicy {
     directories: Vec<PathBuf>,
 }
 
+pub(crate) struct Options<'a> {
+    pub(crate) headless: bool,
+    pub(crate) debug: Option<DebugSetting>,
+    pub(crate) log_level: Option<&'a str>,
+    pub(crate) game_args: &'a [OsString],
+}
+
 pub(crate) fn run(
     sdk: &Sdk,
     root: &Path,
     script: &Path,
     project_mode: bool,
-    headless: bool,
-    debug: Option<DebugSetting>,
-    log_level: Option<&str>,
+    options: Options<'_>,
 ) -> Result<i32, i32> {
     let root = sdk::canonical_path(root).map_err(|error| fail(2, error))?;
     // The parent is already canonical. Keep the entry name even when the file
@@ -181,9 +187,11 @@ pub(crate) fn run(
                 directory: launch_root.as_deref(),
                 script: if project_mode { &entry } else { script },
                 implicit: project_mode,
-                headless,
-                debug,
-                log_level,
+                headless: options.headless,
+                debug: options.debug,
+                log_level: options.log_level,
+                game_args: options.game_args,
+                watch_gate: true,
             },
         ) {
             Ok(command) => command,
@@ -195,7 +203,6 @@ pub(crate) fn run(
                 continue;
             }
         };
-        command.arg("--watch-startup-gate");
         if note_snapshot(
             &mut previous,
             snapshot(&root, &policy),

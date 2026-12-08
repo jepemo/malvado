@@ -38,7 +38,9 @@ HEADLESS = {
                           r'Process cadence: 30', r'Process cadence: 20',
                           r'Elapsed wall time: \d+\.\d+ seconds'),
     'reference-world': (r'First contact at 92 pixels', r'Player moved 92 pixels and stopped at the wall'),
+    'room-arguments': (r'Room: forest, checkpoint: bridge',),
 }
+GAME_ARGS = {'room-arguments': ('forest', 'bridge')}
 # A trace is an ordered sequence of full lines. Raylib writes its own log lines.
 WINDOW_TRACES = {
     'image': (r'image: 32x32',),
@@ -206,6 +208,8 @@ def verify(cli, downloads, headless, include):
         with tempfile.TemporaryDirectory(prefix=f'malvado-doc-{lesson}-') as temporary:
             directory, args, lua = prepare(cli, download, Path(temporary))
             if lesson in HEADLESS:
+                if game_args := GAME_ARGS.get(lesson):
+                    args.extend(('--', *game_args))
                 check_trace(run([cli, 'run', *(['--headless'] if lua else []), *args], directory),
                             HEADLESS[lesson])
             else:

@@ -2,6 +2,10 @@
 
 ## CLI
 
+- Pass command-line arguments to Lua games with `malvado run ... -- GAME_ARGS...`
+  and read them with `mv.get_args()` or the imported `get_args` global. The
+  first exact separator marks the boundary; watch restarts reuse the initial
+  arguments. Desktop Lua launchers also pass ordinary arguments to games.
 - Add Lua `malvado run --watch` for syntax-checked whole-game restarts after
   changes to project files, including FPG graphics libraries. Validation errors
   keep the current game running. Watch mode does not preserve runtime state or
