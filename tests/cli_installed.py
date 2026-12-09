@@ -616,6 +616,73 @@ file:close()
             kernel.FreeConsole()
 
 
+def check_watch_game_info(cli, work, env):
+    project = work / "watch game info"
+    project.mkdir()
+    manifest = project / "malvado.toml"
+    events = work / "watch game info events.log"
+    output = work / "watch game info output.log"
+    write(manifest, '''schema_version = 1
+[project]
+name = "First café"
+version = "1"
+id = "org.example.first"
+''')
+
+    def source(generation, name, version, game_id):
+        return f'''local mv = require("malvado")
+local Probe = mv.process(function()
+    local info = mv.game_info()
+    assert(info.name == "{name}" and info.version == "{version}" and info.id == "{game_id}")
+    local file = assert(io.open(os.getenv("GAME_INFO_EVENTS"), "a"))
+    file:write("{generation}\\n")
+    file:close()
+    while true do mv.frame() end
+end)
+mv.start(function() Probe() end)
+'''
+
+    write(project / "main.lua", source("first", "First café", "1", "org.example.first"))
+    settings = dict(env, GAME_INFO_EVENTS=str(events))
+    with output.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            [cli, "run", "--watch", "--headless", str(project)], cwd=work,
+            env=settings, stdout=log, stderr=subprocess.STDOUT,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
+        )
+
+    def wait_text(path, text, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if path.exists() and text in path.read_text(encoding="utf-8", errors="replace"):
+                return
+            if process.poll() is not None:
+                raise RuntimeError(f"Watch exited before {text!r}: {output.read_text(errors='replace')}")
+            time.sleep(0.03)
+        raise RuntimeError(f"Timed out waiting for {text!r}: {output.read_text(errors='replace')}")
+
+    try:
+        wait_text(events, "first\n")
+        write(manifest, "schema_version = [")
+        wait_text(output, "Project validation failed")
+        before = events.read_text(encoding="utf-8")
+        time.sleep(0.4)
+        if events.read_text(encoding="utf-8") != before:
+            raise RuntimeError("An invalid metadata manifest restarted the running game")
+        write(manifest, '''schema_version = 1
+[project]
+name = "Second 🐈"
+version = "2 beta"
+id = "org.example.second"
+''')
+        write(project / "main.lua", source("second", "Second 🐈", "2 beta", "org.example.second"))
+        wait_text(events, "second\n")
+    finally:
+        if process.poll() is None:
+            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+            process.wait(timeout=12)
+
+
 def check_scaffolding(args, work, sdk, cli, env):
     project = work / "Jeu café"
     explicit = work / "Explicit Lua"
@@ -932,8 +999,17 @@ def check_desktop_exports(args, cli, work, env):
         )
     project = work / "export race project"
     project.mkdir()
+    write(project / "malvado.toml", '''schema_version = 1
+[project]
+language = "lua"
+name = "Export café 🐈"
+version = "2 beta"
+id = "org.example.cafe"
+''')
     write(project / "main.lua", """\
 local mv = require("malvado")
+local info = mv.game_info()
+assert(info.name == "Export café 🐈" and info.version == "2 beta" and info.id == "org.example.cafe")
 assert(mv.log_level() == (os.getenv("EXPECTED_LEVEL") or "info"))
 mv.log("info", "export-default")
 mv.set_log_level("error")
@@ -994,7 +1070,9 @@ print('export race works')
     if list(work.glob(".malvado-export-*")):
         raise RuntimeError("The losing publisher left its staging directory")
     suffix = ".exe" if os.name == "nt" else ""
-    game = destination / f"game{suffix}"
+    moved = work / "moved lua export"
+    shutil.move(destination, moved)
+    game = moved / f"game{suffix}"
     result = run(game, "--headless", "--authoring-debug=default",
                  "--authoring-log-level=trace", "--scene", "--", cwd=work,
                  env=dict(env, MALVADO_LOG_LEVEL="trace", EXPECT_EXPORT_ARGS="1"))
@@ -1054,6 +1132,56 @@ entry = "entry.lua"
 ''')
     write(project / "entry.lua", source(True))
     run(cli, "run", "--headless", project, "--", *values, cwd=work, env=env)
+
+
+def check_game_info(cli, work, env):
+    project = work / "Game info café"
+    project.mkdir()
+    manifest = project / "malvado.toml"
+    write(manifest, '''schema_version = 1
+[project]
+language = "lua"
+entry = "main.lua"
+name = "Game café 🐈"
+version = "2 beta"
+id = "org.example.cafe"
+''')
+    script = '''local mv = require("malvado")
+mv.import_globals()
+local function check(name, version, id)
+    local first, second = mv.game_info(), mv.game_info()
+    assert(first ~= second)
+    for _, info in ipairs({first, mv.game.info(), game_info()}) do
+        assert(info.name == name and info.version == version and info.id == id)
+    end
+    assert(not pcall(mv.game_info, "unexpected"))
+end
+check("Game café 🐈", "2 beta", "org.example.cafe")
+local Probe = mv.process(function() check("Game café 🐈", "2 beta", "org.example.cafe") end)
+mv.start(function() Probe() end)
+'''
+    write(project / "main.lua", script)
+    write(project / "loose.lua", script)
+    run(cli, "run", "--headless", project, cwd=work, env=env)
+    run(cli, "run", "--headless", project / "loose.lua", cwd=work, env=env)
+
+    write(manifest, '''schema_version = 1
+[project]
+language = "lua"
+id = "org.example.partial"
+''')
+    write(project / "main.lua", '''local mv = require("malvado")
+local info = mv.game_info()
+assert(info.name == nil and info.version == nil and info.id == "org.example.partial")
+''')
+    run(cli, "run", "--headless", project, cwd=work, env=env)
+
+    manifest.unlink()
+    write(project / "main.lua", '''local mv = require("malvado")
+local info = mv.game_info()
+assert(info.name == nil and info.version == nil and info.id == nil)
+''')
+    run(cli, "run", "--headless", project, cwd=work, env=env)
 
 
 def check_android_export(args, cli, work, env):
@@ -1405,6 +1533,12 @@ def check_native_projects(args, sdk, cli, work, env):
     for name in ("main.c", "CMakeLists.txt"):
         if (project / name).read_text(encoding="utf-8") != (templates / (name + ".in")).read_text(encoding="utf-8"):
             raise RuntimeError(f"The C template differs for {name}")
+    write(project / "malvado.toml", '''schema_version = 1
+[project]
+name = "Managed café 🐈"
+version = "2 beta"
+id = "org.example.cafe"
+''')
 
     write(project / "CMakeLists.txt", """
 cmake_minimum_required(VERSION 3.20)
@@ -1423,6 +1557,13 @@ add_custom_target(unrelated ALL COMMAND "${CMAKE_COMMAND}" -E false)
 int main(void) {
     MvContext *context = mv_context_create(60, 5);
     if (!context) return 2;
+    MvGameInfo info = {0};
+    if (mv_game_info(context, &info) != MV_OK) return 5;
+    if (getenv("EXPECT_NATIVE_INFO")) {
+        if (!info.name || strcmp(info.name, "Managed café 🐈") ||
+            !info.version || strcmp(info.version, "2 beta") ||
+            !info.id || strcmp(info.id, "org.example.cafe")) return 6;
+    } else if (info.name || info.version || info.id) return 7;
     char path[4096];
     int result = mv_resolve_asset_path(context, "asset.txt", path, sizeof(path), NULL);
     mv_context_destroy(context);
@@ -1490,9 +1631,18 @@ int main(void) {
     if "native game ran" in output.stdout or not executable.is_file():
         raise RuntimeError("C check did not compile without running")
     run(cli, "build", cwd=project, env=tools, timeout=90)
-    output = run(cli, "run", project, cwd=work, env=tools, code=29, timeout=90)
+    output = run(cli, "run", project, cwd=work,
+                 env=dict(tools, EXPECT_NATIVE_INFO="1"), code=29, timeout=90)
     if "native game ran" not in output.stdout:
         raise RuntimeError("The native game did not execute")
+    manifest_path = project / "malvado.toml"
+    saved_manifest = manifest_path.with_suffix(".saved")
+    manifest_path.rename(saved_manifest)
+    try:
+        run(cli, "run", project, cwd=work,
+            env=dict(tools, MALVADO_PROJECT_INFO="v1;n=7374616c65"), code=29)
+    finally:
+        saved_manifest.rename(manifest_path)
     result = run(cli, "run", "--log-level", "info", "--headless", project,
                  cwd=work, env=tools, code=2)
     if ("mv_diagnostic_set_level(context, level)" not in result.stderr or
@@ -1542,6 +1692,7 @@ def check_sdk(args, work):
     check_log_levels(cli, project, work, env)
     check_debug_layer_mapping(cli, work, env)
     check_watch_settings(cli, work, env)
+    check_watch_game_info(cli, work, env)
 
     # Verify the installed CLI applies native-preset and layer overrides after startup options.
     for flags, expected in (
@@ -1623,6 +1774,7 @@ mv.start(function() end)
 
     check_directory_commands(args, cli, project, work, env)
     check_run_arguments(cli, work, env)
+    check_game_info(cli, work, env)
     if args.native_projects and not args.graphics:
         check_native_projects(args, sdk, cli, work, env)
         rust_work = work / "Cargo projects"

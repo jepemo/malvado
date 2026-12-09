@@ -50,5 +50,8 @@ MvResult malvado_composition_start(MvContextComposition *state, const MvModule *
 void malvado_composition_stop(MvContextComposition *state);
 MvContext *malvado_composed_context_create(double rate, unsigned max_steps, const char *directory,
                                          const MvModule *const *plan, size_t count);
+MvContext *malvado_composed_context_create_with_game_info(double rate,
+    unsigned max_steps, const char *directory, const MvGameInfo *game_info,
+    const MvModule *const *plan, size_t count);
 
 #endif

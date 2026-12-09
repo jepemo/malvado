@@ -36,6 +36,15 @@ uint32_t mv_abi_version(void);
 const char *mv_version_string(void);
 
 typedef struct MvContext MvContext;
+/** Optional immutable project identity copied by a context constructor.
+ * Each non-NULL value must be non-empty UTF-8 without Unicode control
+ * characters, at most 4096 bytes; the combined hex-encoded values fit in
+ * 16384 bytes. Borrowed query strings live until context destruction. */
+typedef struct {
+    const char *name;
+    const char *version;
+    const char *id;
+} MvGameInfo;
 
 /* Cadence for a 60-tick-per-second scheduler. Initialize to {0}. Run the
  * first activation yourself, then call once per eligible tick. A rate of 0
@@ -406,7 +415,17 @@ MvContext *mv_context_create(double ticks_per_second, unsigned max_steps);
  * is relative to the working directory at creation. NULL selects the executable
  * directory. No directory existence check is performed. */
 MvContext *mv_context_create_with_game_dir(double ticks_per_second, unsigned max_steps,
-                                          const char *directory);
+                                           const char *directory);
+/** Create a standard context with a copied optional project identity. NULL
+ * fields are absent. Invalid identity or allocation failure returns NULL. */
+MvContext *mv_context_create_with_game_info(double ticks_per_second, unsigned max_steps,
+                                           const MvGameInfo *game_info);
+/** As mv_context_create_with_game_dir, with copied optional project identity. */
+MvContext *mv_context_create_with_game_dir_and_info(double ticks_per_second,
+    unsigned max_steps, const char *directory, const MvGameInfo *game_info);
+/** Copy the immutable identity descriptor. The strings are borrowed until
+ * context destruction; NULL fields mean that value was not provided. */
+MvResult mv_game_info(const MvContext *ctx, MvGameInfo *out);
 /** Borrow the absolute game directory until context destruction. */
 const char *mv_context_game_dir(const MvContext *ctx);
 /** Set the asset directory relative to the game directory or use an absolute

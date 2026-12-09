@@ -880,3 +880,5 @@ STATUS_DEAD = "dead"
 TEXT_ALIGN_LEFT = "left"
 TEXT_ALIGN_CENTER = "center"
 TEXT_ALIGN_RIGHT = "right"
+---@type fun():MvGameInfo
+function game_info() end

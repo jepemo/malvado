@@ -14,6 +14,11 @@
 
 ---@meta malvado
 
+---@class MvGameInfo
+---@field name string? Managed project name, when supplied.
+---@field version string? Managed project version, when supplied.
+---@field id string? Managed project identifier, when supplied.
+
 ---@alias MvProcessConstructor fun(fields?: table, options?: MvSpawnOptions):MvProcess
 
 ---@class MvDebugNamespace
@@ -466,6 +471,16 @@ function malvado.recv(handle) end
 ---@param body fun()
 ---@param options? MvStartOptions
 function malvado.start(body, options) end
+
+---Return a fresh table with the managed project's optional name, version and ID.
+---Available before startup. A standalone game without managed metadata gets an empty table.
+---@return MvGameInfo
+function malvado.game_info() end
+
+---@class MvGameNamespace
+---@field info fun():MvGameInfo Return a fresh copy of the managed project identity.
+---@type MvGameNamespace
+malvado.game = {}
 
 ---Set the default cadence for future Lua processes in the running game.
 ---Existing processes keep their current cadence.

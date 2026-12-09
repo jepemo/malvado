@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 # Check both scheduler/context sources and the full project-header closure.
-set(core_headers context_internal.h process_manager.h clock.h game_path.h entropy.h schedule.h)
+set(core_headers context_internal.h process_manager.h clock.h game_path.h entropy.h schedule.h game_info_packet.h)
 foreach(file IN ITEMS context.c context_process.c process.c diagnostic.c ${core_headers}
     ../include/malvado/malvado.h ../include/malvado/process.h)
   file(STRINGS "${SOURCE_DIR}/src/core/${file}" includes REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"]")

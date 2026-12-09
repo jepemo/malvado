@@ -57,6 +57,7 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.debug.set_log_level` | Set the context log threshold | [runtime diagnostics](process-inventory.md) |
 | `mv.debug.log_level` | Read the context log threshold | [runtime diagnostics](process-inventory.md) |
 | `mv.debug.stats` | Copy runtime and platform metrics | [runtime diagnostics](process-inventory.md), [platform diagnostics](platform-inventory.md) |
+| `mv.game.info` | Copy project identity before startup | [project identity](lua-processes.md#project-identity) |
 | `mv.debug.set` | Set selected visual debug layers | [runtime diagnostics](diagnostics.md#visual-debug-layers) |
 | `mv.debug.config` | Copy the selected visual debug layers | [runtime diagnostics](diagnostics.md#visual-debug-layers) |
 | `mv.input.key_pressed` | Check a press in the current tick | [keyboard](keyboard.md) |

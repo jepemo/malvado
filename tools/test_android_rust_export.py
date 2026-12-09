@@ -25,6 +25,11 @@ impl Drop for Guard {
 }
 fn main() -> Result<(), Error> {
     let mut game = Game::new()?;
+    assert_eq!(game.game_info()?, malvado::GameInfo {
+        name: Some("Authored Rust game".into()),
+        version: Some("rust-authored".into()),
+        id: Some("dev.malvado.authored.rust".into()),
+    });
     let binary = malvado::asset::Source::open(game.resolve_asset_path("assets/value.bin")?)?;
     assert_eq!(binary.bytes(), &[0,13,10,255]);
     let window = Rc::new(Window::open(320,240,"Rust exported game")?);
@@ -125,6 +130,12 @@ def main():
         with tempfile.TemporaryDirectory(prefix='Rust game with spaces ',dir=args.work.resolve()) as folder:
             project=Path(folder)/'project'
             checked([cli,'new','--lang','rust',project])
+            (project/'malvado.toml').write_text('''
+[project]
+name = "Authored Rust game"
+version = "rust-authored"
+id = "dev.malvado.authored.rust"
+''')
             manifest=project/'Cargo.toml'
             manifest.write_text(manifest.read_text().replace('["graphics"]','["graphics", "assets"]'))
             code='const MODE: u8 = '+str(4 if args.ime else 3 if args.text_input else {'normal':0,'process-error':1,'panic':2,'compile-error':0}[mode])+';\n'+GAME

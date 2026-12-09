@@ -137,6 +137,7 @@ install(FILES "${CMAKE_BINARY_DIR}/malvado-sdk-info.txt" DESTINATION ${CMAKE_INS
 if(ANDROID)
   install(FILES src/android_game_main.c src/android_game_entry.h DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/android)
   install(FILES src/runner/native_assets.h DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/android/runner)
+  install(FILES src/core/game_info_packet.h DESTINATION ${CMAKE_INSTALL_DATADIR}/malvado/android/core)
 endif()
 
 add_executable(example-c-control examples/c/control/main.c)

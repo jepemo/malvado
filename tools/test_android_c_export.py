@@ -107,6 +107,11 @@ static MvStepResult step(MvContext *ctx, MvProcessId id, void *data) {
 int main(void) {
     MvContext *ctx = mv_context_create(60, 4);
     if (!ctx) return 5;
+    MvGameInfo game_info;
+    if (mv_game_info(ctx, &game_info) != MV_OK ||
+        !game_info.name || strcmp(game_info.name, "Authored C game") ||
+        !game_info.version || strcmp(game_info.version, "c-authored") ||
+        !game_info.id || strcmp(game_info.id, "dev.malvado.authored.c")) return 11;
     const char *error = NULL;
     MvAssetSource *source = mv_asset_source_open_for_game(ctx, "assets/value.bin", &error);
     size_t length = 0;
@@ -203,6 +208,12 @@ def main():
         with tempfile.TemporaryDirectory(prefix='C game with spaces ', dir=args.work.resolve()) as folder:
             project = Path(folder)/'project'
             checked([cli,'new','--lang','c',project])
+            (project/'malvado.toml').write_text('''
+[project]
+name = "Authored C game"
+version = "c-authored"
+id = "dev.malvado.authored.c"
+''')
             cmake = project/'CMakeLists.txt'
             cmake.write_text(cmake.read_text().replace('COMPONENTS graphics)', 'COMPONENTS graphics assets)')+'\ntarget_link_libraries(game PRIVATE Malvado::assets)\n')
             source = ('#define EXPECT_TEXT\n' if args.text_input else '')+GAME

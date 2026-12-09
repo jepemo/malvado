@@ -1,5 +1,14 @@
 # Unreleased
 
+## Managed project identity
+
+- Expose optional project name, version and ID to Lua, C and Rust games. Lua
+  returns a fresh table before startup; native constructors copy identity and
+  query strings remain owned by the context. Managed launches use the manifest
+  snapshot, while standalone executables do not discover manifests or infer
+  Cargo/engine metadata. Document UTF-8 validation, size limits, export
+  overrides and watch snapshot behavior in the canonical manifest reference.
+
 ## Desktop window modes
 
 - Document Lua window startup modes in `malvado.toml`, game table options, and

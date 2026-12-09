@@ -21,6 +21,10 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
+#ifndef _WIN32
+#include <stdlib.h>
+#endif
 #include "malvado/malvado.h"
 
 int
@@ -56,6 +60,75 @@ main(int argc, char **argv)
     mv_context_destroy(slow);
     assert(mv_context_ticks(NULL) == 0);
     assert(mv_context_dropped_seconds(NULL) == 0);
+    MvGameInfo input = {"My game", "1.0", "example.game"};
+    MvContext *identified = mv_context_create_with_game_dir_and_info(60, 5, ".", &input);
+    assert(identified);
+    input.name = "changed";
+    input.version = NULL;
+    MvGameInfo copied = {0};
+    assert(mv_game_info(identified, &copied) == MV_OK);
+    assert(!strcmp(copied.name, "My game") && !strcmp(copied.version, "1.0"));
+    assert(!strcmp(copied.id, "example.game"));
+    MvGameInfo other_input = {"Other", NULL, "other.id"};
+    MvContext *other = mv_context_create_with_game_info(60, 5, &other_input);
+    MvGameInfo other_copy = {0};
+    assert(other && mv_game_info(other, &other_copy) == MV_OK);
+    assert(!strcmp(other_copy.name, "Other") && !other_copy.version);
+    assert(!strcmp(other_copy.id, "other.id"));
+    assert(!strcmp(copied.name, "My game") && !strcmp(copied.id, "example.game"));
+    MvContext *empty_info = mv_context_create_with_game_info(60, 5, NULL);
+    MvGameInfo empty = {"old", "old", "old"};
+    assert(empty_info && mv_game_info(empty_info, &empty) == MV_OK);
+    assert(!empty.name && !empty.version && !empty.id);
+#ifndef _WIN32
+    assert(setenv("MALVADO_PROJECT_INFO", "v1;n=47616d6520e29883;v=312e32;i=6578616d706c652e6964", 1) == 0);
+    MvContext *managed = mv_context_create(60, 5);
+    MvGameInfo managed_info = {0};
+    assert(managed && mv_game_info(managed, &managed_info) == MV_OK);
+    assert(!strcmp(managed_info.name, "Game ☃"));
+    assert(!strcmp(managed_info.version, "1.2"));
+    assert(!strcmp(managed_info.id, "example.id"));
+    MvContext *explicit_empty = mv_context_create_with_game_info(60, 5, NULL);
+    MvGameInfo explicit_info = {0};
+    assert(explicit_empty && mv_game_info(explicit_empty, &explicit_info) == MV_OK);
+    assert(!explicit_info.name && !explicit_info.version && !explicit_info.id);
+    mv_context_destroy(explicit_empty);
+    mv_context_destroy(managed);
+    assert(setenv("MALVADO_PROJECT_INFO", "v1;i=7061727469616c", 1) == 0);
+    managed = mv_context_create(60, 5);
+    assert(managed && mv_game_info(managed, &managed_info) == MV_OK);
+    assert(!managed_info.name && !managed_info.version && !strcmp(managed_info.id, "partial"));
+    mv_context_destroy(managed);
+    assert(setenv("MALVADO_PROJECT_INFO", "v1;i=zz", 1) == 0);
+    assert(!mv_context_create(60, 5));
+    assert(setenv("MALVADO_PROJECT_INFO", "v1;", 1) == 0);
+    assert(!mv_context_create(60, 5));
+    assert(setenv("MALVADO_PROJECT_INFO", "v1;i=610062", 1) == 0);
+    assert(!mv_context_create(60, 5));
+    assert(setenv("MALVADO_PROJECT_INFO", "v1;i=80", 1) == 0);
+    assert(!mv_context_create(60, 5));
+    assert(setenv("MALVADO_PROJECT_INFO", "v1;i=c285", 1) == 0);
+    assert(!mv_context_create(60, 5));
+    assert(unsetenv("MALVADO_PROJECT_INFO") == 0);
+#endif
+    assert(mv_game_info(NULL, &empty) == MV_INVALID_ARGUMENT);
+    assert(mv_game_info(identified, NULL) == MV_INVALID_ARGUMENT);
+    char bad_control[] = {'n', (char)0x80, '\0'};
+    MvGameInfo invalid = {bad_control, NULL, NULL};
+    assert(!mv_context_create_with_game_info(60, 5, &invalid));
+    char control[] = {'n', '\x7f', '\0'};
+    invalid = (MvGameInfo){control, NULL, NULL};
+    assert(!mv_context_create_with_game_info(60, 5, &invalid));
+    invalid = (MvGameInfo){"", NULL, NULL};
+    assert(!mv_context_create_with_game_info(60, 5, &invalid));
+    char too_long[4098];
+    memset(too_long, 'x', sizeof(too_long) - 1);
+    too_long[sizeof(too_long) - 1] = '\0';
+    invalid = (MvGameInfo){too_long, NULL, NULL};
+    assert(!mv_context_create_with_game_info(60, 5, &invalid));
+    mv_context_destroy(empty_info);
+    mv_context_destroy(other);
+    mv_context_destroy(identified);
     assert(!mv_context_create(60, 0));
     MvContext *a = mv_context_create(10, 5);
     MvContext *b = mv_context_create(20, 5);

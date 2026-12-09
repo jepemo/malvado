@@ -29,6 +29,13 @@ MvContext *mv_process_graphics_context_create(double ticks_per_second,
                                               unsigned max_steps);
 MvContext *mv_process_graphics_context_create_with_game_dir(
     double ticks_per_second, unsigned max_steps, const char *directory);
+/** Process-graphics context with copied optional project identity. */
+MvContext *mv_process_graphics_context_create_with_game_info(
+    double ticks_per_second, unsigned max_steps, const MvGameInfo *game_info);
+/** Process-graphics context with an explicit directory and copied identity. */
+MvContext *mv_process_graphics_context_create_with_game_dir_and_info(
+    double ticks_per_second, unsigned max_steps, const char *directory,
+    const MvGameInfo *game_info);
 
 #ifdef __cplusplus
 }

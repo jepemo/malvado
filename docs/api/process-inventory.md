@@ -6,7 +6,7 @@ This is the process and startup baseline from alpha.5. It is an input to the com
 | --- | --- | --- |
 | Native version discovery | `mv_abi_version`, `mv_version_string` | C SDK queries used for [native ABI and release checks](rust-support.md). |
 | Game asset paths | `mv_context_create_with_game_dir`, `mv_context_game_dir`, `mv_set_assets_dir`, `mv_get_assets_dir`, `mv_resolve_asset_path` | `mv.set_assets_dir`, `mv.get_assets_dir`, and the declarative `assets_dir` field |
-| Runtime and start | `mv_context_create`, `mv_context_destroy`, `mv_context_runtime_id`, `mv_context_advance`, `mv_context_ticks`, `mv_context_dropped_seconds` | A returned game table or `mv.start()` |
+| Runtime and start | `mv_context_create`, `mv_context_create_with_game_info`, `mv_context_create_with_game_dir_and_info`, `mv_game_info`, `mv_context_destroy`, `mv_context_runtime_id`, `mv_context_advance`, `mv_context_ticks`, `mv_context_dropped_seconds` | `game_info()`, `mv.game_info()`, `mv.game.info()`; a returned game table or `mv.start()` |
 | Process creation | `mv_process_spawn`, `mv_process_spawn_related` | `mv.process`, `mv.process.define`, `mv.process.spawn` |
 | Identity and lifetime | `mv_process_ref_create`, `mv_process_ref_resolve`, `mv_process_handle_create`, `mv_process_handle_snapshot`, `mv_process_handle_destroy` | Canonical process handles; dead handles retain identity, status, and reason |
 | State and control | `mv_process_status`, `mv_process_count`, `mv_process_priority`, `mv_process_set_priority`, `mv_process_set_type`, `mv_process_signal`, `mv_process_kill` | `status`, `alive`, `get_priority`, `set_priority`, `signal`, `kill` |
@@ -36,6 +36,7 @@ The check detects missing or extra type names, not changes to fields or semantic
 | C types | Meaning and Lua relationship |
 | --- | --- |
 | `MvContext`, `MvCadence` | Context and cadence state are C-managed. Lua uses the runner and `self.fps`. |
+| `MvGameInfo` | Optional UTF-8 project identity. Constructors copy inputs; query strings are borrowed until context destruction. Lua returns an independent fresh table. |
 | `MvResult` | C result codes; Lua operations generally report errors or return `nil` as documented per operation. |
 | `MvProcessId`, `MvRuntimeId`, `MvProcessRef`, `MvProcessHandle` | C identity and handle types. Lua uses process handles and exposes IDs and snapshot runtime identity. |
 | `MvProcessStatus`, `MvEndReason`, `MvSignal` | C enums. Lua exposes status and reason strings, plus `STATUS_*` and `SIGNAL_*` string constants. |

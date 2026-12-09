@@ -679,6 +679,11 @@ fn export_android(arguments: Vec<OsString>) -> Result<i32, i32> {
                 .arg(loaded.startup_packet(false));
         }
     }
+    if matches!(language, Language::C | Language::Rust)
+        && let Some(loaded) = &loaded
+    {
+        command.arg("--project-info").arg(loaded.game_info_packet());
+    }
     if let Some(directory) = loaded
         .as_ref()
         .and_then(|loaded| loaded.manifest.assets.as_ref())

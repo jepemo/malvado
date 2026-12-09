@@ -23,6 +23,12 @@ main(void)
     if (!game)
         return 1;
 
+    MvGameInfo info;
+    if (mv_game_info(game, &info) != MV_OK) {
+        mv_context_destroy(game);
+        return 1;
+    }
+    printf("game version: %s\n", info.version ? info.version : "(none)");
     puts("ready");
     mv_context_destroy(game);
     return 0;

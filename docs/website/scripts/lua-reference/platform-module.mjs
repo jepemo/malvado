@@ -1,7 +1,7 @@
 import { referenceExample, colorParameter } from './common.mjs';
 
 const startup = referenceExample('startup',
-  'The program prints a virtual size of 320 × 240, resizes it to 640 × 360, then prints the two process cadences (30 and 20) and the elapsed wall time. It exits when both processes finish.');
+  'The program prints the game version if it is available. It also shows the window sizes before and after a resize, the two process cadences (30 and 20), and the elapsed wall time.');
 
 const fades = referenceExample('fades',
   'The program prints the initial transparent overlay, observes the opaque blue stage, then prints the final transparent overlay and “Fade queue finished”. It exits on its own.');
@@ -18,6 +18,17 @@ const fields = (prefix, definitions) =>
 const fpgIndex = 'Required Lua number representable as an integer. Enumeration starts at 1, in file order.';
 
 const reference = {
+  'game/game_info': {
+    description: 'Read the managed project identity before game startup.',
+    signatures: ['mv.game_info()', 'game_info()', 'mv.game.info()'],
+    params: [],
+    returns: 'A new table containing any configured `name`, `version`, and `id` strings. Missing values are omitted.',
+    exampleId: 'reference-startup',
+    exampleSetup: 'Put the downloaded Lua file beside a `malvado.toml` with a `version` in its `[project]` table. Run `malvado run --headless startup.lua` from that directory.',
+    exampleResult: 'The example prints the configured version before startup, or `(none)` if no version is set.',
+    notes: 'Standalone runs without project metadata return an empty table. The values stay the same for the whole session.',
+    related: ['start', 'get_args'],
+  },
   'diagnostics/log': {
     description: 'Write one escaped runtime log record.',
     signatures: ['mv.log(level, message)', 'log(level, message)', 'mv.debug.log(level, message)'],
