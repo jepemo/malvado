@@ -292,6 +292,7 @@ See the [Malvado palette](drawing.md#malvado-palette) for channel values.
 | `PINK` | `mv.colors.PINK` |
 | `BROWN` | `mv.colors.BROWN` |
 | `log` | `mv.log` |
+| `game_info` | `mv.game_info` |
 | `set_log_level` | `mv.set_log_level` |
 | `log_level` | `mv.log_level` |
 | `debug_stats` | `mv.debug_stats` |

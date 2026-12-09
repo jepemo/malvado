@@ -16,6 +16,7 @@
 #include "context_internal.h"
 #include "clock.h"
 #include "game_path.h"
+#include "game_info_packet.h"
 #include "process_manager.h"
 #include <math.h>
 #include <stdint.h>
@@ -29,15 +30,59 @@ struct MvContext {
     MvProcesses *processes;
     char *game_dir;
     char *assets_dir;
+    char *game_info_storage;
+    MvGameInfo game_info;
     atomic_int diagnostic_level;
     atomic_uint_least32_t debug_flags;
     int (*retained_commands)(MvContext *, uint64_t *);
 };
 
+int
+malvado_game_info_from_environment(MvGameInfo *info, char **storage)
+{
+    const char *packet = getenv("MALVADO_PROJECT_INFO");
+    info->name = info->version = info->id = NULL;
+    storage[0] = storage[1] = storage[2] = NULL;
+    if (!packet || !*packet) return 1;
+    size_t packet_length = 0;
+    while (packet_length <= MALVADO_GAME_INFO_PACKET_MAX && packet[packet_length]) ++packet_length;
+    if (packet_length > MALVADO_GAME_INFO_PACKET_MAX) return 0;
+    MalvadoDecodedGameInfo decoded;
+    char decoded_storage[MALVADO_GAME_INFO_PACKET_MAX / 2 + 3];
+    if (!malvado_game_info_packet_decode(packet, packet_length, &decoded,
+                                         decoded_storage, sizeof(decoded_storage))) return 0;
+    const char *source[3] = {decoded.name, decoded.version, decoded.id};
+    const char **target[3] = {&info->name, &info->version, &info->id};
+    for (size_t i = 0; i < 3; ++i) {
+        if (!source[i]) continue;
+        size_t length = strlen(source[i]);
+        storage[i] = malloc(length + 1);
+        if (!storage[i]) goto allocation_failure;
+        memcpy(storage[i], source[i], length + 1);
+        *target[i] = storage[i];
+    }
+    return 1;
+allocation_failure:
+    for (size_t i = 0; i < 3; ++i) { free(storage[i]); storage[i] = NULL; }
+    info->name = info->version = info->id = NULL;
+    return 0;
+}
+
 MvContext *
 malvado_context_create(double ticks_per_second, unsigned max_steps, const char *directory,
     const MvContextLifecycle *lifecycle, MvContextComposition *composition)
 {
+    return malvado_context_create_with_game_info(ticks_per_second, max_steps, directory,
+        NULL, lifecycle, composition);
+}
+
+MvContext *
+malvado_context_create_with_game_info(double ticks_per_second, unsigned max_steps,
+    const char *directory, const MvGameInfo *game_info,
+    const MvContextLifecycle *lifecycle, MvContextComposition *composition)
+{
+    size_t lengths[3];
+    if (!malvado_game_info_validate(game_info, lengths)) return NULL;
     MvContext *ctx = malloc(sizeof(*ctx));
     if (!ctx)
         return NULL;
@@ -51,6 +96,28 @@ malvado_context_create(double ticks_per_second, unsigned max_steps, const char *
         return NULL;
     }
     ctx->assets_dir = NULL;
+    ctx->game_info_storage = NULL;
+    ctx->game_info = (MvGameInfo){NULL, NULL, NULL};
+    size_t info_size = 0;
+    for (size_t i = 0; i < 3; ++i) info_size += lengths[i] + (lengths[i] != 0);
+    if (info_size) {
+        ctx->game_info_storage = malloc(info_size);
+        if (!ctx->game_info_storage) {
+            free(ctx->game_dir);
+            free(ctx);
+            return NULL;
+        }
+        const char *source[3] = {game_info->name, game_info->version, game_info->id};
+        const char **target[3] = {&ctx->game_info.name, &ctx->game_info.version,
+                                  &ctx->game_info.id};
+        char *destination = ctx->game_info_storage;
+        for (size_t i = 0; i < 3; ++i) {
+            if (!lengths[i]) continue;
+            *target[i] = destination;
+            memcpy(destination, source[i], lengths[i] + 1);
+            destination += lengths[i] + 1;
+        }
+    }
     ctx->ticks = 0;
     atomic_init(&ctx->diagnostic_level, MV_DIAG_INFO);
     atomic_init(&ctx->debug_flags, 0);
@@ -60,6 +127,7 @@ malvado_context_create(double ticks_per_second, unsigned max_steps, const char *
         mv_set_assets_dir(ctx, assets_directory) != MV_OK) {
         free(ctx->assets_dir);
         free(ctx->game_dir);
+        free(ctx->game_info_storage);
         free(ctx);
         return NULL;
     }
@@ -67,6 +135,7 @@ malvado_context_create(double ticks_per_second, unsigned max_steps, const char *
     if (!ctx->processes) {
         free(ctx->assets_dir);
         free(ctx->game_dir);
+        free(ctx->game_info_storage);
         free(ctx);
         return NULL;
     }
@@ -80,8 +149,17 @@ mv_context_destroy(MvContext *ctx)
         mv_processes_destroy(ctx->processes);
         free(ctx->assets_dir);
         free(ctx->game_dir);
+        free(ctx->game_info_storage);
         free(ctx);
     }
+}
+
+MvResult
+mv_game_info(const MvContext *ctx, MvGameInfo *out)
+{
+    if (!ctx || !out) return MV_INVALID_ARGUMENT;
+    *out = ctx->game_info;
+    return MV_OK;
 }
 
 const char *

@@ -165,6 +165,19 @@ class ExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'startup payload'):
             exporter.project_runtime_payload('main.lua', over_packet_limit)
 
+    def test_native_game_info_payload_validates_and_preserves_packet(self):
+        full = 'v1;n=47616d6520e29883;v=312e32;i=6578616d706c652e6964'
+        self.assertEqual(exporter.project_info_payload(full), full.encode('ascii'))
+        self.assertEqual(exporter.project_info_payload('v1;i=7061727469616c'), b'v1;i=7061727469616c')
+        self.assertEqual(exporter.project_info_payload('v1'), b'v1')
+        for packet in (
+            'v1;n=61;n=62', 'v1;x=61', 'v1;n=00', 'v1;n=80',
+            'v1;n=c280', 'v1;n=c285', 'v1;', 'v1;n=',
+            'v1;n=' + '61' * 4097,
+        ):
+            with self.subTest(packet=packet), self.assertRaisesRegex(ValueError, 'startup payload'):
+                exporter.project_info_payload(packet)
+
     def test_native_assets_sidecar_and_empty_directory_placeholder(self):
         directory = self.project / 'assets'
         directory.mkdir()
@@ -327,8 +340,10 @@ class ExportTests(unittest.TestCase):
             signer = sdk / 'build-tools/34.0.0/apksigner'
             signer.unlink()
             (self.project/'malvado.toml').write_text('[project]\nlanguage="lua"\n')
+            metadata_packet = 'v1;n=47616d6520e29883;v=312e32;i=6578616d706c652e6964'
             exporter.export(self.project, runtime, sdk, self.root/'unsigned.apk', 'org.game', 'test', release=True,
-                            project_language='lua', project_entry='main.lua', project_startup='v1;w=640')
+                            project_language='lua', project_entry='main.lua', project_startup='v1;w=640',
+                            project_info=metadata_packet)
             signer.touch()
             self.assertFalse(any('sign' in call or 'keytool' in call for call in calls))
             exporter.export(self.project, runtime, sdk, self.root/'signed.apk', 'org.game', 'test', release=True, keystore=key, key_alias='game', store_password_env='STORE_SECRET', key_password_env='KEY_SECRET')
@@ -339,6 +354,7 @@ class ExportTests(unittest.TestCase):
                 self.assertEqual(archive.read('classes.dex'), b'DEX')
                 if name == 'unsigned':
                     self.assertEqual(archive.read('assets/.malvado-runtime'), b'main.lua\nv1;w=640\n')
+                    self.assertEqual(archive.read('assets/.malvado-game-info'), metadata_packet.encode('ascii'))
                     self.assertNotIn('assets/malvado.toml', archive.namelist())
         self.assertFalse(list(self.root.glob('.malvado-apk-*')))
         self.assertIn('env:STORE_SECRET', str(calls))

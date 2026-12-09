@@ -129,10 +129,34 @@ mv_context_create_with_game_dir(double ticks_per_second, unsigned max_steps, con
 }
 
 MvContext *
+mv_context_create_with_game_dir_and_info(double ticks_per_second,
+    unsigned max_steps, const char *directory, const MvGameInfo *game_info)
+{
+    static const MvModule *const plan[] = {&malvado_graphics_module, &presentation_module};
+    return malvado_composed_context_create_with_game_info(ticks_per_second,
+        max_steps, directory, game_info, plan, 2);
+}
+
+MvContext *
+mv_context_create_with_game_info(double ticks_per_second, unsigned max_steps,
+    const MvGameInfo *game_info)
+{
+    char *directory = malvado_path_launcher_directory();
+    MvContext *ctx = mv_context_create_with_game_dir_and_info(ticks_per_second,
+        max_steps, directory, game_info);
+    free(directory);
+    return ctx;
+}
+
+MvContext *
 mv_context_create(double ticks_per_second, unsigned max_steps)
 {
     char *directory = malvado_path_launcher_directory();
-    MvContext *ctx = mv_context_create_with_game_dir(ticks_per_second, max_steps, directory);
+    MvGameInfo info;
+    char *storage[3] = {NULL, NULL, NULL};
+    MvContext *ctx = malvado_game_info_from_environment(&info, storage) ?
+        mv_context_create_with_game_dir_and_info(ticks_per_second, max_steps, directory, &info) : NULL;
+    for (size_t i = 0; i < 3; ++i) free(storage[i]);
     free(directory);
     return ctx;
 }

@@ -154,6 +154,8 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_context_advance`
 - `mv_context_create`
 - `mv_context_create_with_game_dir`
+- `mv_context_create_with_game_dir_and_info`
+- `mv_context_create_with_game_info`
 - `mv_context_destroy`
 - `mv_context_dropped_seconds`
 - `mv_context_game_dir`
@@ -168,6 +170,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_direction`
 - `mv_displacement`
 - `mv_distance`
+- `mv_game_info`
 - `mv_get_assets_dir`
 - `mv_inverse_lerp`
 - `mv_lerp`
@@ -363,11 +366,15 @@ See the linked headers and the [process](process-inventory.md),
 
 - `mv_process_context_create`
 - `mv_process_context_create_with_game_dir`
+- `mv_process_context_create_with_game_dir_and_info`
+- `mv_process_context_create_with_game_info`
 
 ## [process_graphics.h](../../src/include/malvado/process_graphics.h)
 
 - `mv_process_graphics_context_create`
 - `mv_process_graphics_context_create_with_game_dir`
+- `mv_process_graphics_context_create_with_game_dir_and_info`
+- `mv_process_graphics_context_create_with_game_info`
 
 ## [text.h](../../src/include/malvado/text.h)
 

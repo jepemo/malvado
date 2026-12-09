@@ -238,13 +238,13 @@ impl Loaded {
                 ("project.version", &project.version),
                 ("project.id", &project.id),
             ] {
-                if value
-                    .as_ref()
-                    .is_some_and(|s| s.is_empty() || s.chars().any(char::is_control))
+                if value.as_ref().is_some_and(|s| {
+                    s.is_empty() || s.len() > 4096 || s.chars().any(char::is_control)
+                })
                 {
                     return Err(error(
                         field,
-                        "must be nonempty and contain no control characters",
+                        "must be nonempty, at most 4096 UTF-8 bytes, and contain no control characters",
                     ));
                 }
             }
@@ -468,6 +468,12 @@ impl Loaded {
         if let Some(value) = m.project.as_ref().and_then(|p| p.name.as_ref()) {
             fields.push(format!("n={}", hex(value)));
         }
+        if let Some(value) = m.project.as_ref().and_then(|p| p.version.as_ref()) {
+            fields.push(format!("v={}", hex(value)));
+        }
+        if let Some(value) = m.project.as_ref().and_then(|p| p.id.as_ref()) {
+            fields.push(format!("i={}", hex(value)));
+        }
         if let Some(value) = m.game.as_ref().and_then(|g| g.process_fps) {
             fields.push(format!("f={value}"));
         }
@@ -503,6 +509,24 @@ impl Loaded {
             }
             if mask != 0 || preset {
                 fields.push(format!("d={},{mask},{enabled}", u8::from(preset)));
+            }
+        }
+        fields.join(";")
+    }
+}
+
+impl Loaded {
+    /// Metadata-only v1 packet consumed by implicit native context constructors.
+    pub(crate) fn game_info_packet(&self) -> String {
+        let project = self.manifest.project.as_ref();
+        let mut fields = vec!["v1".to_owned()];
+        for (key, value) in [
+            ("n", project.and_then(|p| p.name.as_deref())),
+            ("v", project.and_then(|p| p.version.as_deref())),
+            ("i", project.and_then(|p| p.id.as_deref())),
+        ] {
+            if let Some(value) = value {
+                fields.push(format!("{key}={}", hex(value)));
             }
         }
         fields.join(";")

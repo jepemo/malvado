@@ -49,7 +49,7 @@ present it must be integer `1`.
 | Field | Type and validation | Language applicability and effect |
 | --- | --- | --- |
 | `schema_version` | Integer; if set, exactly `1`. | All. Selects manifest format. |
-| `project.name`, `project.version`, `project.id` | Non-empty strings without control characters. | All. Export metadata where supported; `id` is also the Android package ID input. |
+| `project.name`, `project.version`, `project.id` | Optional non-empty strings, each at most 4096 UTF-8 bytes, without Unicode control characters. | All. Supplies immutable runtime game identity and export metadata where supported; `id` is also the Android package ID input. |
 | `project.language` | `"lua"`, `"c"`, or `"rust"`. | All. Explicitly selects project kind, resolving otherwise ambiguous discovery. |
 | `project.entry` | Portable UTF-8 relative path to an existing `.lua` file, at most 4095 bytes (1023 for Android export). No absolute path, empty, `.` or `..` components, hidden, `build`, `dist`, control characters, backslashes, Windows-invalid names, or symlink components. Spaces are allowed. | Lua only. Rejected for C and Rust. |
 | `game.process_fps` | Integer from 0 through 60. | Lua only. Initial process timing default. |
@@ -93,6 +93,23 @@ change the initial values. Relative Lua module lookup uses the project root,
 including when the selected entry is in a subdirectory.
 
 ## Assets and export metadata
+
+Native C and Rust code can read project identity with `mv_game_info`;
+`malvado.game_info()` returns it as a new Lua table before startup. Missing
+fields are omitted. An authored `malvado.toml` value is metadata, not a package
+override: explicit platform export options such as Android `--id`, `--title`,
+and `--version-name` take precedence for package settings. Managed default
+constructors receive the discovered metadata. Constructors that take an
+explicit `MvGameInfo` use that value (including NULL fields) instead of
+discovery.
+
+Each supplied identity field must be valid UTF-8, non-empty, no more than 4096
+bytes, and contain no Unicode control characters (U+0000–U+001F and
+U+007F–U+009F). The combined hex-encoded identity fits within 16384 bytes.
+Standalone games without a manifest receive no identity. A native executable
+run directly does not search for a manifest and does not fall back to Cargo or
+engine metadata; the managed CLI supplies the project snapshot. A `watch` run
+uses the metadata snapshot resolved for that launch; changes require a restart.
 
 `assets.directory` is relative to the project root. For native C and Rust
 launches it sets the initial asset directory; code may replace it. Resetting

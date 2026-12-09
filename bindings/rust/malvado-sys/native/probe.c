@@ -25,6 +25,8 @@ _Static_assert(_Generic(&mv_abi_version, uint32_t (*)(void): 1, default: 0), "mv
 _Static_assert(_Generic(&mv_version_string, const char * (*)(void): 1, default: 0), "mv_version_string signature");
 _Static_assert(_Generic(&mv_context_create, MvContext * (*)(double, unsigned): 1, default: 0), "mv_context_create signature");
 _Static_assert(_Generic(&mv_context_create_with_game_dir, MvContext * (*)(double, unsigned, const char *): 1, default: 0), "mv_context_create_with_game_dir signature");
+_Static_assert(_Generic(&mv_context_create_with_game_dir_and_info, MvContext * (*)(double, unsigned, const char *, const MvGameInfo *): 1, default: 0), "mv_context_create_with_game_dir_and_info signature");
+_Static_assert(_Generic(&mv_game_info, MvResult (*)(const MvContext *, MvGameInfo *): 1, default: 0), "mv_game_info signature");
 _Static_assert(_Generic(&mv_debug_set, MvResult (*)(MvContext *, uint32_t, uint32_t): 1, default: 0), "mv_debug_set signature");
 _Static_assert(_Generic(&mv_debug_config, MvResult (*)(const MvContext *, uint32_t *): 1, default: 0), "mv_debug_config signature");
 _Static_assert(MV_DEBUG_DEFAULT == (MV_DEBUG_FPS | MV_DEBUG_STATS | MV_DEBUG_COLLIDERS | MV_DEBUG_WORLD), "native debug preset");

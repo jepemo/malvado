@@ -62,6 +62,7 @@ Unix passes argv bytes as received; Windows narrow argv uses the active code
 page and does not preserve all Unicode. Operating systems cannot pass NUL bytes.
 
 Managed C and Rust games use the project root for assets. The CLI passes the absolute root to the child through `MALVADO_GAME_DIR`. Desktop launchers pass the packaged content directory, and Android uses its staged content directory. The export includes files inside the project. Absolute paths to external assets work at runtime when accessible. Place assets inside the project for portable exports.
+On Windows, native launchers use narrow CRT path strings. Game paths outside the active code page are not supported by this launcher path.
 
 The Lua template returns a game table. The runner also supports `mv.start()`. Exported Lua games load `main.lua` with the same entry rules. See the [Lua process guide](../api/lua-processes.md).
 

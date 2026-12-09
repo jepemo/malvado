@@ -200,6 +200,11 @@ impl Export {
             } else {
                 None
             },
+            game_info: if matches!(language, Language::C | Language::Rust) {
+                loaded.map(Loaded::game_info_packet)
+            } else {
+                None
+            },
             binary,
             launcher: sdk.game_launcher(binary.is_some()),
             notices: sdk.notices_directory(),
@@ -231,6 +236,7 @@ struct ExportFiles<'a> {
     project: &'a Path,
     language: Language,
     startup: Option<(PathBuf, String)>,
+    game_info: Option<String>,
     assets: Option<PathBuf>,
     binary: Option<&'a Path>,
     launcher: PathBuf,
@@ -260,6 +266,9 @@ impl ExportFiles<'_> {
             if let Some((entry, packet)) = &self.startup {
                 let contents = format!("{}\n{}\n", entry.to_string_lossy(), packet);
                 write_exclusive(&payload.join(".malvado-runtime"), contents.as_bytes())?;
+            }
+            if let Some(packet) = &self.game_info {
+                write_exclusive(&payload.join(".malvado-game-info"), packet.as_bytes())?;
             }
             if let Some(directory) = &self.assets {
                 write_exclusive(
@@ -300,6 +309,9 @@ fn copy_tree(
         }
         if depth == 0 && name_equals(name_bytes, b".malvado-assets") {
             return Err("Reserved project name: .malvado-assets".to_owned());
+        }
+        if depth == 0 && name_equals(name_bytes, b".malvado-game-info") {
+            return Err("Reserved project name: .malvado-game-info".to_owned());
         }
         if name_bytes.starts_with(b".") {
             continue;

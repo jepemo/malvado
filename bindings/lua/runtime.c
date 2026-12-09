@@ -42,6 +42,7 @@
 #endif
 #include "globals.h"
 #include "core/camera_internal.h"
+#include "core/context_internal.h"
 #include "core/game_path.h"
 #include "core/process.h"
 #include "core/process_manager.h"
@@ -6419,6 +6420,7 @@ static const struct { const char *name; const char *value; } api_constants[] = {
 
 static const char *const global_names[] = {
     "get_args",
+    "game_info",
     "set_debug", "debug_config",
     "camera_create", "camera_set", "camera_move", "camera_follow", "camera_position", "camera_destroy",
     "collision", "world_create", "world_add_rect", "world_overlap", "world_sweep",
@@ -6627,6 +6629,20 @@ static const char *const global_names[] = {
 #undef PALETTE_NAME
     NULL
 };
+
+static int
+game_info(lua_State *L)
+{
+    if (lua_gettop(L) != 0) return luaL_error(L, "expected game_info()");
+    MvGameInfo info;
+    if (mv_game_info(engine.context, &info) != MV_OK)
+        return luaL_error(L, "could not read game information");
+    lua_newtable(L);
+    if (info.name) { lua_pushstring(L, info.name); lua_setfield(L, -2, "name"); }
+    if (info.version) { lua_pushstring(L, info.version); lua_setfield(L, -2, "version"); }
+    if (info.id) { lua_pushstring(L, info.id); lua_setfield(L, -2, "id"); }
+    return 1;
+}
 
 static void
 push_palette(lua_State *L)
@@ -7797,6 +7813,7 @@ static int
 open_module(lua_State *L)
 {
     static const luaL_Reg functions[] = {
+        {"game_info", game_info},
         {"advance", process_advance}, {"move", process_move},
         {"move_towards", process_move_towards}, {"turn", process_turn},
         {"turn_towards", process_turn_towards}, {"distance", process_distance},
@@ -8183,6 +8200,10 @@ open_module(lua_State *L)
     lua_setfield(L, LUA_REGISTRYINDEX, "malvado.texts");
     luaL_newlib(L, functions);
     lua_newtable(L);
+    lua_pushcfunction(L, game_info);
+    lua_setfield(L, -2, "info");
+    lua_setfield(L, -2, "game");
+    lua_newtable(L);
     lua_pushcfunction(L, set_window_mode); lua_setfield(L, -2, "set_mode");
     lua_pushcfunction(L, window_mode); lua_setfield(L, -2, "mode");
     lua_pushcfunction(L, set_title); lua_setfield(L, -2, "set_title");
@@ -8545,15 +8566,56 @@ startup_hex(const char *text, char **output)
 }
 
 static int
+startup_game_info(const char *packet, MvGameInfo *info, char **storage)
+{
+    info->name = info->version = info->id = NULL;
+    storage[0] = storage[1] = storage[2] = NULL;
+    if (!packet || strlen(packet) >= 16385 || strncmp(packet, "v1", 2) != 0 ||
+        (packet[2] && packet[2] != ';') || (packet[2] == ';' && !packet[3])) return 0;
+    char *copy = strdup(packet + (packet[2] ? 3 : 2));
+    if (!copy) return 0;
+    unsigned seen = 0;
+    for (char *field = copy; *field;) {
+        char *next = strchr(field, ';');
+        if (next) *next++ = '\0';
+        char *equals = strchr(field, '=');
+        if (!equals) { free(copy); goto fail; }
+        *equals++ = '\0';
+        int index = strcmp(field, "n") == 0 ? 0 :
+                    strcmp(field, "v") == 0 ? 1 :
+                    strcmp(field, "i") == 0 ? 2 : -1;
+        if (index >= 0) {
+            if (seen & (1u << index) || !startup_hex(equals, &storage[index])) {
+                free(copy); goto fail;
+            }
+            seen |= 1u << index;
+        }
+        if (!next) break;
+        if (!*next) { free(copy); goto fail; }
+        field = next;
+    }
+    free(copy);
+    info->name = storage[0]; info->version = storage[1]; info->id = storage[2];
+    size_t lengths[3];
+    if (!malvado_game_info_validate(info, lengths)) goto fail;
+    return 1;
+fail:
+    for (size_t i = 0; i < 3; ++i) { free(storage[i]); storage[i] = NULL; }
+    info->name = info->version = info->id = NULL;
+    return 0;
+}
+
+static int
 parse_startup_packet(const char *packet, MvContext *context)
 {
     if (strlen(packet) >= 16385 || strncmp(packet, "v1", 2) != 0 ||
-        (packet[2] && packet[2] != ';')) return 0;
+        (packet[2] && packet[2] != ';') || (packet[2] == ';' && !packet[3])) return 0;
     const char *fields = packet + (packet[2] ? 3 : 2);
     size_t fields_length = strlen(fields);
     char *copy = malloc(fields_length + 1);
     if (!copy) return 0;
     memcpy(copy, fields, fields_length + 1);
+    unsigned seen = 0;
     for (char *field = copy; field && *field;) {
         char *next = strchr(field, ';');
         if (next) {
@@ -8564,6 +8626,13 @@ parse_startup_packet(const char *packet, MvContext *context)
         char *value = strchr(field, '=');
         if (!value) { free(copy); return 0; }
         *value++ = '\0';
+        unsigned bit = strcmp(field, "w") == 0 ? 0 : strcmp(field, "h") == 0 ? 1 :
+            strcmp(field, "t") == 0 ? 2 : strcmp(field, "n") == 0 ? 3 :
+            strcmp(field, "v") == 0 ? 4 : strcmp(field, "i") == 0 ? 5 :
+            strcmp(field, "m") == 0 ? 6 : strcmp(field, "f") == 0 ? 7 :
+            strcmp(field, "a") == 0 ? 8 : strcmp(field, "d") == 0 ? 9 : 10;
+        if (bit == 10 || (seen & (1u << bit))) { free(copy); return 0; }
+        seen |= 1u << bit;
         char *end = NULL;
         unsigned long parsed = strtoul(value, &end, 10);
         if (strcmp(field, "w") == 0 || strcmp(field, "h") == 0) {
@@ -8573,11 +8642,15 @@ parse_startup_packet(const char *packet, MvContext *context)
         } else if (strcmp(field, "f") == 0) {
             if (!*value || *end || parsed > 60) { free(copy); return 0; }
             startup_fps = (int)parsed; startup_has_fps = 1;
+        } else if (strcmp(field, "v") == 0 || strcmp(field, "i") == 0) {
+            /* Already validated and copied into the context before startup. */
         } else if (strcmp(field, "t") == 0 || strcmp(field, "n") == 0 || strcmp(field, "a") == 0) {
             char *decoded = NULL;
             if (!startup_hex(value, &decoded)) { free(copy); return 0; }
             size_t decoded_length = strlen(decoded);
             if (decoded_length > 4096 ||
+                ((field[0] == 't' || field[0] == 'n') &&
+                 !malvado_game_info_text_valid(decoded, decoded_length)) ||
                 (field[0] == 'a' && mv_set_assets_dir(context, decoded) != MV_OK)) {
                 free(decoded); free(copy); return 0;
             }
@@ -8700,11 +8773,23 @@ malvado_run(int argc, char **argv)
         free(script);
         return 1;
     }
-    engine.context = mv_context_create_with_game_dir(LUA_SIMULATION_HZ, 5, directory);
+    MvGameInfo game_info = {NULL, NULL, NULL};
+    char *game_info_storage[3] = {NULL, NULL, NULL};
+    if (startup_packet && !startup_game_info(startup_packet, &game_info, game_info_storage)) {
+        free(directory);
+        free(script);
+        fprintf(stderr, "Invalid private project startup packet\n");
+        return 2;
+    }
+    engine.context = (game_info.name || game_info.version || game_info.id) ?
+        mv_context_create_with_game_dir_and_info(LUA_SIMULATION_HZ, 5, directory, &game_info) :
+        mv_context_create_with_game_dir(LUA_SIMULATION_HZ, 5, directory);
+    for (size_t i = 0; i < 3; ++i) free(game_info_storage[i]);
     free(directory);
     if (!engine.context) {
         free(script);
         fprintf(stderr, "Could not create Malvado context\n");
+        clear_startup_manifest();
         return 1;
     }
     if (mv_context_runtime_id(engine.context, &engine.runtime_id) != MV_OK) {
@@ -8712,6 +8797,7 @@ malvado_run(int argc, char **argv)
         fprintf(stderr, "Could not identify Malvado context\n");
         mv_context_destroy(engine.context);
         engine.context = NULL;
+        clear_startup_manifest();
         return 1;
     }
     if (startup_packet && !parse_startup_packet(startup_packet, engine.context)) {
@@ -8719,6 +8805,7 @@ malvado_run(int argc, char **argv)
         free(script);
         mv_context_destroy(engine.context);
         engine.context = NULL;
+        clear_startup_manifest();
         return 2;
     }
     (void)mv_camera_main(engine.context, &engine.main_camera.reference);
@@ -8728,6 +8815,7 @@ malvado_run(int argc, char **argv)
         fprintf(stderr, "Could not create Lua state\n");
         mv_context_destroy(engine.context);
         engine.context = NULL;
+        clear_startup_manifest();
         return 1;
     }
     if (startup_log_level >= 0 &&
@@ -8738,6 +8826,7 @@ malvado_run(int argc, char **argv)
         engine.context = NULL;
         lua_close(engine.L);
         engine.L = NULL;
+        clear_startup_manifest();
         return 1;
     }
     GameArguments args = {argc - args_index, argv + args_index};

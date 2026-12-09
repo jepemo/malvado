@@ -25,6 +25,13 @@ pub struct MvContext {
     _private: [u8; 0],
 }
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvGameInfo {
+    pub name: *const c_char,
+    pub version: *const c_char,
+    pub id: *const c_char,
+}
+#[repr(C)]
 pub struct MvProcessHandle {
     _private: [u8; 0],
 }
@@ -355,6 +362,18 @@ unsafe extern "C" {
         max_steps: u32,
         directory: *const c_char,
     ) -> *mut MvContext;
+    pub fn mv_context_create_with_game_info(
+        rate: f64,
+        max_steps: u32,
+        game_info: *const MvGameInfo,
+    ) -> *mut MvContext;
+    pub fn mv_context_create_with_game_dir_and_info(
+        rate: f64,
+        max_steps: u32,
+        directory: *const c_char,
+        game_info: *const MvGameInfo,
+    ) -> *mut MvContext;
+    pub fn mv_game_info(ctx: *const MvContext, out: *mut MvGameInfo) -> c_int;
     pub fn mv_debug_set(ctx: *mut MvContext, mask: u32, enabled: u32) -> c_int;
     pub fn mv_debug_config(ctx: *const MvContext, enabled: *mut u32) -> c_int;
     pub fn mv_context_game_dir(ctx: *const MvContext) -> *const c_char;

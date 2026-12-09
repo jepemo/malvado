@@ -124,14 +124,44 @@ MvContext *
 malvado_composed_context_create(double rate, unsigned max_steps, const char *directory,
                                const MvModule *const *plan, size_t count)
 {
+    return malvado_composed_context_create_with_game_info(rate, max_steps,
+        directory, NULL, plan, count);
+}
+
+MvContext *
+malvado_composed_context_create_with_game_info(double rate, unsigned max_steps,
+    const char *directory, const MvGameInfo *game_info,
+    const MvModule *const *plan, size_t count)
+{
     MvContextComposition *state = calloc(1, sizeof(*state));
     if (!state) return NULL;
     if (malvado_composition_start(state, plan, count) != MV_OK) {
         free(state);
         return NULL;
     }
-    MvContext *ctx = malvado_context_create(rate, max_steps, directory, &lifecycle, state);
+    MvContext *ctx = malvado_context_create_with_game_info(rate, max_steps,
+        directory, game_info, &lifecycle, state);
     if (!ctx) teardown(state);
+    return ctx;
+}
+
+MvContext *
+mv_process_graphics_context_create_with_game_dir_and_info(double rate,
+    unsigned max_steps, const char *directory, const MvGameInfo *game_info)
+{
+    static const MvModule *const plan[] = {&malvado_graphics_module};
+    return malvado_composed_context_create_with_game_info(rate, max_steps,
+        directory, game_info, plan, 1);
+}
+
+MvContext *
+mv_process_graphics_context_create_with_game_info(double rate,
+    unsigned max_steps, const MvGameInfo *game_info)
+{
+    char *directory = malvado_path_launcher_directory();
+    MvContext *ctx = mv_process_graphics_context_create_with_game_dir_and_info(
+        rate, max_steps, directory, game_info);
+    free(directory);
     return ctx;
 }
 
@@ -147,7 +177,11 @@ MvContext *
 mv_process_graphics_context_create(double rate, unsigned max_steps)
 {
     char *directory = malvado_path_launcher_directory();
-    MvContext *ctx = mv_process_graphics_context_create_with_game_dir(rate, max_steps, directory);
+    MvGameInfo info;
+    char *storage[3] = {NULL, NULL, NULL};
+    MvContext *ctx = malvado_game_info_from_environment(&info, storage) ?
+        mv_process_graphics_context_create_with_game_dir_and_info(rate, max_steps, directory, &info) : NULL;
+    for (size_t i = 0; i < 3; ++i) free(storage[i]);
     free(directory);
     return ctx;
 }

@@ -18,6 +18,17 @@ const fields = (prefix, definitions) =>
 const fpgIndex = 'Required Lua number representable as an integer. Enumeration starts at 1, in file order.';
 
 const reference = {
+  'module/game_info': {
+    description: 'Read the managed project identity before game startup.',
+    signatures: ['mv.game_info()', 'game_info()', 'mv.game.info()'],
+    params: [],
+    returns: 'A new table containing any configured `name`, `version`, and `id` strings. Missing values are omitted.',
+    exampleId: 'startup',
+    exampleSetup: 'With the Malvado SDK installed, run the startup feature example with `malvado run --headless examples/features/startup/lua/main.lua` from the repository root.',
+    exampleResult: 'The example prints its managed project name and ID before startup.',
+    notes: 'Standalone runs without managed project metadata return an empty table. The managed CLI supplies a launch-time snapshot; direct executables do not discover manifests or infer Cargo or engine metadata. See the [project manifest reference](../../../../development/project-manifest/) for field limits, export overrides, and watched-run behavior.',
+    related: ['start', 'get_args'],
+  },
   'diagnostics/log': {
     description: 'Write one escaped runtime log record.',
     signatures: ['mv.log(level, message)', 'log(level, message)', 'mv.debug.log(level, message)'],

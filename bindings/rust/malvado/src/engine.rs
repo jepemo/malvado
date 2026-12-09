@@ -5,13 +5,83 @@ use crate::task::{Frame, Step, Task, contain};
 use crate::{EndReason, Error, Signal, Status};
 use malvado_sys as sys;
 use std::cell::Cell;
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 use std::rc::Rc;
 
 const SIMULATION_HZ: u32 = 60;
+
+/// Owned optional project identity. Contexts copy these values at creation;
+/// snapshots returned by `Game::game_info` and `ProcessContext::game_info` are
+/// independent of the context lifetime.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GameInfo {
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub id: Option<String>,
+}
+
+fn game_info_native(info: &GameInfo) -> Result<(sys::MvGameInfo, [Option<CString>; 3]), Error> {
+    let values = [&info.name, &info.version, &info.id];
+    let mut encoded: [Option<CString>; 3] = [None, None, None];
+    let mut total = 0usize;
+    for (index, value) in values.into_iter().enumerate() {
+        if let Some(value) = value {
+            let bytes = value.as_bytes();
+            if bytes.is_empty()
+                || bytes.len() > 4096
+                || value.chars().any(char::is_control)
+                || CString::new(value.as_str()).is_err()
+            {
+                return Err(Error::InvalidArgument);
+            }
+            total += bytes.len();
+            encoded[index] =
+                Some(CString::new(value.as_str()).map_err(|_| Error::InvalidArgument)?);
+        }
+    }
+    if total > 8192 {
+        return Err(Error::InvalidArgument);
+    }
+    let pointers = encoded
+        .each_ref()
+        .map(|value| value.as_ref().map_or(ptr::null(), |text| text.as_ptr()));
+    Ok((
+        sys::MvGameInfo {
+            name: pointers[0],
+            version: pointers[1],
+            id: pointers[2],
+        },
+        encoded,
+    ))
+}
+
+fn game_info_snapshot(runtime: &Runtime) -> Result<GameInfo, Error> {
+    let mut native = sys::MvGameInfo::default();
+    // SAFETY: context is live; native writes a descriptor whose strings remain
+    // valid while the context lives. Copy all strings before returning.
+    result(unsafe { sys::mv_game_info(runtime.live()?, &mut native) })?;
+    let copy = |value: *const c_char| -> Result<Option<String>, Error> {
+        if value.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: each non-null pointer is a context-owned terminated UTF-8 string.
+        let value = unsafe { CStr::from_ptr(value) };
+        Ok(Some(
+            value
+                .to_str()
+                .map_err(|_| Error::UnexpectedNative(-1))?
+                .to_owned(),
+        ))
+    };
+    Ok(GameInfo {
+        name: copy(native.name)?,
+        version: copy(native.version)?,
+        id: copy(native.id)?,
+    })
+}
 
 pub(crate) fn result(code: i32) -> Result<(), Error> {
     let error = match code {
@@ -96,6 +166,10 @@ pub struct Game {
     pub(crate) audio: Option<Rc<crate::audio::Audio>>,
 }
 impl Game {
+    /// Return a fresh owned copy of this game's immutable project identity.
+    pub fn game_info(&self) -> Result<GameInfo, Error> {
+        game_info_snapshot(&self.runtime)
+    }
     /// Accumulate finite nonnegative wall time and return due logical ticks.
     /// The default clock is 60 Hz with at most five ticks per call. Excess time
     /// is recorded as dropped. Failure preserves all clock state.
@@ -208,6 +282,38 @@ impl Game {
         // SAFETY: native copies the directory and this owner destroys once.
         Self::from_native(unsafe {
             sys::mv_context_create_with_game_dir(f64::from(SIMULATION_HZ), 5, directory.as_ptr())
+        })
+    }
+
+    /// Create a standard game with explicit optional project identity.
+    pub fn with_game_info(info: GameInfo) -> Result<Self, Error> {
+        let (native_info, _strings) = game_info_native(&info)?;
+        sys::check_abi().map_err(Error::Abi)?;
+        // SAFETY: strings outlive the constructor call; native copies them.
+        Self::from_native(unsafe {
+            sys::mv_context_create_with_game_info(f64::from(SIMULATION_HZ), 5, &native_info)
+        })
+    }
+
+    /// Create a standard game with an explicit directory and identity.
+    pub fn with_game_dir_and_info(
+        directory: impl AsRef<Path>,
+        info: GameInfo,
+    ) -> Result<Self, Error> {
+        let directory = native_path(directory.as_ref())?;
+        if directory.as_bytes().is_empty() {
+            return Err(Error::InvalidArgument);
+        }
+        let (native_info, _strings) = game_info_native(&info)?;
+        sys::check_abi().map_err(Error::Abi)?;
+        // SAFETY: both borrowed C strings outlive this call; native copies them.
+        Self::from_native(unsafe {
+            sys::mv_context_create_with_game_dir_and_info(
+                f64::from(SIMULATION_HZ),
+                5,
+                directory.as_ptr(),
+                &native_info,
+            )
         })
     }
 
@@ -901,6 +1007,10 @@ pub struct ProcessContext {
     delta: Rc<Cell<f64>>,
 }
 impl ProcessContext {
+    /// Return a fresh owned copy of the game's immutable project identity.
+    pub fn game_info(&self) -> Result<GameInfo, Error> {
+        game_info_snapshot(&self.current.inner.runtime)
+    }
     pub fn current(&self) -> Handle {
         self.current.clone()
     }

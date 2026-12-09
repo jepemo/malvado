@@ -83,6 +83,11 @@ pub(crate) fn run_game(
         .current_dir(directory)
         .env("MALVADO_GAME_DIR", directory)
         .env("RUSTUP_AUTO_INSTALL", "0");
+    if let Some(manifest) = manifest {
+        command.env("MALVADO_PROJECT_INFO", manifest.game_info_packet());
+    } else {
+        command.env_remove("MALVADO_PROJECT_INFO");
+    }
     command.args(args);
     if let Some(assets) = manifest
         .and_then(|loaded| loaded.manifest.assets.as_ref())

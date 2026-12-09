@@ -76,7 +76,8 @@ mod task;
 pub mod window;
 
 pub use engine::{
-    Game, Handle, LineageEntry, PointTarget, ProcessContext, Relation, Snapshot, SpawnOptions,
+    Game, GameInfo, Handle, LineageEntry, PointTarget, ProcessContext, Relation, Snapshot,
+    SpawnOptions,
 };
 pub use resource::Resource;
 pub use task::Frame;

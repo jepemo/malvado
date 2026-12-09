@@ -17,7 +17,7 @@ def project_files(project, language='lua', entry='main.lua'):
     result = []
     def visit(folder, prefix=''):
         for path in sorted(folder.iterdir()):
-            if prefix == '' and path.name == '.malvado-runtime':
+            if prefix == '' and path.name in ('.malvado-runtime', '.malvado-assets', '.malvado-game-info'):
                 raise ValueError('Reserved Android asset name: ' + path.name)
             name = prefix + path.name
             try:
@@ -56,6 +56,48 @@ def project_files(project, language='lua', entry='main.lua'):
     return result
 
 
+def validate_project_packet(packet, metadata_only=False):
+    try:
+        raw = packet.encode('ascii')
+    except UnicodeEncodeError as error:
+        raise ValueError('Invalid generated Android project startup payload') from error
+    allowed = {'n', 'v', 'i'} if metadata_only else {'w', 'h', 't', 'n', 'v', 'i', 'm', 'f', 'a', 'd'}
+    if (len(raw) > 16384 or not packet.startswith('v1') or
+            (len(packet) > 2 and packet[2] != ';') or
+            any(char not in 'abcdefghijklmnopqrstuvwxyz0123456789;=,' for char in packet)):
+        raise ValueError('Invalid generated Android project startup payload')
+    seen = set()
+    for field in packet[3:].split(';') if len(packet) > 2 else ():
+        key, separator, value = field.partition('=')
+        if not separator or key not in allowed or key in seen:
+            raise ValueError('Invalid generated Android project startup payload')
+        seen.add(key)
+        if key in ('t', 'n', 'v', 'i', 'a'):
+            if (len(value) > 8192 or len(value) % 2 or
+                    any(char not in '0123456789abcdef' for char in value)):
+                raise ValueError('Invalid generated Android project startup payload')
+            decoded = bytes.fromhex(value)
+            try:
+                text = decoded.decode('utf-8')
+            except UnicodeDecodeError as error:
+                raise ValueError('Invalid generated Android project startup payload') from error
+            if not decoded or len(decoded) > 4096 or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in text):
+                raise ValueError('Invalid generated Android project startup payload')
+        elif key in ('w', 'h'):
+            if not value.isdigit() or int(value) < 1 or int(value) > 2147483647:
+                raise ValueError('Invalid generated Android project startup payload')
+        elif key == 'f':
+            if not value.isdigit() or int(value) > 60:
+                raise ValueError('Invalid generated Android project startup payload')
+        elif key == 'm' and value not in ('windowed', 'borderless', 'fullscreen'):
+            raise ValueError('Invalid generated Android project startup payload')
+        elif key == 'd':
+            parts = value.split(',')
+            if len(parts) != 3 or not all(part.isdigit() for part in parts):
+                raise ValueError('Invalid generated Android project startup payload')
+    return raw
+
+
 def project_runtime_payload(entry, packet):
     parts = entry.split('/')
     if (not entry or entry.startswith('/') or '\\' in entry or
@@ -70,21 +112,12 @@ def project_runtime_payload(entry, packet):
                  part.split('.')[0][3] in '123456789')
                 for part in parts)):
         raise ValueError('Android project.entry must be a portable relative path of at most 1023 UTF-8 bytes')
-    if (not packet.startswith('v1') or len(packet.encode('ascii', errors='ignore')) >= 16385 or
-            (len(packet) > 2 and packet[2] != ';') or
-            any(char not in 'abcdefghijklmnopqrstuvwxyz0123456789;=,' for char in packet)):
-        raise ValueError('Invalid generated Android project startup payload')
-    for field in (packet[3:].split(';') if len(packet) > 2 else ()):
-        key, separator, value = field.partition('=')
-        if not separator:
-            raise ValueError('Invalid generated Android project startup payload')
-        if key in ('t', 'n', 'a'):
-            if (len(value) > 8192 or len(value) % 2 or
-                    any(char not in '0123456789abcdef' for char in value)):
-                raise ValueError('Invalid generated Android project startup payload')
-            if len(bytes.fromhex(value)) > 4096:
-                raise ValueError('Invalid generated Android project startup payload')
+    validate_project_packet(packet)
     return (entry + '\n' + packet + '\n').encode('utf-8')
+
+
+def project_info_payload(packet):
+    return validate_project_packet(packet, metadata_only=True)
 
 
 def native_assets_payload(project, directory, files, language='c'):
@@ -279,7 +312,7 @@ def signing_configuration(project, keystore=None, key_alias=None, store_password
     return keystore, key_alias, store_password_env, key_password_env
 
 
-def export(project, runtime, sdk, output, package, version, *, release=False, keystore=None, key_alias=None, store_password_env=None, key_password_env=None, ndk=None, probe_runner=None, output_format='apk', bundle_tools=None, project_language=None, project_entry='main.lua', project_startup=None, project_assets=None, **configuration):
+def export(project, runtime, sdk, output, package, version, *, release=False, keystore=None, key_alias=None, store_password_env=None, key_password_env=None, ndk=None, probe_runner=None, output_format='apk', bundle_tools=None, project_language=None, project_entry='main.lua', project_startup=None, project_info=None, project_assets=None, **configuration):
     if release:
         configuration.setdefault('version_name', 'release')
     manifest_text = manifest_xml(package, release=release, **configuration)
@@ -351,6 +384,10 @@ def export(project, runtime, sdk, output, package, version, *, release=False, ke
             runtime_source = work / '.malvado-runtime'
             runtime_source.write_bytes(project_runtime_payload(project_entry, project_startup))
             files.append((runtime_source, '.malvado-runtime'))
+        if project_info is not None:
+            info_source = work / '.malvado-game-info'
+            info_source.write_bytes(project_info_payload(project_info))
+            files.append((info_source, '.malvado-game-info'))
         if project_assets is not None:
             sidecar_data, placeholder_name = native_assets_payload(project, project_assets, files, language)
             if placeholder_name:
@@ -428,6 +465,7 @@ def main():
     parser.add_argument('--project-language', choices=('lua', 'c', 'rust'))
     parser.add_argument('--project-entry', default='main.lua')
     parser.add_argument('--project-startup')
+    parser.add_argument('--project-info')
     parser.add_argument('--project-assets')
     parser.add_argument('--ndk', type=Path)
     parser.add_argument('--runtime-sdk', type=Path, required=True)
@@ -447,7 +485,7 @@ def main():
     parser.add_argument('--engine-version', required=True)
     args = parser.parse_args()
     try:
-        export(Path.cwd(), args.runtime_sdk.resolve(), args.android_sdk.resolve(), args.output.absolute(), args.id, args.engine_version, output_format=args.format, bundle_tools=args.bundle_tools.resolve() if args.bundle_tools else None, version_code=args.version_code, probe_runner=args.probe_runner, ndk=args.ndk, release=args.release, keystore=args.keystore, key_alias=args.key_alias, store_password_env=args.store_password_env, key_password_env=args.key_password_env, project_language=args.project_language, project_entry=args.project_entry, project_startup=args.project_startup, project_assets=args.project_assets, version_name=args.version_name if args.version_name is not None else ('release' if args.release else 'debug'), title=args.title, orientation=args.orientation, min_api=args.min_api)
+        export(Path.cwd(), args.runtime_sdk.resolve(), args.android_sdk.resolve(), args.output.absolute(), args.id, args.engine_version, output_format=args.format, bundle_tools=args.bundle_tools.resolve() if args.bundle_tools else None, version_code=args.version_code, probe_runner=args.probe_runner, ndk=args.ndk, release=args.release, keystore=args.keystore, key_alias=args.key_alias, store_password_env=args.store_password_env, key_password_env=args.key_password_env, project_language=args.project_language, project_entry=args.project_entry, project_startup=args.project_startup, project_info=args.project_info, project_assets=args.project_assets, version_name=args.version_name if args.version_name is not None else ('release' if args.release else 'debug'), title=args.title, orientation=args.orientation, min_api=args.min_api)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, str(error) + '\n')
 

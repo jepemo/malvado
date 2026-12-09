@@ -25,10 +25,33 @@ mv_process_context_create_with_game_dir(double rate, unsigned max_steps,
 }
 
 MvContext *
+mv_process_context_create_with_game_dir_and_info(double rate, unsigned max_steps,
+    const char *directory, const MvGameInfo *game_info)
+{
+    return malvado_context_create_with_game_info(rate, max_steps, directory,
+        game_info, NULL, NULL);
+}
+
+MvContext *
+mv_process_context_create_with_game_info(double rate, unsigned max_steps,
+    const MvGameInfo *game_info)
+{
+    char *directory = malvado_path_launcher_directory();
+    MvContext *ctx = mv_process_context_create_with_game_dir_and_info(rate,
+        max_steps, directory, game_info);
+    free(directory);
+    return ctx;
+}
+
+MvContext *
 mv_process_context_create(double rate, unsigned max_steps)
 {
     char *directory = malvado_path_launcher_directory();
-    MvContext *ctx = mv_process_context_create_with_game_dir(rate, max_steps, directory);
+    MvGameInfo info;
+    char *storage[3] = {NULL, NULL, NULL};
+    MvContext *ctx = malvado_game_info_from_environment(&info, storage) ?
+        mv_process_context_create_with_game_dir_and_info(rate, max_steps, directory, &info) : NULL;
+    for (size_t i = 0; i < 3; ++i) free(storage[i]);
     free(directory);
     return ctx;
 }

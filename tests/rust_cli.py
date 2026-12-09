@@ -59,14 +59,25 @@ def creation(cli, work, visual):
 def commands(cli, work, game):
     doctor = run(cli, "doctor", cwd=work)
     assert "Cargo: found" in doctor and "Rust SDK: " in doctor
+    (game / "malvado.toml").write_text('''schema_version = 1
+[project]
+name = "Rust café 🐈"
+version = "2 beta"
+id = "org.example.rust"
+''', encoding="utf-8")
     (game / "assets").mkdir()
     (game / "assets/value.txt").write_text("asset")
-    (game / "main.rs").write_text('''use malvado::{Game, Error};
+    (game / "main.rs").write_text('''use malvado::{Game, GameInfo, Error};
 fn main() -> Result<(), Error> {
     assert_eq!(std::fs::read_to_string("assets/value.txt").unwrap(), "asset");
     std::fs::write("executed", "yes").unwrap();
     std::env::set_current_dir("assets").unwrap();
     let mut game = Game::new()?;
+    assert_eq!(game.game_info()?, GameInfo {
+        name: Some("Rust café 🐈".to_owned()),
+        version: Some("2 beta".to_owned()),
+        id: Some("org.example.rust".to_owned()),
+    });
     game.set_assets_dir("assets")?;
     assert_eq!(std::fs::read_to_string(game.resolve_asset_path("value.txt")?).unwrap(), "asset");
     game.spawn(|p| async move {

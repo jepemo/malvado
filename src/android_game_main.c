@@ -144,17 +144,24 @@ run_game(void)
     char *previous = inherited ? strdup(inherited) : NULL;
     const char *inherited_assets = getenv("MALVADO_ASSETS_DIR");
     char *previous_assets = inherited_assets ? strdup(inherited_assets) : NULL;
+    const char *inherited_info = getenv("MALVADO_PROJECT_INFO");
+    char *previous_info = inherited_info ? strdup(inherited_info) : NULL;
     if (directory && (!inherited || previous) && (!inherited_assets || previous_assets) &&
+        (!inherited_info || previous_info) &&
         setenv("MALVADO_GAME_DIR", directory, 1) == 0) {
         if (malvado_native_assets_load(directory)) result = malvado_game_main();
         if (previous_assets ? setenv("MALVADO_ASSETS_DIR", previous_assets, 1) :
                               unsetenv("MALVADO_ASSETS_DIR"))
+            result = 1;
+        if (previous_info ? setenv("MALVADO_PROJECT_INFO", previous_info, 1) :
+                            unsetenv("MALVADO_PROJECT_INFO"))
             result = 1;
         if (previous ? setenv("MALVADO_GAME_DIR", previous, 1) : unsetenv("MALVADO_GAME_DIR"))
             result = 1;
     }
     free(previous);
     free(previous_assets);
+    free(previous_info);
     free(directory);
 #else
     MalvadoProjectRuntime runtime;

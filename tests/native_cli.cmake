@@ -36,7 +36,14 @@ int main(int argc, char **argv) {
   if (n != 5 || strcmp(text, "asset") != 0) return 1;
   if (chdir("assets") != 0) return 1;
   MvContext *ctx = mv_context_create(60, 5);
-  if (!ctx || mv_set_assets_dir(ctx, "assets") != MV_OK) return 1;
+  MvGameInfo info = {0};
+  if (!ctx || mv_game_info(ctx, &info) != MV_OK) return 4;
+  if (getenv("EXPECT_NATIVE_INFO")) {
+    if (!info.name || strcmp(info.name, "Export café 🐈") ||
+        !info.version || strcmp(info.version, "2 beta") ||
+        !info.id || strcmp(info.id, "org.example.cafe")) return 5;
+  } else if (info.name || info.version || info.id) return 6;
+  if (mv_set_assets_dir(ctx, "assets") != MV_OK) return 1;
   char path[4096];
   if (mv_resolve_asset_path(ctx, "value.txt", path, sizeof(path), NULL) != MV_OK) return 1;
   file = fopen(path, "rb");
@@ -48,6 +55,14 @@ int main(int argc, char **argv) {
   puts("native game works");
   return 0;
 }
+]=])
+file(WRITE "${WORK}/C game/malvado.toml" [=[
+schema_version = 1
+[project]
+language = "c"
+name = "Export café 🐈"
+version = "2 beta"
+id = "org.example.cafe"
 ]=])
 file(WRITE "${WORK}/C game/CMakeLists.txt" [=[
 cmake_minimum_required(VERSION 3.20)
@@ -74,7 +89,7 @@ execute_process(COMMAND "${CLI}" check "${WORK}/invalid C game" RESULT_VARIABLE 
 if(result EQUAL 0)
   message(FATAL_ERROR "C check accepted invalid C source")
 endif()
-execute_process(COMMAND "${CMAKE_COMMAND}" -E env EXPECT_NATIVE_ARGS=1
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env EXPECT_NATIVE_ARGS=1 EXPECT_NATIVE_INFO=1
   "${CLI}" run "${WORK}/C game" -- "--help" "" "two words" "a;$(x)"
   WORKING_DIRECTORY "${WORK}/elsewhere"
   RESULT_VARIABLE result OUTPUT_VARIABLE output)
@@ -93,11 +108,22 @@ foreach(notice LICENSE Lua-readme.html raylib-LICENSE raylib-NOTICES.txt)
     message(FATAL_ERROR "Native game license notice is missing: ${notice}")
   endif()
 endforeach()
-execute_process(COMMAND "${WORK}/C game/dist/game/game${exe_suffix}" WORKING_DIRECTORY "${WORK}/elsewhere"
+file(MAKE_DIRECTORY "${WORK}/moved C player")
+file(COPY "${WORK}/C game/dist/game" DESTINATION "${WORK}/moved C player")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env EXPECT_NATIVE_INFO=1
+  "${WORK}/moved C player/game/game${exe_suffix}" WORKING_DIRECTORY "${WORK}/elsewhere"
   RESULT_VARIABLE result OUTPUT_VARIABLE output)
 if(NOT result EQUAL 0 OR NOT output MATCHES "native game works")
   message(FATAL_ERROR "Exported native game failed: ${output}")
 endif()
+file(READ "${WORK}/moved C player/game/.malvado-game-info" game_info_packet)
+file(WRITE "${WORK}/moved C player/game/.malvado-game-info" "v1;n=80")
+execute_process(COMMAND "${WORK}/moved C player/game/game${exe_suffix}" WORKING_DIRECTORY "${WORK}/elsewhere"
+  RESULT_VARIABLE result)
+if(result EQUAL 0)
+  message(FATAL_ERROR "Exported native launcher accepted invalid UTF-8 metadata")
+endif()
+file(WRITE "${WORK}/moved C player/game/.malvado-game-info" "${game_info_packet}")
 file(CREATE_LINK "${WORK}/C game/assets/value.txt" "${WORK}/C game/assets/link.h" SYMBOLIC RESULT link_result)
 if(link_result STREQUAL "0")
   execute_process(COMMAND "${CLI}" export "${WORK}/native-link-export"
@@ -122,7 +148,8 @@ if(CMAKE_HOST_APPLE)
   if(NOT result EQUAL 0 OR NOT bundle_id STREQUAL "org.malvado.game")
     message(FATAL_ERROR "Native app default ID is incorrect: ${bundle_id}")
   endif()
-  execute_process(COMMAND "${bundle}/Contents/MacOS/game${exe_suffix}" WORKING_DIRECTORY "${WORK}/elsewhere"
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env EXPECT_NATIVE_INFO=1
+    "${bundle}/Contents/MacOS/game${exe_suffix}" WORKING_DIRECTORY "${WORK}/elsewhere"
     RESULT_VARIABLE result OUTPUT_VARIABLE output)
   if(NOT result EQUAL 0 OR NOT output MATCHES "native game works")
     message(FATAL_ERROR "Exported native app failed: ${output}")
@@ -143,7 +170,8 @@ if(ninja_program AND NOT CMAKE_HOST_WIN32)
   if(NOT result EQUAL 0 OR NOT EXISTS "${multi}/dist/game/game-bin${exe_suffix}")
     message(FATAL_ERROR "Multi-config native export failed")
   endif()
-  execute_process(COMMAND "${multi}/dist/game/game${exe_suffix}" WORKING_DIRECTORY "${WORK}/elsewhere"
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env MALVADO_PROJECT_INFO=stale
+    "${multi}/dist/game/game${exe_suffix}" WORKING_DIRECTORY "${WORK}/elsewhere"
     RESULT_VARIABLE result OUTPUT_VARIABLE output)
   if(NOT result EQUAL 0 OR NOT output MATCHES "native game works")
     message(FATAL_ERROR "Multi-config exported game failed: ${output}")

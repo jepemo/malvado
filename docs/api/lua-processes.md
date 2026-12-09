@@ -3,6 +3,18 @@
 See the [project manifest reference](../development/project-manifest.md) for
 entry selection and Lua startup defaults.
 
+## Project identity
+
+`game_info()` and `mv.game_info()` (also `mv.game.info()`) return a fresh table
+with any configured `name`, `version`, and `id` fields. Call it in the entry
+script before `mv.start()` or from the initializer. Missing values are omitted;
+the result is independent of later calls. Standalone runs without managed
+project metadata return an empty table. The managed CLI discovers
+`malvado.toml`; a direct executable does not search for it or infer values from
+Cargo or engine metadata. Watched runs use the launch-time snapshot. See the
+[canonical manifest reference](../development/project-manifest.md) for field
+limits, export overrides, and native constructor behavior.
+
 Processes let your game run several tasks together. Each task keeps its Lua state when it calls `frame()`. Here is a small process that runs for three ticks:
 
 ```lua

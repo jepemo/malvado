@@ -17,6 +17,13 @@ settings apply as startup defaults; code overrides them, and explicit CLI log
 level overrides manifest logging. Validate malformed fields and ambiguous
 Lua/native layouts before launch.
 
+The implemented identity query exposes optional project name, version and ID
+to Lua, C and Rust. Managed default constructors receive the launch-time
+snapshot; explicit native identity constructors override discovery. Standalone
+executables do not search for manifests or infer Cargo/engine metadata. Watched
+runs keep their resolved snapshot until restart. See the canonical
+[manifest reference](../../development/project-manifest.md).
+
 Dependencies: shared field validation in the host CLI and runtime packet
 consumers; export filtering and private sidecar readers. Compatibility:
 optional manifests preserve existing no-manifest defaults; schema version 1

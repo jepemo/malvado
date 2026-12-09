@@ -166,6 +166,8 @@ def main():
     return function() task() end
     ''')
                 entry=("local mv = require('malvado')\n"
+                       "local info = mv.game.info()\n"
+                       "assert(info.name == 'Manifest title' and info.version == '99' and info.id == 'dev.malvado.manifest')\n"
                        "assert(mv.log_level() == 'info' and not mv.debug.config().bounds)\n"
                        "local empty = assert(io.open(mv.get_assets_dir() .. '/.malvado-empty', 'rb'))\n"
                        "assert(empty:read('a') == '')\n"

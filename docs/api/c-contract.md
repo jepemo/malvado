@@ -6,6 +6,24 @@ This page describes the experimental C API in [`malvado.h`](../../src/include/ma
 
 ## Create and close a context
 
+`MvGameInfo` contains optional `name`, `version`, and `id` C strings. A
+`mv_context_create_with_game_info` or
+`mv_context_create_with_game_dir_and_info` constructor copies the supplied
+values; NULL fields mean absent. Each present value must be valid UTF-8,
+non-empty, at most 4096 bytes, and contain no Unicode control characters. The
+combined encoded identity is limited to 16384 bytes. `mv_game_info(ctx, &out)`
+copies the descriptor; returned strings are borrowed until context destruction.
+Use the corresponding `mv_process_context_*_and_info` or
+`mv_process_graphics_context_*_and_info` constructor for selective embedders.
+Rust exposes owned `GameInfo` values through `Game::with_game_info`,
+`Game::with_game_dir_and_info`, and `game_info()` on `Game` and
+`ProcessContext`; returned strings are owned snapshots. Validate the same
+field rules before construction.
+These explicit constructors use only the supplied descriptor, not managed
+discovery. Managed CLI launches pass metadata to the standard default
+constructors. No manifest discovery or Cargo/engine fallback occurs in a
+standalone native executable. See the [manifest reference](../development/project-manifest.md).
+
 `mv_context_create(ticks_per_second, max_steps)` creates a context. Both arguments must be positive. The tick rate and its reciprocal (the tick duration) must be finite and positive. Very small positive rates can therefore be rejected. A failure returns `NULL`, including when the operating system random source is unavailable. Call `mv_context_destroy(ctx)` when finished; it accepts `NULL`. The context owns the processes that were successfully added to it.
 
 Do not destroy a context from a process callback or destructor. Such a call is ignored. Destroy it after the tick returns. During context shutdown, adding processes, sending or receiving messages, and sending signals return `MV_BUSY`.
