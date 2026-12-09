@@ -17,6 +17,19 @@ per-format decision. See the [version plan](../versions/README.md).
 For the modern Lua fade unit change, see
 [Migrate modern Lua fades from ticks](fades.md#migrate-modern-lua-fades-from-ticks).
 
+## Historical gameplay utility review
+
+The delivered 2D math and process movement subset is specified in the
+[gameplay math reference](gameplay-math.md). This review does not promise
+compatibility with the complete BennuGD/DIV utility families.
+
+| Historical family | Malvado 2 treatment | Exclusions and evidence |
+| --- | --- | --- |
+| `LERP`, `CLAMP`, angle and point helpers | Adapted as the 19 documented C/Lua/Rust operations. | Signatures and units differ from historical overloads; use the [current C inventory](current-c-api.md) and language references, not source compatibility assumptions. |
+| `ADVANCE`, `XADVANCE`, `GET_ANGLE`, `GET_DIST` | Selected 2D operations are implemented over process position/angle. | No implicit elapsed-time scaling, collision resolution, path behavior, or pixel rounding. Compose with `world_move` for static-world movement. |
+| Historical random functions | Lua `rand`/`rand_seed` delegate to Lua's standard generator. | No C/Rust native random stream, seed parity, or historical sequence compatibility. |
+| Historical string, regex, and sort calls | Not selected in this milestone. | Use language standard libraries. Do not infer support from the pinned export catalog. |
+
 ## Experimental Rust gameplay API
 
 Malvado 2.0 supports C, Lua and experimental Rust. Rust is a maintained, tested

@@ -242,6 +242,99 @@
 ---@field fpg MvFpgNamespace Requires asset support.
 local malvado = {}
 
+---@class MvPoint
+---@field x number
+---@field y number
+
+---@param a number
+---@param b number
+---@param amount number
+---@return number
+function malvado.lerp(a, b, amount) end
+---@param a number
+---@param b number
+---@param value number
+---@return number
+function malvado.inverse_lerp(a, b, value) end
+---@param value number
+---@param minimum number
+---@param maximum number
+---@return number
+function malvado.clamp(value, minimum, maximum) end
+---@param value number
+---@param minimum number
+---@param maximum number
+---@return number
+function malvado.wrap(value, minimum, maximum) end
+---@param value number
+---@param input_minimum number
+---@param input_maximum number
+---@param output_minimum number
+---@param output_maximum number
+---@return number
+function malvado.remap(value, input_minimum, input_maximum, output_minimum, output_maximum) end
+---@param value number
+---@param target number
+---@param maximum_delta number
+---@return number
+function malvado.approach(value, target, maximum_delta) end
+---@param angle number
+---@return number
+function malvado.normalize_angle(angle) end
+---@param from number
+---@param to number
+---@param amount number
+---@return number
+function malvado.lerp_angle(from, to, amount) end
+---@param from number
+---@param to number
+---@return number
+function malvado.angle_difference(from, to) end
+---@param from number
+---@param to number
+---@param maximum_delta number
+---@return number
+function malvado.angle_towards(from, to, maximum_delta) end
+---@param angle number
+---@param distance number
+---@return number dx
+---@return number dy
+function malvado.displacement(angle, distance) end
+---@overload fun(distance: number, angle: number)
+---@overload fun(handle: MvProcess, distance: number)
+---@overload fun(handle: MvProcess, distance: number, angle: number)
+---@param distance_or_handle number|MvProcess
+function malvado.advance(distance_or_handle, ...) end
+---@overload fun(handle: MvProcess, dx: number, dy: number)
+---@param dx_or_handle number|MvProcess
+---@param dy number
+function malvado.move(dx_or_handle, dy, ...) end
+---@overload fun(handle: MvProcess, target: MvProcess|MvPoint, maximum_delta: number)
+---@param target MvProcess|MvPoint
+---@param maximum_delta number
+function malvado.move_towards(target, maximum_delta, ...) end
+---@overload fun(handle: MvProcess, angle: number)
+---@param angle_or_handle number|MvProcess
+function malvado.turn(angle_or_handle, ...) end
+---@overload fun(target: MvProcess|MvPoint, maximum_delta: number)
+---@overload fun(handle: MvProcess, target: MvProcess|MvPoint)
+---@overload fun(handle: MvProcess, target: MvProcess|MvPoint, maximum_delta: number)
+---@param target MvProcess|MvPoint
+function malvado.turn_towards(target, ...) end
+---@overload fun(a: MvProcess|MvPoint, b: MvProcess|MvPoint):number
+---@param target MvProcess|MvPoint
+---@return number
+function malvado.distance(target, ...) end
+---@overload fun(a: MvProcess|MvPoint, b: MvProcess|MvPoint):number
+---@param target MvProcess|MvPoint
+---@return number
+function malvado.angle_between(target, ...) end
+---@overload fun(a: MvProcess|MvPoint, b: MvProcess|MvPoint):number, number
+---@param target MvProcess|MvPoint
+---@return number
+---@return number
+function malvado.direction(target, ...) end
+
 ---@param level MvLogLevel
 ---@param message string
 function malvado.log(level, message) end

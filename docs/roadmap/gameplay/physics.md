@@ -8,6 +8,13 @@ backend or release number is approved. Apply the
 [roadmap promotion rule](../README.md#promotion-into-a-release) before implementation.
 This proposal changes no current collision or process behavior.
 
+The [gameplay math reference](../../api/gameplay-math.md) describes the checked
+2D math and process movement now available. It does not integrate velocity over
+time, apply forces, resolve process colliders, or provide a physics solver.
+Static rectangle world movement is a separate collision operation. This
+proposal and the [spatial attachment proposal](spatial-attachments.md) remain
+open and are not implemented by the math API.
+
 ## Goal and current architecture
 
 Physics should serve Malvado's processes. A process remains the game object;

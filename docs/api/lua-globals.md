@@ -23,6 +23,20 @@ The fade globals in this table take durations in milliseconds. The explicit
 [legacy import](fades.md#use-tick-durations-in-the-legacy-profile) has its own
 tick-based `fade_off` and `fade_on`.
 
+For `advance`, you can omit the optional angle or pass `nil` to use the process
+angle. For `turn_towards`, you can omit `max_angle` or pass `nil` for an
+unlimited turn. The same optional-`nil` behavior applies when you use a process
+handle as the first argument.
+
+`move_towards(target, distance)` and `turn_towards(target[, max_angle])` use
+the current process. The target can be a live process handle or a table with
+finite `x` and `y` values. To select a different process to move or turn, pass
+its handle first, followed by the target and the required values. The point
+queries accept either one contextual target or two explicit points. A point is
+a live process handle or a coordinate table.
+See [gameplay math and movement](gameplay-math.md) for all argument forms,
+numeric limits, angle units and process-collider behavior.
+
 | Global | Module field |
 | --- | --- |
 | `camera_follow` | `mv.camera_follow` |
@@ -45,6 +59,25 @@ tick-based `fade_off` and `fade_on`.
 | `rect_overlaps` | `mv.rect_overlaps` |
 | `rect_contains` | `mv.rect_contains` |
 | `process` | `mv.process` |
+| `advance` | `mv.advance` |
+| `move` | `mv.move` |
+| `move_towards` | `mv.move_towards` |
+| `turn` | `mv.turn` |
+| `turn_towards` | `mv.turn_towards` |
+| `distance` | `mv.distance` |
+| `angle_between` | `mv.angle_between` |
+| `direction` | `mv.direction` |
+| `lerp` | `mv.lerp` |
+| `inverse_lerp` | `mv.inverse_lerp` |
+| `clamp` | `mv.clamp` |
+| `wrap` | `mv.wrap` |
+| `remap` | `mv.remap` |
+| `approach` | `mv.approach` |
+| `normalize_angle` | `mv.normalize_angle` |
+| `lerp_angle` | `mv.lerp_angle` |
+| `angle_difference` | `mv.angle_difference` |
+| `angle_towards` | `mv.angle_towards` |
+| `displacement` | `mv.displacement` |
 | `get_args` | `mv.get_args` |
 | `spawn` | `mv.spawn` |
 | `find` | `mv.find` |

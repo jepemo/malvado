@@ -1,5 +1,38 @@
 # Rust processes
 
+See [gameplay math and movement](gameplay-math.md) for all scalar helpers,
+point queries, process movement signatures, degree units and limits.
+
+## Gameplay math and movement
+
+Use the free `malvado::math` functions for scalar and point calculations. They
+return `Result` because invalid finite inputs or an unrepresentable result can
+fail. Two-component results are `(f64, f64)` tuples. Process movement uses
+`Handle` methods. Targets can be `(x, y)` tuples or borrowed `&Handle` values
+from the same game. For example:
+
+```rust
+use malvado::{Error, ProcessContext};
+
+async fn homing(process: ProcessContext, target: (f64, f64)) -> Result<(), Error> {
+    let ship = process.current();
+    let speed = 180.0; // pixels per second
+    loop {
+        ship.turn_towards_limited(target, 5.0)?;
+        ship.advance(speed * process.delta())?;
+        process.frame().await;
+    }
+}
+```
+
+Use `Handle::advance` for the stored process angle or `advance_at` for an
+explicit angle. `move_by` does not change angle. `move_towards` limits movement
+to a point or handle; `turn_towards` faces a target and
+`turn_towards_limited` applies a maximum turn. These calls do not apply
+collision response. To compose a calculated step with a Lua static world, use
+`world_move`; Rust callers use the world sweep/move operations from their
+collision service.
+
 Rust support is experimental in Malvado 2.0. The gameplay SDK is functional,
 maintained and tested over the shared native C scheduler. Its public API can
 change in future 2.x releases before Rust support is declared stable. Significant

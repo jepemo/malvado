@@ -79,7 +79,71 @@ const treeReturn = 'No values. Invalid arguments, an unavailable root for the se
 
 const processCollisionNotes = 'The query excludes the source and includes sleeping and frozen processes. A dead target does not match. An invalid explicitly selected live target raises an error. A type query skips instances with invalid colliders or transforms.';
 
+const movementExample = {
+  exampleId: 'space-asteroids',
+  exampleSetup: 'With the Malvado SDK and a desktop display, run `malvado run examples/space_asteroids/main.lua` from the repository root.',
+  exampleResult: 'Steer the ship with the arrow keys and fire with Space. The example uses per-tick movement, not delta-scaled speed.',
+};
+
+const mathSignatures = (call) => [`mv.math.${call}`, `mv.${call}`, call];
+const mathDetails = (name, call, params, description, returns) => ({
+  description,
+  signatures: mathSignatures(call),
+  params,
+  returns,
+  ...movementExample,
+  notes: 'Angles use degrees with +X right, +Y down and positive clockwise. Inputs must be finite numbers. See [gameplay math](../../../../concepts/gameplay-math/) for boundaries and examples.',
+});
+
+const movementDetails = (name, calls, method, params, description, returns) => ({
+  description,
+  signatures: [...processSignatures(...calls), `handle:${method}`],
+  params,
+  returns,
+  ...movementExample,
+  notes: 'Movement changes native process position but does not apply world collision response. Targets are finite `{x, y}` points or live process handles. See [gameplay math](../../../../concepts/gameplay-math/) for defaults and limits.',
+});
+
+const gameplayMathEntries = Object.fromEntries([
+  ['lerp', 'lerp(a, b, amount)', [['a', 'Required finite number.'], ['b', 'Required finite number.'], ['amount', 'Required finite number; values outside 0..1 extrapolate.']], 'Interpolate between two numbers.', 'One interpolated number.'],
+  ['inverse_lerp', 'inverse_lerp(a, b, value)', [['a', 'Required finite interval start.'], ['b', 'Required finite interval end, different from a.'], ['value', 'Required finite number.']], 'Find the normalized position of a value in an interval.', 'One interpolation amount. A zero-width interval raises an error.'],
+  ['clamp', 'clamp(value, minimum, maximum)', [['value', 'Required finite number.'], ['minimum', 'Required finite lower bound.'], ['maximum', 'Required finite upper bound not below minimum.']], 'Restrict a number to an inclusive interval.', 'One number within the interval.'],
+  ['wrap', 'wrap(value, minimum, maximum)', [['value', 'Required finite number.'], ['minimum', 'Required finite lower bound.'], ['maximum', 'Required finite upper bound greater than minimum.']], 'Wrap a number into a half-open interval.', 'One number in `[minimum, maximum)`.'],
+  ['remap', 'remap(value, input_minimum, input_maximum, output_minimum, output_maximum)', [['value', 'Required finite number.'], ['input_minimum', 'Required finite input endpoint.'], ['input_maximum', 'Required finite, different input endpoint.'], ['output_minimum', 'Required finite output endpoint.'], ['output_maximum', 'Required finite output endpoint; it may be below output_minimum.']], 'Map a number from one interval to another.', 'One mapped number.'],
+  ['approach', 'approach(value, target, maximum_delta)', [['value', 'Required finite starting value.'], ['target', 'Required finite target.'], ['maximum_delta', 'Required finite nonnegative step.']], 'Move a number toward a target by a maximum step.', 'One number.'],
+  ['normalize_angle', 'normalize_angle(angle)', [['angle', 'Required finite angle in degrees.']], 'Normalize an angle.', 'One angle in `[0, 360)`.'],
+  ['lerp_angle', 'lerp_angle(from, to, amount)', [['from', 'Required finite starting angle in degrees.'], ['to', 'Required finite target angle in degrees.'], ['amount', 'Required finite number; values outside 0..1 extrapolate.']], 'Interpolate along the shortest angular path.', 'One normalized angle.'],
+  ['angle_difference', 'angle_difference(from, to)', [['from', 'Required finite starting angle in degrees.'], ['to', 'Required finite target angle in degrees.']], 'Find the signed shortest turn between angles.', 'One angle in `(-180, 180]`; an exact half-turn is positive.'],
+  ['angle_towards', 'angle_towards(from, to, maximum_delta)', [['from', 'Required finite starting angle in degrees.'], ['to', 'Required finite target angle in degrees.'], ['maximum_delta', 'Required finite nonnegative turn in degrees.']], 'Turn an angle toward another angle by a maximum amount.', 'One normalized angle.'],
+  ['displacement', 'displacement(angle, distance)', [['angle', 'Required finite angle in degrees.'], ['distance', 'Required finite signed distance.']], 'Convert an angle and signed distance to a screen-coordinate displacement.', 'Two numbers, `dx` and `dy`.'],
+].map(([name, call, params, description, returns]) => [`math/${name}`, mathDetails(name, call, params, description, returns)]));
+
+const movementEntries = Object.fromEntries([
+  ['advance', ['advance(distance, angle?)', 'advance(handle, distance, angle?)'], 'advance(distance, angle?)', [['handle', 'Optional live process handle. Omit it inside a scheduled process.'], ['distance', 'Required finite signed distance.'], ['angle', 'Optional finite angle in degrees; nil uses the process angle.']], 'Move along the process angle or an explicit angle.', 'No values. Invalid input, a dead process or an unrepresentable new position raises a Lua error.'],
+  ['move', ['move(dx, dy)', 'move(handle, dx, dy)'], 'move(dx, dy)', [['handle', 'Optional live process handle. Omit it inside a scheduled process.'], ['dx', 'Required finite horizontal displacement.'], ['dy', 'Required finite vertical displacement.']], 'Move a process by a screen-coordinate offset.', 'No values. Invalid input, a dead process or an unrepresentable new position raises a Lua error.'],
+  ['move_towards', ['move_towards(target, distance)', 'move_towards(handle, target, distance)'], 'move_towards(target, distance)', [['handle', 'Optional live process handle. Omit it inside a scheduled process.'], ['target', 'Required finite point table or live process handle.'], ['distance', 'Required finite nonnegative maximum step.']], 'Move toward a point or process by a maximum distance.', 'No values. Invalid input, a dead or foreign handle, or an unrepresentable position raises a Lua error.'],
+  ['turn', ['turn(angle)', 'turn(handle, angle)'], 'turn(angle)', [['handle', 'Optional live process handle. Omit it inside a scheduled process.'], ['angle', 'Required finite angle change in degrees.']], 'Add degrees to a process visual angle without normalizing it.', 'No values. Invalid input or a dead process raises a Lua error.'],
+  ['turn_towards', ['turn_towards(target, max_angle?)', 'turn_towards(handle, target, max_angle?)'], 'turn_towards(target, max_angle?)', [['handle', 'Optional live process handle. Omit it inside a scheduled process.'], ['target', 'Required finite point table or live process handle.'], ['max_angle', 'Optional finite nonnegative turn limit in degrees; nil faces the target directly.']], 'Turn to face a point or process.', 'No values. Invalid input, a dead or foreign handle, or a failed native operation raises a Lua error.'],
+].map(([name, calls, method, params, description, returns]) => [`processes/${name}`, movementDetails(name, calls, method, params, description, returns)]));
+
+for (const [name, args, method, description, returns] of [
+  ['distance', ['target', 'a', 'b'], 'distance(target)', 'Measure Euclidean distance from the current process or between two points.', 'One nonnegative distance; the process may be current or explicit.'],
+  ['angle_between', ['target', 'a', 'b'], 'angle_between(target)', 'Find the clockwise screen-coordinate angle from the current process or point a to a target.', 'One normalized angle in degrees. Coincident points return 0.'],
+  ['direction', ['target', 'a', 'b'], 'direction(target)', 'Find the unit screen-coordinate direction from the current process or point a to a target.', 'Two numbers, `dx` and `dy`. Coincident points return `(0, 0)`.'],
+]) {
+  const calls = name === 'distance' ? ['distance(target)', 'distance(a, b)'] :
+    name === 'angle_between' ? ['angle_between(target)', 'angle_between(a, b)'] :
+      ['direction(target)', 'direction(a, b)'];
+  movementEntries[`processes/${name}`] = movementDetails(name, calls, method,
+    [['handle', 'Optional live process handle. Omit it to use the current scheduled process or first point.'],
+      ['target', 'Required finite point table or live process handle.'],
+      ['a', 'Required finite point table or live process handle.'],
+      ['b', 'Required finite point table or live process handle.']], description, returns);
+}
+
 export default {
+  ...gameplayMathEntries,
+  ...movementEntries,
   'processes/process': {
     description: 'Define a process type. Use the returned constructor to create individual players, enemies or other actors with the same behavior.',
     signatures: ['mv.process(body, options?)', 'process(body, options?)', 'constructor(fields?, spawn_options?)'],

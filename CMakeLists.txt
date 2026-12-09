@@ -63,7 +63,7 @@ endif()
 
 add_library(malvado_process_objects OBJECT
   src/core/version.c src/core/clock.c src/core/schedule.c src/core/context.c
-  src/core/game_path.c src/core/process.c src/core/entropy.c src/core/diagnostic.c)
+  src/core/game_path.c src/core/process.c src/core/gameplay_math.c src/core/entropy.c src/core/diagnostic.c)
 target_include_directories(malvado_process_objects PRIVATE src/include src/core)
 target_compile_definitions(malvado_process_objects PRIVATE MALVADO_VERSION_STRING="${MALVADO_VERSION_STRING}")
 add_library(malvado_process_graphics_objects OBJECT
@@ -406,6 +406,10 @@ add_executable(process-position-test tests/process_position.c)
 target_link_libraries(process-position-test PRIVATE malvado_core)
 add_test(NAME process_position COMMAND process-position-test)
 set_tests_properties(process_position PROPERTIES TIMEOUT 15)
+add_executable(gameplay-math-test tests/gameplay_math.c)
+target_link_libraries(gameplay-math-test PRIVATE malvado_core)
+add_test(NAME gameplay_math COMMAND gameplay-math-test)
+set_tests_properties(gameplay_math PROPERTIES TIMEOUT 15)
 add_executable(process-draw-order-test tests/process_draw_order.c)
 target_link_libraries(process-draw-order-test PRIVATE malvado_core)
 add_test(NAME process_draw_order COMMAND process-draw-order-test)
@@ -1112,6 +1116,8 @@ set_tests_properties(image_headless PROPERTIES TIMEOUT 15)
 add_test(NAME audio_headless COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio_headless.lua)
 set_tests_properties(audio_headless PROPERTIES TIMEOUT 15)
 set_tests_properties(keys PROPERTIES TIMEOUT 15)
+add_test(NAME lua_gameplay_math COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/gameplay_math.lua)
+set_tests_properties(lua_gameplay_math PROPERTIES TIMEOUT 15)
 add_test(NAME lua_namespace_inventory COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_namespace_inventory.lua)
 set_tests_properties(lua_namespace_inventory PROPERTIES TIMEOUT 15
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

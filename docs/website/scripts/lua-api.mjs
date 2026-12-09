@@ -21,9 +21,16 @@ const groups = [
     summary: 'Start, control and inspect processes.',
     flat: ['process', 'spawn', 'find', 'children', 'descendants', 'snapshot', 'frame',
       'signal', 'signal_tree', 'set_priority', 'get_priority', 'kill', 'alive',
-      'kill_tree', 'status', 'send', 'recv'],
+      'kill_tree', 'status', 'send', 'recv', 'advance', 'move', 'move_towards',
+      'turn', 'turn_towards', 'distance', 'angle_between', 'direction'],
     constants: ['SIGNAL_SLEEP', 'SIGNAL_FREEZE', 'SIGNAL_WAKEUP', 'SIGNAL_KILL',
       'STATUS_RUNNING', 'STATUS_SLEEPING', 'STATUS_FROZEN', 'STATUS_DEAD'],
+  },
+  {
+    id: 'math', label: 'Gameplay math', ns: 'math', guide: 'gameplay-math',
+    summary: 'Interpolate numbers and calculate angle-based movement.',
+    flat: ['lerp', 'inverse_lerp', 'clamp', 'wrap', 'remap', 'approach',
+      'normalize_angle', 'lerp_angle', 'angle_difference', 'angle_towards', 'displacement'],
   },
   {
     id: 'input', label: 'Input', ns: 'input', guide: 'keyboard',

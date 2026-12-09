@@ -22,6 +22,7 @@ verified for C, Lua and Rust on the alpha.8 baseline. See the
 | Keyboard, mouse, controller and Unicode text | Native queries and per-tick input snapshot | Same native queries and transitions | Typed queries in managed processes or on an explicit window |
 | Sound and music | Explicit device/instance lifetime and shared stream update | Userdata and playback roots; runner pumps native maintenance | Optional `graphics`; owned device/instances and managed or explicit maintenance |
 | Geometric collisions and static rectangle worlds | Native overlap/sweep and process movement | Contextual helpers over native selected colliders | Same native queries and movement through typed shapes/handles |
+| Gameplay math and process movement | Checked scalar and process functions with output pointers | `math` namespace (11 functions), `process` namespace (8 functions), global aliases and process methods | `math` functions return `Result`; process `Handle` methods accept points or borrowed same-game handles |
 | Headless use | Core without Lua, Rust or raylib | Headless runner; graphics/audio creation unavailable | Default core crate; graphics linking requires a graphical SDK |
 | Project tools and player exports | `new --lang c`, CMake `game` target and native player | `new`, syntax check and bundled runner | `new --lang rust`, Cargo `game` target and native player |
 
@@ -45,6 +46,7 @@ C/Lua coexistence is tested internally; public dynamic C/Lua/Rust mixing and
 shared user-state conversion are outside this milestone.
 
 See [C contracts](c-contract.md), [Lua processes](lua-processes.md),
+[gameplay math](gameplay-math.md),
 [Rust processes](rust-processes.md), [resource lifetime](resource-lifetime.md),
 [runner timing](runner-timing.md), [shared rendering](runner-rendering.md),
 [audio maintenance](audio-maintenance.md), and [CLI contracts](../development/cli.md).

@@ -26,6 +26,9 @@ Run the [complete C and Lua examples](../../examples/c/processes/README.md), or 
 `import_globals()` adds the modern Malvado functions to the Lua global environment. It checks all names before it adds any. If a name already has a different value, it raises an error and adds nothing. If an allocation fails during installation, it removes the names added by that call. You can call it again when the installed functions are unchanged. Global names can still be shadowed by local variables; choose distinct local names. To avoid global names, use `local mv = require("malvado")` and call functions as `mv.process`, `mv.frame`, and `mv.start`. Both forms use the same API.
 
 See the [global export table](lua-globals.md) for all current names.
+For the 19 gameplay math and movement operations, see
+[gameplay math](gameplay-math.md); its globals, namespace entries, and
+process-handle methods use the same implementation.
 
 ## Read game arguments
 

@@ -1,5 +1,20 @@
 # Unreleased
 
+## Gameplay math and movement
+
+- Document the shared checked 2D math and process movement operations for C,
+  Lua, and experimental Rust. Lua now documents both namespace and global
+  forms plus process-handle methods. These operations do not apply elapsed-time
+  scaling or collision response; use process delta and `world_move` explicitly
+  when the game needs them. Update Space Asteroids to use turn, displacement,
+  advance, and wrap while keeping its per-tick speeds and firing behavior.
+- Preserve exact interpolation endpoints, wrap large values without losing the
+  range offset, and turn in the correct direction near a half-turn. Lua methods
+  always use their receiver. Movement and point queries reject nonnumeric
+  overrides of the process coordinates or angles they use.
+- Record the delivered subset and historical exclusions in the compatibility
+  and roadmap references. No release is assigned by this documentation work.
+
 ## CLI
 
 - Pass command-line arguments to Lua games with `malvado run ... -- GAME_ARGS...`

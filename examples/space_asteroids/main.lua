@@ -13,9 +13,10 @@ local Rock = process(function(self)
   self.graph = load_asset("asteroid.png", {pivot = "center"})
 
   while true do
-    self.x = (self.x + self.vx) % W
-    self.y = (self.y + self.vy) % H
-    self.angle = self.angle + 1
+    move(self.vx, self.vy)
+    self.x = mv.math.wrap(self.x, 0, W)
+    self.y = mv.math.wrap(self.y, 0, H)
+    turn(1)
     frame()
   end
 end, {defaults = {collider = mv.collision.circle {radius = 96}}})
@@ -26,8 +27,7 @@ local Shot = process(function(self)
   self.graph = circle {radius = 3}
 
   for _ = 1, 90 do
-    self.x = self.x + self.vx
-    self.y = self.y + self.vy
+    move(self.vx, self.vy)
 
     if self.x < 0 or self.x >= W or self.y < 0 or self.y >= H then return end
 
@@ -35,12 +35,11 @@ local Shot = process(function(self)
     if rock then
       if rock.size > 0.15 then
         for i = 0, 2 do
-          local angle = math.rad(i * 120)
+          local vx, vy = mv.math.displacement(i * 120, 2)
           spawn(Rock, {
             x = rock.x, y = rock.y,
             size = rock.size / 2,
-            vx = math.cos(angle) * 2,
-            vy = math.sin(angle) * 2
+            vx = vx, vy = vy
           }, {attached = false})
         end
       end
@@ -61,20 +60,21 @@ local Ship = process(function(self)
   local firing = false
 
   while not result do
-    if key(KEY_LEFT) then self.angle = self.angle - 4 end
-    if key(KEY_RIGHT) then self.angle = self.angle + 4 end
+    if key(KEY_LEFT) then turn(-4) end
+    if key(KEY_RIGHT) then turn(4) end
 
-    local angle = math.rad(self.angle - 90)
-    local dx, dy = math.cos(angle), math.sin(angle)
+    local heading = self.angle - 90 -- Keep the ship artwork's original offset.
 
     if key(KEY_UP) then
-      self.x = (self.x + dx * 3) % W
-      self.y = (self.y + dy * 3) % H
+      advance(3, heading)
+      self.x = mv.math.wrap(self.x, 0, W)
+      self.y = mv.math.wrap(self.y, 0, H)
     end
 
     local pressed = key(KEY_SPACE)
     if pressed and not firing then
-      Shot {x = self.x, y = self.y, vx = dx * 7, vy = dy * 7}
+      local vx, vy = mv.math.displacement(heading, 7)
+      Shot {x = self.x, y = self.y, vx = vx, vy = vy}
     end
 
     firing = pressed

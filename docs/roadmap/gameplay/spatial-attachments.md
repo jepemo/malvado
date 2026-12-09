@@ -4,6 +4,15 @@ Status: future proposal, with no release assigned. Apply the explicit
 [reevaluation rule](../README.md#promotion-into-a-release) before implementation.
 The API sketches are provisional and are not delivered process fields.
 
+## Boundary with delivered process movement
+
+The engine now has checked 2D math and process movement operations; see the
+[gameplay math reference](../../api/gameplay-math.md). These operations update
+native process position and visual angle. They do not attach entities or
+colliders, provide pathfinding, or perform collision response. `world_move`
+remains the explicit static-world movement operation. The proposal below
+retains its scope and is not implemented by that math API.
+
 ## Existing process model
 
 The [process contract](../../api/process-inventory.md) separates creator identity

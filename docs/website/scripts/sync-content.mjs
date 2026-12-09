@@ -40,6 +40,7 @@ const conceptNames = new Set([
   'rust-camera-animation',
   'rust-font',
   'rust-collision',
+  'gameplay-math',
   'rust-audio',
 ]);
 

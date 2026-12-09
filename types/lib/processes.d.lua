@@ -71,7 +71,23 @@
 ---@field descendants fun(self: MvProcess, options?: MvTreeQueryOptions):MvProcess[]
 ---@field collision fun(self: MvProcess, target: MvProcess|MvProcessConstructor):MvProcess|nil
 ---@field collisions fun(self: MvProcess, target: MvProcess|MvProcessConstructor):MvProcess[]
+---@field advance fun(self: MvProcess, distance: number, angle?: number)
+---@field move fun(self: MvProcess, dx: number, dy: number)
+---@field move_towards fun(self: MvProcess, target: MvProcess|MvPoint, maximum_delta: number)
+---@field turn fun(self: MvProcess, angle: number)
+---@field turn_towards fun(self: MvProcess, target: MvProcess|MvPoint, maximum_delta?: number)
+---@field distance fun(self: MvProcess, target: MvProcess|MvPoint):number
+---@field angle_between fun(self: MvProcess, target: MvProcess|MvPoint):number
+---@field direction fun(self: MvProcess, target: MvProcess|MvPoint):number, number
 ---@field set_priority fun(self: MvProcess, priority: integer)
+---@field advance fun(self: MvProcess, distance: number, angle?: number)
+---@field move fun(self: MvProcess, dx: number, dy: number)
+---@field move_towards fun(self: MvProcess, target: MvProcess|MvPoint, distance: number)
+---@field turn fun(self: MvProcess, angle: number)
+---@field turn_towards fun(self: MvProcess, target: MvProcess|MvPoint, max_angle?: number)
+---@field distance fun(self: MvProcess, target: MvProcess|MvPoint):number
+---@field angle_between fun(self: MvProcess, target: MvProcess|MvPoint):number
+---@field direction fun(self: MvProcess, target: MvProcess|MvPoint):number, number
 ---@field animation_elapsed fun(self: MvProcess):number|nil
 ---@field animation_finished fun(self: MvProcess):boolean
 ---@field [string] any Custom fields: processes accept any extra field.
