@@ -145,7 +145,7 @@ if(CMAKE_HOST_APPLE)
   endif()
   execute_process(COMMAND plutil -extract CFBundleIdentifier raw -o - "${bundle}/Contents/Info.plist"
     RESULT_VARIABLE result OUTPUT_VARIABLE bundle_id OUTPUT_STRIP_TRAILING_WHITESPACE)
-  if(NOT result EQUAL 0 OR NOT bundle_id STREQUAL "org.malvado.game")
+  if(NOT result EQUAL 0 OR NOT bundle_id STREQUAL "org.example.cafe")
     message(FATAL_ERROR "Native app default ID is incorrect: ${bundle_id}")
   endif()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env EXPECT_NATIVE_INFO=1

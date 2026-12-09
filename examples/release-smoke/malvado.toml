@@ -1,0 +1,14 @@
+[project]
+name = "release-smoke"
+version = "0.1.0"
+language = "lua"
+entry = "main.lua"
+
+[window]
+title = "Release smoke"
+width = 640
+height = 480
+mode = "borderless"
+
+[assets]
+directory = "assets"

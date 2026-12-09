@@ -121,13 +121,12 @@ const groups = [
   },
   {
     id: 'game', label: 'Game', ns: 'game', guide: 'lua-processes',
-    summary: 'Read project metadata.',
-    flat: ['game_info'],
+    summary: 'Read project metadata and launch arguments.',
+    flat: ['game_info', 'game_args'],
   },
   {
     id: 'module', label: 'Module', guide: 'lua-processes',
     summary: 'Functions on the module table itself.',
-    flat: ['get_args'],
     module: [
       { name: 'import_globals', summary: 'Install the flat global functions, with conflict checks.' },
       { name: 'legacy_fpg', summary: 'Load a legacy image sheet or directory.' },

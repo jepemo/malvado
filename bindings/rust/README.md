@@ -81,7 +81,7 @@ SDK prefixes cannot contain newlines, carriage returns, semicolons or quotation 
 
 The installed CLI supports native Rust folder exports, macOS app bundles and Android arm64 APKs and AABs.
 The Rust crates are distributed with the SDK. The current
-native engine and crate identifiers are `2.2.0`. See the
+native engine and crate identifiers are `2.3.0`. See the
 [version plan](../../docs/versions/README.md) for release status and
 the [support policy](../../docs/api/rust-support.md) for platform and API limits.
 

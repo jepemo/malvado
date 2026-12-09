@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 local mv = require("malvado")
-local args = mv.get_args()
+local args = mv.game.args()
 local rooms = {start = {checkpoint = "entrance"}, forest = {checkpoint = "trail"}}
 local name = args[1] or "start"
 local room = assert(rooms[name], "Unknown room: " .. name)

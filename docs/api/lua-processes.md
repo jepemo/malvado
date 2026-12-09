@@ -44,12 +44,14 @@ process-handle methods use the same implementation.
 
 ## Read game arguments
 
-`mv.get_args()` returns a fresh, 1-indexed array of the arguments passed to
-the game after the command-line separator. It is available before the entry
-function runs and works with both `mv.start()` and returned game-table
-initializers. Importing globals also installs it as `get_args()`. Each call
-returns a separate copy. With no arguments it returns an empty table; this is
-not Lua's standard `arg` global. See the [CLI argument contract](../development/cli.md#command-line-game-arguments)
+`mv.game_args()` returns a fresh, 1-indexed array of the arguments passed to
+the game after the command-line separator. It is also available as
+`mv.game.args()`. Both names use the same function. The function is available
+before the entry function runs and works with both `mv.start()` and returned
+game-table initializers. Importing globals installs only `game_args()`; there
+is no global `args` or `get_args`. Each call returns a separate copy. With no
+arguments it returns an empty table; this is not Lua's standard `arg` global.
+See the [CLI argument contract](../development/cli.md#command-line-game-arguments)
 and the [room example](../../examples/room-arguments/README.md).
 
 ## Lua API conventions

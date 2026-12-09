@@ -12,11 +12,14 @@ mv.process = function(fn, options)
 end
 mv.key = function(name)
   if name == "right" then return true end
-  if name == "escape" then return ticks >= 54 end
+  if name == "escape" then
+    -- The visual harness waits for a rendered collision, not a frame count.
+    return ticks >= 54 and os.getenv("WORLD_VISUAL_RENDERED") ~= "pending"
+  end
   return false
 end
 mv.frame = function()
-  ticks = ticks + 1
+  if ticks < 54 then ticks = ticks + 1 end
   last_x = player.x
   assert(last_x <= 284)
   return original_frame()

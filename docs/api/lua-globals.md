@@ -78,7 +78,7 @@ numeric limits, angle units and process-collider behavior.
 | `angle_difference` | `mv.angle_difference` |
 | `angle_towards` | `mv.angle_towards` |
 | `displacement` | `mv.displacement` |
-| `get_args` | `mv.get_args` |
+| `game_args` | `mv.game_args` |
 | `spawn` | `mv.spawn` |
 | `find` | `mv.find` |
 | `children` | `mv.children` |

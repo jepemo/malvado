@@ -50,7 +50,21 @@ are also unsupported on Wayland. The headless backend rejects non-windowed
 modes. Android does not support authored non-windowed modes; Android export
 rejects them. The default windowed mode remains supported.
 
-Position and restoration state, resize events, display selection, render FPS
-and VSync, title and icon options, and HiDPI behavior remain pending. Six other
-startup options discussed for the wider window work also remain pending. This
-list does not assign a release or close issue #34.
+When a game enters fullscreen or borderless mode, Malvado selects the connected
+monitor with the largest intersection with the window. An already attached
+fullscreen monitor takes priority. Equal intersections prefer the previous
+window location, then the primary monitor, then GLFW's monitor order.
+
+When a game returns to windowed mode, Malvado restores its saved size and
+position when its title bar is still reachable. Otherwise Malvado moves and,
+if needed, resizes the window to fit within a connected monitor's work
+area. The work area excludes system bars. On macOS, monitor bounds come from
+CoreGraphics in logical screen coordinates. Other desktop GLFW platforms use
+GLFW monitor positions and mode dimensions. Fullscreen requests continue to
+use the selected monitor's GLFW video mode; borderless windows use its logical
+screen bounds.
+
+Monitor selection and safe restoration are supported by the desktop GLFW
+backend. Wayland still rejects non-windowed modes. Render FPS and VSync, title
+and icon options, and six other startup options discussed for the wider window
+work remain pending. This list does not assign a release or close issue #34.

@@ -18,10 +18,8 @@
 
 #include <stdint.h>
 #include <string.h>
+#include "game_info_text.h"
 
-#ifndef MALVADO_GAME_INFO_FIELD_MAX
-#define MALVADO_GAME_INFO_FIELD_MAX 4096u
-#endif
 #ifndef MALVADO_GAME_INFO_PACKET_MAX
 #define MALVADO_GAME_INFO_PACKET_MAX 16384u
 #endif
@@ -31,45 +29,6 @@ typedef struct {
     const char *version;
     const char *id;
 } MalvadoDecodedGameInfo;
-
-static inline int
-malvado_packet_text_valid(const char *text, size_t length)
-{
-    if (!text || !length || length > MALVADO_GAME_INFO_FIELD_MAX) return 0;
-    size_t i = 0;
-    while (i < length) {
-        unsigned char first = (unsigned char)text[i++];
-        uint32_t codepoint;
-        unsigned remaining;
-        if (first < 0x80) {
-            codepoint = first;
-            remaining = 0;
-        } else if (first >= 0xc2 && first <= 0xdf) {
-            codepoint = first & 0x1f;
-            remaining = 1;
-        } else if (first >= 0xe0 && first <= 0xef) {
-            codepoint = first & 0x0f;
-            remaining = 2;
-        } else if (first >= 0xf0 && first <= 0xf4) {
-            codepoint = first & 0x07;
-            remaining = 3;
-        } else {
-            return 0;
-        }
-        if (length - i < remaining) return 0;
-        for (unsigned j = 0; j < remaining; ++j) {
-            unsigned char next = (unsigned char)text[i++];
-            if ((next & 0xc0) != 0x80) return 0;
-            if (j == 0 && ((first == 0xe0 && next < 0xa0) ||
-                           (first == 0xed && next >= 0xa0) ||
-                           (first == 0xf0 && next < 0x90) ||
-                           (first == 0xf4 && next >= 0x90))) return 0;
-            codepoint = (codepoint << 6) | (next & 0x3f);
-        }
-        if (codepoint <= 0x1f || (codepoint >= 0x7f && codepoint <= 0x9f)) return 0;
-    }
-    return 1;
-}
 
 /* Decode the private native metadata packet into caller-owned storage.
  * The input is length-delimited. Output pointers refer to storage. */
@@ -116,7 +75,7 @@ malvado_game_info_packet_decode(const char *packet, size_t packet_length,
             if (a < 0 || b < 0) return 0;
             destination[i / 2] = (char)((a << 4) | b);
         }
-        if (!malvado_packet_text_valid(destination, decoded_length)) return 0;
+        if (!malvado_game_info_text_valid(destination, decoded_length)) return 0;
         destination[decoded_length] = '\0';
         *targets[index] = destination;
         used += decoded_length + 1;
