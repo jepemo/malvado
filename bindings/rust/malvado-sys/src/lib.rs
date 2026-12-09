@@ -205,6 +205,49 @@ pub const MV_END_KILLED: c_int = 0;
 pub const MV_END_RETURNED: c_int = 1;
 pub const MV_END_ERROR: c_int = 2;
 unsafe extern "C" {
+    pub fn mv_lerp(a: f64, b: f64, amount: f64, out: *mut f64) -> c_int;
+    pub fn mv_inverse_lerp(a: f64, b: f64, value: f64, out: *mut f64) -> c_int;
+    pub fn mv_clamp(value: f64, minimum: f64, maximum: f64, out: *mut f64) -> c_int;
+    pub fn mv_wrap(value: f64, minimum: f64, maximum: f64, out: *mut f64) -> c_int;
+    pub fn mv_remap(
+        value: f64,
+        input_minimum: f64,
+        input_maximum: f64,
+        output_minimum: f64,
+        output_maximum: f64,
+        out: *mut f64,
+    ) -> c_int;
+    pub fn mv_approach(value: f64, target: f64, maximum_delta: f64, out: *mut f64) -> c_int;
+    pub fn mv_normalize_angle(angle: f64, out: *mut f64) -> c_int;
+    pub fn mv_lerp_angle(from: f64, to: f64, amount: f64, out: *mut f64) -> c_int;
+    pub fn mv_angle_difference(from: f64, to: f64, out: *mut f64) -> c_int;
+    pub fn mv_angle_towards(from: f64, to: f64, maximum_delta: f64, out: *mut f64) -> c_int;
+    pub fn mv_displacement(angle: f64, distance: f64, dx: *mut f64, dy: *mut f64) -> c_int;
+    pub fn mv_distance(x1: f64, y1: f64, x2: f64, y2: f64, out: *mut f64) -> c_int;
+    pub fn mv_angle_between(x1: f64, y1: f64, x2: f64, y2: f64, out: *mut f64) -> c_int;
+    pub fn mv_direction(x1: f64, y1: f64, x2: f64, y2: f64, dx: *mut f64, dy: *mut f64) -> c_int;
+    pub fn mv_process_advance(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        distance: f64,
+        angle_override: *const f64,
+    ) -> c_int;
+    pub fn mv_process_move(ctx: *mut MvContext, process: MvProcessRef, dx: f64, dy: f64) -> c_int;
+    pub fn mv_process_move_towards(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        target_x: f64,
+        target_y: f64,
+        maximum_delta: f64,
+    ) -> c_int;
+    pub fn mv_process_turn(ctx: *mut MvContext, process: MvProcessRef, delta: f64) -> c_int;
+    pub fn mv_process_turn_towards(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        target_x: f64,
+        target_y: f64,
+        maximum_delta: *const f64,
+    ) -> c_int;
     pub fn mv_rect_overlaps(a: MvRect, b: MvRect) -> c_int;
     pub fn mv_rect_contains(rect: MvRect, x: f64, y: f64) -> c_int;
     pub fn mv_collision_overlap(

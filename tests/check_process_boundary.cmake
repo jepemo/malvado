@@ -29,6 +29,6 @@ function(check_archive archive)
 endfunction()
 
 if(DEFINED ARCHIVER)
-  check_archive("${ARCHIVE}" clock.c.o context.c.o context_process.c.o diagnostic.c.o entropy.c.o game_path.c.o process.c.o schedule.c.o version.c.o)
+  check_archive("${ARCHIVE}" clock.c.o context.c.o context_process.c.o diagnostic.c.o entropy.c.o game_path.c.o gameplay_math.c.o process.c.o schedule.c.o version.c.o)
   check_archive("${GRAPHICS_ARCHIVE}" animation.c.o collision.c.o context_process_graphics.c.o graphic.c.o process_graphics.c.o)
 endif()

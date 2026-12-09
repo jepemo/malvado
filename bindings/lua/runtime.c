@@ -645,6 +645,237 @@ check_optional_process_id(lua_State *L, const char *operation)
     return check_process_id(L, 1);
 }
 
+static void sync_process_collider(lua_State *L, LuaSelf *self, int fields);
+static void raw_option(lua_State *L, int index, const char *name);
+
+enum {
+    GAME_MATH_LERP, GAME_MATH_INVERSE_LERP, GAME_MATH_CLAMP, GAME_MATH_WRAP,
+    GAME_MATH_REMAP, GAME_MATH_APPROACH, GAME_MATH_NORMALIZE_ANGLE,
+    GAME_MATH_LERP_ANGLE, GAME_MATH_ANGLE_DIFFERENCE, GAME_MATH_ANGLE_TOWARDS,
+    GAME_MATH_DISPLACEMENT
+};
+
+static int
+game_math(lua_State *L)
+{
+    int op = (int)lua_tointeger(L, lua_upvalueindex(1));
+    static const char *const names[] = {"lerp", "inverse_lerp", "clamp", "wrap", "remap",
+        "approach", "normalize_angle", "lerp_angle", "angle_difference", "angle_towards", "displacement"};
+    int count = op == GAME_MATH_REMAP ? 5 : op == GAME_MATH_DISPLACEMENT ? 2 :
+        op == GAME_MATH_NORMALIZE_ANGLE ? 1 : op == GAME_MATH_ANGLE_DIFFERENCE ? 2 : 3;
+    check_arity(L, count, count, names[op]);
+    double v[5] = {0}, out = 0, dx = 0, dy = 0;
+    for (int i = 0; i < count; ++i) {
+        if (lua_type(L, i + 1) != LUA_TNUMBER || !isfinite(lua_tonumber(L, i + 1)))
+            return luaL_error(L, "%s arguments must be finite numbers", names[op]);
+        v[i] = lua_tonumber(L, i + 1);
+    }
+    MvResult r;
+    switch (op) {
+    case GAME_MATH_LERP: r = mv_lerp(v[0], v[1], v[2], &out); break;
+    case GAME_MATH_INVERSE_LERP: r = mv_inverse_lerp(v[0], v[1], v[2], &out); break;
+    case GAME_MATH_CLAMP: r = mv_clamp(v[0], v[1], v[2], &out); break;
+    case GAME_MATH_WRAP: r = mv_wrap(v[0], v[1], v[2], &out); break;
+    case GAME_MATH_REMAP: r = mv_remap(v[0], v[1], v[2], v[3], v[4], &out); break;
+    case GAME_MATH_APPROACH: r = mv_approach(v[0], v[1], v[2], &out); break;
+    case GAME_MATH_NORMALIZE_ANGLE: r = mv_normalize_angle(v[0], &out); break;
+    case GAME_MATH_LERP_ANGLE: r = mv_lerp_angle(v[0], v[1], v[2], &out); break;
+    case GAME_MATH_ANGLE_DIFFERENCE: r = mv_angle_difference(v[0], v[1], &out); break;
+    case GAME_MATH_ANGLE_TOWARDS: r = mv_angle_towards(v[0], v[1], v[2], &out); break;
+    case GAME_MATH_DISPLACEMENT:
+        r = mv_displacement(v[0], v[1], &dx, &dy);
+        if (r == MV_OK) { lua_pushnumber(L, dx); lua_pushnumber(L, dy); return 2; }
+        break;
+    default: return luaL_error(L, "invalid math operation");
+    }
+    if (r != MV_OK) return luaL_error(L, "%s arguments are invalid", names[op]);
+    lua_pushnumber(L, out);
+    return 1;
+}
+
+enum { MOVE_POSITION = 1, MOVE_ANGLE = 2 };
+
+/* A Lua override can differ from the native transform. Do not silently use
+ * the hidden native value when the operation reads or writes that field. */
+static void
+check_movement_transform(lua_State *L, int handle, int mask)
+{
+    static const char *const names[] = {"x", "y", "angle"};
+    if (lua_getiuservalue(L, handle, 1) != LUA_TTABLE)
+        luaL_error(L, "process is no longer alive");
+    int fields = lua_gettop(L);
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!(mask & (i == 2 ? MOVE_ANGLE : MOVE_POSITION))) continue;
+        raw_option(L, fields, names[i]);
+        if (!lua_isnil(L, -1) &&
+            (lua_type(L, -1) != LUA_TNUMBER || !isfinite(lua_tonumber(L, -1))))
+            luaL_error(L, "process %s must be a finite number", names[i]);
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
+static MvProcessRef
+movement_reference(lua_State *L, lua_Integer id, int mask)
+{
+    Process *p = find_process(id);
+    if (!p) luaL_error(L, "process is no longer alive");
+    LuaSelf *self;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, p->self_ref);
+    self = luaL_checkudata(L, -1, "malvado.process");
+    check_movement_transform(L, -1, mask);
+    MvProcessRef ref = self->reference;
+    lua_pop(L, 1);
+    return ref;
+}
+
+static void
+movement_sync(lua_State *L, lua_Integer id)
+{
+    Process *p = find_process(id);
+    if (!p) luaL_error(L, "process is no longer alive");
+    lua_rawgeti(L, LUA_REGISTRYINDEX, p->self_ref);
+    LuaSelf *self = luaL_checkudata(L, -1, "malvado.process");
+    lua_getiuservalue(L, -1, 1);
+    sync_process_collider(L, self, -1);
+    lua_pop(L, 2);
+}
+
+static void
+check_finite_argument(lua_State *L, int index, const char *what)
+{
+    if (lua_type(L, index) != LUA_TNUMBER || !isfinite(lua_tonumber(L, index)))
+        luaL_error(L, "%s must be a finite number", what);
+}
+
+static void
+read_point(lua_State *L, int index, double *x, double *y)
+{
+    LuaSelf *handle = luaL_testudata(L, index, "malvado.process");
+    if (handle) {
+        (void)check_process_id(L, index);
+        if (mv_process_position(engine.context, handle->reference, x, y) != MV_OK)
+            luaL_error(L, "target process is no longer alive");
+        check_movement_transform(L, index, MOVE_POSITION);
+        return;
+    }
+    luaL_checktype(L, index, LUA_TTABLE);
+    raw_option(L, index, "x");
+    check_finite_argument(L, -1, "point.x");
+    *x = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    raw_option(L, index, "y");
+    check_finite_argument(L, -1, "point.y");
+    *y = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+}
+
+static int
+move_operation(lua_State *L, int op, int force_receiver)
+{
+    static const char *const names[] = {"advance", "move", "move_towards", "turn", "turn_towards"};
+    int total = lua_gettop(L);
+    int first_is_handle = luaL_testudata(L, 1, "malvado.process") != NULL;
+    int contextual_target = 0;
+    if (!force_receiver && op == 2 && total == 2 && first_is_handle &&
+        lua_type(L, 2) == LUA_TNUMBER) {
+        contextual_target = 1;
+    } else if (!force_receiver && op == 4) {
+        if ((total == 1 && first_is_handle) ||
+            (total == 2 && (lua_type(L, 2) == LUA_TNUMBER ||
+                            (lua_isnil(L, 2) && first_is_handle))))
+            contextual_target = 1;
+    }
+    int explicit = force_receiver || (first_is_handle && !contextual_target);
+    int first = explicit ? 2 : 1;
+    int args = total - first + 1;
+    int valid_arity = op == 1 || op == 2 ? args == 2 :
+        op == 3 ? args == 1 : (args == 1 || args == 2);
+    if (!valid_arity) return luaL_error(L, "invalid arguments to %s", names[op]);
+    lua_Integer id;
+    if (explicit) id = check_process_id(L, 1);
+    else {
+        push_current_process(L);
+        id = check_process_id(L, -1);
+        lua_pop(L, 1);
+    }
+    int mask = op == 3 ? MOVE_ANGLE : MOVE_POSITION;
+    if (op == 4 || (op == 0 && (args == 1 || lua_isnil(L, first + 1))))
+        mask |= MOVE_ANGLE;
+    MvProcessRef ref = movement_reference(L, id, mask);
+    MvResult result;
+    if (op == 0) {
+        check_finite_argument(L, first, "distance");
+        double angle, *angle_ptr = NULL;
+        if (args == 2 && !lua_isnil(L, first + 1)) {
+            check_finite_argument(L, first + 1, "angle"); angle = lua_tonumber(L, first + 1); angle_ptr = &angle;
+        }
+        result = mv_process_advance(engine.context, ref, lua_tonumber(L, first), angle_ptr);
+    } else if (op == 1) {
+        check_finite_argument(L, first, "dx"); check_finite_argument(L, first + 1, "dy");
+        result = mv_process_move(engine.context, ref, lua_tonumber(L, first), lua_tonumber(L, first + 1));
+    } else if (op == 2) {
+        double x, y; read_point(L, first, &x, &y);
+        check_finite_argument(L, first + 1, "distance");
+        result = mv_process_move_towards(engine.context, ref, x, y, lua_tonumber(L, first + 1));
+    } else if (op == 3) {
+        check_finite_argument(L, first, "angle");
+        result = mv_process_turn(engine.context, ref, lua_tonumber(L, first));
+    } else {
+        double x, y, maximum, *maximum_ptr = NULL; read_point(L, first, &x, &y);
+        if (args == 2 && !lua_isnil(L, first + 1)) {
+            check_finite_argument(L, first + 1, "max_angle"); maximum = lua_tonumber(L, first + 1); maximum_ptr = &maximum;
+        }
+        result = mv_process_turn_towards(engine.context, ref, x, y, maximum_ptr);
+    }
+    if (result != MV_OK) return luaL_error(L, "%s failed (%d)", names[op], result);
+    movement_sync(L, id);
+    return 0;
+}
+
+static int process_advance(lua_State *L) { return move_operation(L, 0, 0); }
+static int process_move(lua_State *L) { return move_operation(L, 1, 0); }
+static int process_move_towards(lua_State *L) { return move_operation(L, 2, 0); }
+static int process_turn(lua_State *L) { return move_operation(L, 3, 0); }
+static int process_turn_towards(lua_State *L) { return move_operation(L, 4, 0); }
+static int process_method_advance(lua_State *L) { return move_operation(L, 0, 1); }
+static int process_method_move(lua_State *L) { return move_operation(L, 1, 1); }
+static int process_method_move_towards(lua_State *L) { return move_operation(L, 2, 1); }
+static int process_method_turn(lua_State *L) { return move_operation(L, 3, 1); }
+static int process_method_turn_towards(lua_State *L) { return move_operation(L, 4, 1); }
+
+static int
+point_query(lua_State *L, int op, int force_receiver)
+{
+    const char *name = op == 0 ? "distance" : op == 1 ? "angle_between" : "direction";
+    int top = lua_gettop(L), index = 1;
+    double x1, y1, x2, y2, out, dx, dy;
+    if (force_receiver) {
+        check_arity(L, 2, 2, "process point query with one target");
+        luaL_checkudata(L, 1, "malvado.process");
+    }
+    if (top == 1) {
+        push_current_process(L);
+        read_point(L, -1, &x1, &y1);
+        lua_pop(L, 1);
+    } else if (top == 2) {
+        read_point(L, 1, &x1, &y1);
+        index = 2;
+    } else return luaL_error(L, "expected %s(target) or %s(a, b)", name, name);
+    read_point(L, index, &x2, &y2);
+    MvResult r = op == 0 ? mv_distance(x1, y1, x2, y2, &out) :
+        op == 1 ? mv_angle_between(x1, y1, x2, y2, &out) : mv_direction(x1, y1, x2, y2, &dx, &dy);
+    if (r != MV_OK) return luaL_error(L, "%s failed (%d)", name, r);
+    if (op == 2) { lua_pushnumber(L, dx); lua_pushnumber(L, dy); return 2; }
+    lua_pushnumber(L, out); return 1;
+}
+static int process_distance(lua_State *L) { return point_query(L, 0, 0); }
+static int process_angle_between(lua_State *L) { return point_query(L, 1, 0); }
+static int process_direction(lua_State *L) { return point_query(L, 2, 0); }
+static int process_method_distance(lua_State *L) { return point_query(L, 0, 1); }
+static int process_method_angle_between(lua_State *L) { return point_query(L, 1, 1); }
+static int process_method_direction(lua_State *L) { return point_query(L, 2, 1); }
+
 static int
 receive_message(lua_State *L)
 {
@@ -6141,6 +6372,10 @@ static const char *const global_names[] = {
     "rect_overlaps",
     "rect_contains",
     "process",
+    "advance", "move", "move_towards", "turn", "turn_towards",
+    "distance", "angle_between", "direction",
+    "lerp", "inverse_lerp", "clamp", "wrap", "remap", "approach",
+    "normalize_angle", "lerp_angle", "angle_difference", "angle_towards", "displacement",
     "spawn",
     "find",
     "children",
@@ -7505,6 +7740,10 @@ static int
 open_module(lua_State *L)
 {
     static const luaL_Reg functions[] = {
+        {"advance", process_advance}, {"move", process_move},
+        {"move_towards", process_move_towards}, {"turn", process_turn},
+        {"turn_towards", process_turn_towards}, {"distance", process_distance},
+        {"angle_between", process_angle_between}, {"direction", process_direction},
         {"camera_follow", camera_follow},
         {"camera_create", camera_create},
         {"camera_set", camera_set},
@@ -7698,6 +7937,10 @@ open_module(lua_State *L)
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
     static const luaL_Reg process_methods[] = {
+        {"advance", process_method_advance}, {"move", process_method_move},
+        {"move_towards", process_method_move_towards}, {"turn", process_method_turn},
+        {"turn_towards", process_method_turn_towards}, {"distance", process_method_distance},
+        {"angle_between", process_method_angle_between}, {"direction", process_method_direction},
         {"kill", process_method_kill},
         {"alive", process_alive},
         {"signal", signal_process},
@@ -7944,6 +8187,7 @@ open_module(lua_State *L)
     lua_getfield(L, -2, "process");
     lua_setfield(L, -2, "define");
     static const char *const process_functions[] = {
+        "advance", "move", "move_towards", "turn", "turn_towards", "distance", "angle_between", "direction",
         "spawn", "find", "children", "descendants", "snapshot", "frame", "signal", "signal_tree", "set_priority",
         "get_priority", "kill", "alive", "kill_tree", "status", "send", "recv"
     };
@@ -7967,6 +8211,18 @@ open_module(lua_State *L)
     lua_setfield(L, -2, "__call");
     lua_setmetatable(L, -2);
     lua_setfield(L, -2, "process");
+    static const char *const math_names[] = {"lerp", "inverse_lerp", "clamp", "wrap", "remap",
+        "approach", "normalize_angle", "lerp_angle", "angle_difference", "angle_towards", "displacement"};
+    lua_newtable(L);
+    int math_table = lua_gettop(L);
+    for (int i = 0; i <= GAME_MATH_DISPLACEMENT; ++i) {
+        lua_pushinteger(L, i);
+        lua_pushcclosure(L, game_math, 1);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, math_table - 1, math_names[i]);
+        lua_setfield(L, math_table, math_names[i]);
+    }
+    lua_setfield(L, -2, "math");
     lua_newtable(L);
     static const char *const input_functions[] = {
         "key", "key_pressed", "key_released", "mouse_position", "mouse_button",

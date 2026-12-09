@@ -23,6 +23,7 @@ for differences between bindings.
   [asset sources](asset-sources.md) and [FPG import](fpg.md).
 - **Game services:** [collision and worlds](collision.md), [text](text.md),
   [input](keyboard.md) and [audio](audio.md).
+- **Gameplay math:** [math and process movement](gameplay-math.md).
 
 ## Verification and reference research
 

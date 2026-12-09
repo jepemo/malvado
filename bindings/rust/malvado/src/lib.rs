@@ -67,6 +67,7 @@ pub mod fpg;
 pub mod graphic;
 #[cfg(feature = "graphics")]
 pub mod image;
+pub mod math;
 mod resource;
 #[cfg(feature = "graphics")]
 mod runner;
@@ -74,7 +75,9 @@ mod task;
 #[cfg(feature = "graphics")]
 pub mod window;
 
-pub use engine::{Game, Handle, LineageEntry, ProcessContext, Relation, Snapshot, SpawnOptions};
+pub use engine::{
+    Game, Handle, LineageEntry, PointTarget, ProcessContext, Relation, Snapshot, SpawnOptions,
+};
 pub use resource::Resource;
 pub use task::Frame;
 

@@ -612,6 +612,24 @@ impl PartialEq for Handle {
     }
 }
 impl Eq for Handle {}
+
+/// A point for a geometry or movement query. A handle target is read from its
+/// current native position and must belong to the same game as the receiver.
+pub enum PointTarget<'a> {
+    Point((f64, f64)),
+    Handle(&'a Handle),
+}
+impl<'a> From<(f64, f64)> for PointTarget<'a> {
+    fn from(value: (f64, f64)) -> Self {
+        Self::Point(value)
+    }
+}
+impl<'a> From<&'a Handle> for PointTarget<'a> {
+    fn from(value: &'a Handle) -> Self {
+        Self::Handle(value)
+    }
+}
+
 impl Handle {
     pub fn id(&self) -> u64 {
         self.inner.reference.id
@@ -704,6 +722,120 @@ impl Handle {
         result(unsafe {
             sys::mv_process_set_position(self.inner.runtime.live()?, self.inner.reference, x, y)
         })
+    }
+    fn point_target<'a>(&self, target: impl Into<PointTarget<'a>>) -> Result<(f64, f64), Error> {
+        match target.into() {
+            PointTarget::Point(point) => Ok(point),
+            PointTarget::Handle(handle) => {
+                if !Rc::ptr_eq(&self.inner.runtime, &handle.inner.runtime) {
+                    return Err(Error::ForeignContext);
+                }
+                handle.position()
+            }
+        }
+    }
+    /// Move along the process angle without changing orientation. Native movement
+    /// does not apply collision response; colliders keep their native transform semantics.
+    pub fn advance(&self, distance: f64) -> Result<(), Error> {
+        // SAFETY: live owner-thread context and immutable process identity.
+        result(unsafe {
+            sys::mv_process_advance(
+                self.inner.runtime.live()?,
+                self.inner.reference,
+                distance,
+                ptr::null(),
+            )
+        })
+    }
+    /// Move along an explicit angle without changing orientation or applying collision response.
+    pub fn advance_at(&self, distance: f64, angle: f64) -> Result<(), Error> {
+        // SAFETY: live owner-thread context and immutable process identity.
+        result(unsafe {
+            sys::mv_process_advance(
+                self.inner.runtime.live()?,
+                self.inner.reference,
+                distance,
+                &angle,
+            )
+        })
+    }
+    /// Move by a displacement without changing orientation or applying collision response.
+    pub fn move_by(&self, dx: f64, dy: f64) -> Result<(), Error> {
+        // SAFETY: live owner-thread context and immutable process identity.
+        result(unsafe {
+            sys::mv_process_move(self.inner.runtime.live()?, self.inner.reference, dx, dy)
+        })
+    }
+    /// Move toward a point or same-game handle by at most `distance`.
+    pub fn move_towards<'a>(
+        &self,
+        target: impl Into<PointTarget<'a>>,
+        distance: f64,
+    ) -> Result<(), Error> {
+        let (x, y) = self.point_target(target)?;
+        // SAFETY: live owner-thread context and immutable process identity.
+        result(unsafe {
+            sys::mv_process_move_towards(
+                self.inner.runtime.live()?,
+                self.inner.reference,
+                x,
+                y,
+                distance,
+            )
+        })
+    }
+    /// Add degrees to the visual angle. Does not normalize the stored angle.
+    pub fn turn(&self, angle: f64) -> Result<(), Error> {
+        // SAFETY: live owner-thread context and immutable process identity.
+        result(unsafe {
+            sys::mv_process_turn(self.inner.runtime.live()?, self.inner.reference, angle)
+        })
+    }
+    /// Turn to face a point or same-game handle, without an angular limit.
+    pub fn turn_towards<'a>(&self, target: impl Into<PointTarget<'a>>) -> Result<(), Error> {
+        self.turn_towards_with_limit(target, None)
+    }
+    /// Turn toward a point or same-game handle by at most `maximum_angle` degrees.
+    pub fn turn_towards_limited<'a>(
+        &self,
+        target: impl Into<PointTarget<'a>>,
+        maximum_angle: f64,
+    ) -> Result<(), Error> {
+        self.turn_towards_with_limit(target, Some(maximum_angle))
+    }
+    fn turn_towards_with_limit<'a>(
+        &self,
+        target: impl Into<PointTarget<'a>>,
+        maximum_angle: Option<f64>,
+    ) -> Result<(), Error> {
+        let (x, y) = self.point_target(target)?;
+        let limit = maximum_angle.unwrap_or(0.0);
+        let limit_ptr = maximum_angle.as_ref().map_or(ptr::null(), |_| &limit);
+        // SAFETY: live owner-thread context, immutable identity and optional live scalar.
+        result(unsafe {
+            sys::mv_process_turn_towards(
+                self.inner.runtime.live()?,
+                self.inner.reference,
+                x,
+                y,
+                limit_ptr,
+            )
+        })
+    }
+    /// Distance to a point or same-game handle.
+    pub fn distance_to<'a>(&self, target: impl Into<PointTarget<'a>>) -> Result<f64, Error> {
+        crate::math::distance(self.position()?, self.point_target(target)?)
+    }
+    /// Clockwise screen-coordinate angle to a point or same-game handle.
+    pub fn angle_to<'a>(&self, target: impl Into<PointTarget<'a>>) -> Result<f64, Error> {
+        crate::math::angle_between(self.position()?, self.point_target(target)?)
+    }
+    /// Unit direction to a point or same-game handle.
+    pub fn direction_to<'a>(
+        &self,
+        target: impl Into<PointTarget<'a>>,
+    ) -> Result<(f64, f64), Error> {
+        crate::math::direction(self.position()?, self.point_target(target)?)
     }
     /// Copy native visual angle. Collider transforms remain explicit in Rust.
     pub fn angle(&self) -> Result<f64, Error> {
@@ -806,6 +938,48 @@ impl ProcessContext {
 
     pub fn set_position(&self, x: f64, y: f64) -> Result<(), Error> {
         self.current.set_position(x, y)
+    }
+
+    pub fn advance(&self, distance: f64) -> Result<(), Error> {
+        self.current.advance(distance)
+    }
+    pub fn advance_at(&self, distance: f64, angle: f64) -> Result<(), Error> {
+        self.current.advance_at(distance, angle)
+    }
+    pub fn move_by(&self, dx: f64, dy: f64) -> Result<(), Error> {
+        self.current.move_by(dx, dy)
+    }
+    pub fn move_towards<'a>(
+        &self,
+        target: impl Into<PointTarget<'a>>,
+        distance: f64,
+    ) -> Result<(), Error> {
+        self.current.move_towards(target, distance)
+    }
+    pub fn turn(&self, angle: f64) -> Result<(), Error> {
+        self.current.turn(angle)
+    }
+    pub fn turn_towards<'a>(&self, target: impl Into<PointTarget<'a>>) -> Result<(), Error> {
+        self.current.turn_towards(target)
+    }
+    pub fn turn_towards_limited<'a>(
+        &self,
+        target: impl Into<PointTarget<'a>>,
+        maximum_angle: f64,
+    ) -> Result<(), Error> {
+        self.current.turn_towards_limited(target, maximum_angle)
+    }
+    pub fn distance_to<'a>(&self, target: impl Into<PointTarget<'a>>) -> Result<f64, Error> {
+        self.current.distance_to(target)
+    }
+    pub fn angle_to<'a>(&self, target: impl Into<PointTarget<'a>>) -> Result<f64, Error> {
+        self.current.angle_to(target)
+    }
+    pub fn direction_to<'a>(
+        &self,
+        target: impl Into<PointTarget<'a>>,
+    ) -> Result<(f64, f64), Error> {
+        self.current.direction_to(target)
     }
 
     pub fn x(&self) -> Result<f64, Error> {

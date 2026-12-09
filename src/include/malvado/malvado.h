@@ -256,6 +256,38 @@ MvResult mv_process_set_angle(MvContext *ctx, MvProcessRef process, double angle
 MvResult mv_process_scale(MvContext *ctx, MvProcessRef process, double *out);
 MvResult mv_process_set_scale(MvContext *ctx, MvProcessRef process, double scale);
 
+/* Gameplay math uses degrees and screen coordinates (+X right, +Y down;
+ * positive angles turn clockwise). Scalar queries require finite inputs and
+ * preserve outputs on error. */
+MvResult mv_lerp(double a, double b, double amount, double *out);
+MvResult mv_inverse_lerp(double a, double b, double value, double *out);
+MvResult mv_clamp(double value, double minimum, double maximum, double *out);
+MvResult mv_wrap(double value, double minimum, double maximum, double *out);
+MvResult mv_remap(double value, double input_minimum, double input_maximum,
+                  double output_minimum, double output_maximum, double *out);
+MvResult mv_approach(double value, double target, double maximum_delta, double *out);
+MvResult mv_normalize_angle(double angle, double *out);
+MvResult mv_lerp_angle(double from, double to, double amount, double *out);
+MvResult mv_angle_difference(double from, double to, double *out);
+MvResult mv_angle_towards(double from, double to, double maximum_delta, double *out);
+MvResult mv_displacement(double angle, double distance, double *dx, double *dy);
+MvResult mv_distance(double x1, double y1, double x2, double y2, double *out);
+MvResult mv_angle_between(double x1, double y1, double x2, double y2, double *out);
+MvResult mv_direction(double x1, double y1, double x2, double y2, double *dx, double *dy);
+
+/* Process movement is atomic and uses native x/y and visual angle. Advance
+ * uses the process angle when angle_override is NULL. Movement never changes
+ * orientation. Pursuit and turn limits must be finite and nonnegative. */
+MvResult mv_process_advance(MvContext *ctx, MvProcessRef process, double distance,
+                            const double *angle_override);
+MvResult mv_process_move(MvContext *ctx, MvProcessRef process, double dx, double dy);
+MvResult mv_process_move_towards(MvContext *ctx, MvProcessRef process,
+                                 double target_x, double target_y, double maximum_delta);
+MvResult mv_process_turn(MvContext *ctx, MvProcessRef process, double delta);
+MvResult mv_process_turn_towards(MvContext *ctx, MvProcessRef process,
+                                 double target_x, double target_y,
+                                 const double *maximum_delta);
+
 /* Visual depth is independent of scheduler priority. New processes start at 0.
  * Read/write a live context-bound process. z must be finite. Failure leaves
  * the process/output unchanged. These operations do not allocate or draw. */

@@ -33,6 +33,25 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.process.recv` | Receive a message | [messaging](lua-processes.md#send-and-receive-messages) |
 | `mv.process.collision` | Find the first colliding process | [processes](lua-processes.md) and [collision](collision.md) |
 | `mv.process.collisions` | List colliding processes | [processes](lua-processes.md) and [collision](collision.md) |
+| `mv.process.advance` | Move a process along its angle | [processes](lua-processes.md) |
+| `mv.process.move` | Move a process by an offset | [processes](lua-processes.md) |
+| `mv.process.move_towards` | Move a process toward a point or process | [processes](lua-processes.md) |
+| `mv.process.turn` | Change a process angle | [processes](lua-processes.md) |
+| `mv.process.turn_towards` | Turn toward a point or process | [processes](lua-processes.md) |
+| `mv.process.distance` | Measure distance between points | [processes](lua-processes.md) |
+| `mv.process.angle_between` | Measure the angle between points | [processes](lua-processes.md) |
+| `mv.process.direction` | Read a normalized direction vector | [processes](lua-processes.md) |
+| `mv.math.lerp` | Interpolate between numbers | [gameplay math](gameplay-math.md) |
+| `mv.math.inverse_lerp` | Find an interpolation amount | [gameplay math](gameplay-math.md) |
+| `mv.math.clamp` | Limit a number to a range | [gameplay math](gameplay-math.md) |
+| `mv.math.wrap` | Wrap a number into a range | [gameplay math](gameplay-math.md) |
+| `mv.math.remap` | Map a number between ranges | [gameplay math](gameplay-math.md) |
+| `mv.math.approach` | Move a number toward a target | [gameplay math](gameplay-math.md) |
+| `mv.math.normalize_angle` | Normalize an angle | [gameplay math](gameplay-math.md) |
+| `mv.math.lerp_angle` | Interpolate between angles | [gameplay math](gameplay-math.md) |
+| `mv.math.angle_difference` | Find the shortest angle difference | [gameplay math](gameplay-math.md) |
+| `mv.math.angle_towards` | Move an angle toward a target | [gameplay math](gameplay-math.md) |
+| `mv.math.displacement` | Convert angle and distance to an offset | [gameplay math](gameplay-math.md) |
 | `mv.input.key` | Check a held key | [input](input-inventory.md) |
 | `mv.debug.log` | Write one game log record | [runtime diagnostics](process-inventory.md) |
 | `mv.debug.set_log_level` | Set the context log threshold | [runtime diagnostics](process-inventory.md) |

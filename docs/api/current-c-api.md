@@ -145,7 +145,12 @@ See the linked headers and the [process](process-inventory.md),
 ## [malvado.h](../../src/include/malvado/malvado.h)
 
 - `mv_abi_version`
+- `mv_angle_between`
+- `mv_angle_difference`
+- `mv_angle_towards`
+- `mv_approach`
 - `mv_cadence_step`
+- `mv_clamp`
 - `mv_context_advance`
 - `mv_context_create`
 - `mv_context_create_with_game_dir`
@@ -160,8 +165,16 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_diagnostic_log`
 - `mv_diagnostic_set_level`
 - `mv_diagnostic_snapshot`
+- `mv_direction`
+- `mv_displacement`
+- `mv_distance`
 - `mv_get_assets_dir`
+- `mv_inverse_lerp`
+- `mv_lerp`
+- `mv_lerp_angle`
 - `mv_message_release`
+- `mv_normalize_angle`
+- `mv_process_advance`
 - `mv_process_angle`
 - `mv_process_children`
 - `mv_process_count`
@@ -179,6 +192,8 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_process_kill`
 - `mv_process_lineage_snapshot`
 - `mv_process_message_count`
+- `mv_process_move`
+- `mv_process_move_towards`
 - `mv_process_position`
 - `mv_process_priority`
 - `mv_process_receive`
@@ -199,7 +214,10 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_process_spawn_related`
 - `mv_process_status`
 - `mv_process_tick`
+- `mv_process_turn`
+- `mv_process_turn_towards`
 - `mv_process_z`
+- `mv_remap`
 - `mv_resolve_asset_path`
 - `mv_resource_create`
 - `mv_resource_data`
@@ -208,6 +226,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_resource_transfer`
 - `mv_set_assets_dir`
 - `mv_version_string`
+- `mv_wrap`
 
 ## [platform.h](../../src/include/malvado/platform.h)
 

@@ -60,6 +60,11 @@ form does. For example, `handle:alive()` and a repeated `handle:kill()` return
 `handle:send(message)` queues it for that handle. The `animation_elapsed` and
 `animation_finished` methods require asset support.
 
+The movement and point-query methods use the receiver as the explicit process
+or first point. `advance` accepts an optional angle, and `turn_towards` accepts
+an optional maximum angle; pass `nil` to use the native default for either.
+Targets can be live process handles or finite `{x = ..., y = ...}` tables.
+
 | Instance method | Explicit procedural call |
 | --- | --- |
 | `handle:kill()` | `kill(handle)` |
@@ -76,6 +81,14 @@ form does. For example, `handle:alive()` and a repeated `handle:kill()` return
 | `handle:collision(target)` | `mv.process.collision(handle, target)` |
 | `handle:collisions(target)` | `mv.process.collisions(handle, target)` |
 | `handle:set_priority(priority)` | `set_priority(handle, priority)` |
+| `handle:advance(distance, angle?)` | `advance(handle, distance, angle?)` |
+| `handle:move(dx, dy)` | `move(handle, dx, dy)` |
+| `handle:move_towards(target, distance)` | `move_towards(handle, target, distance)` |
+| `handle:turn(angle)` | `turn(handle, angle)` |
+| `handle:turn_towards(target, max_angle?)` | `turn_towards(handle, target, max_angle?)` |
+| `handle:distance(target)` | `distance(handle, target)` |
+| `handle:angle_between(target)` | `angle_between(handle, target)` |
+| `handle:direction(target)` | `direction(handle, target)` |
 
 See the [process guide](lua-processes.md) for the scheduler, mailbox, and tree
 relations.

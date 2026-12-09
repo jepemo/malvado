@@ -11,6 +11,83 @@
 -- This file only declares the globals installed by import_globals(); it does
 -- not execute runtime functionality. See malvado.d.lua for the full module.
 
+---@param a number
+---@param b number
+---@param amount number
+---@return number
+function lerp(a, b, amount) end
+---@param a number
+---@param b number
+---@param value number
+---@return number
+function inverse_lerp(a, b, value) end
+---@param value number
+---@param minimum number
+---@param maximum number
+---@return number
+function clamp(value, minimum, maximum) end
+---@param value number
+---@param minimum number
+---@param maximum number
+---@return number
+function wrap(value, minimum, maximum) end
+---@param value number
+---@param input_minimum number
+---@param input_maximum number
+---@param output_minimum number
+---@param output_maximum number
+---@return number
+function remap(value, input_minimum, input_maximum, output_minimum, output_maximum) end
+---@param value number
+---@param target number
+---@param maximum_delta number
+---@return number
+function approach(value, target, maximum_delta) end
+---@param angle number
+---@return number
+function normalize_angle(angle) end
+---@param from number
+---@param to number
+---@param amount number
+---@return number
+function lerp_angle(from, to, amount) end
+---@param from number
+---@param to number
+---@return number
+function angle_difference(from, to) end
+---@param from number
+---@param to number
+---@param maximum_delta number
+---@return number
+function angle_towards(from, to, maximum_delta) end
+---@param angle number
+---@param distance number
+---@return number dx
+---@return number dy
+function displacement(angle, distance) end
+---@param distance_or_handle number|MvProcess
+function advance(distance_or_handle, ...) end
+---@param dx_or_handle number|MvProcess
+---@param dy number
+function move(dx_or_handle, dy, ...) end
+---@param target MvProcess|MvPoint
+---@param maximum_delta number
+function move_towards(target, maximum_delta, ...) end
+---@param angle_or_handle number|MvProcess
+function turn(angle_or_handle, ...) end
+---@param target MvProcess|MvPoint
+function turn_towards(target, ...) end
+---@param target MvProcess|MvPoint
+---@return number
+function distance(target, ...) end
+---@param target MvProcess|MvPoint
+---@return number
+function angle_between(target, ...) end
+---@param target MvProcess|MvPoint
+---@return number
+---@return number
+function direction(target, ...) end
+
 ---@meta
 
 ---Return a fresh, 1-indexed copy of this game's command-line arguments.
