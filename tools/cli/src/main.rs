@@ -309,16 +309,22 @@ fn build_rust(sdk: &Sdk, directory: &Path, action: cargo_project::Action) -> Res
         .map_err(|error| fail(1, error))
 }
 
-fn run(
-    sdk: &Sdk,
-    path: Option<PathBuf>,
-    watch: bool,
+struct RunOptions<'a> {
     headless: bool,
     window_mode: Option<WindowMode>,
     debug: Option<DebugSetting>,
-    log_level: Option<&str>,
-    game_args: Vec<OsString>,
-) -> Result<i32, i32> {
+    log_level: Option<&'a str>,
+    game_args: &'a [OsString],
+}
+
+fn run(sdk: &Sdk, path: Option<PathBuf>, watch: bool, options: RunOptions<'_>) -> Result<i32, i32> {
+    let RunOptions {
+        headless,
+        window_mode,
+        debug,
+        log_level,
+        game_args,
+    } = options;
     let implicit = path.is_none();
     let path = path.unwrap_or_else(|| PathBuf::from("main.lua"));
     let (directory, script) = if path.is_dir() {
@@ -351,13 +357,7 @@ fn run(
             &project_root,
             script,
             directory.is_some() || implicit,
-            watch::Options {
-                headless,
-                window_mode,
-                debug,
-                log_level,
-                game_args: &game_args,
-            },
+            options,
         );
     }
     let startup_manifest = if let Some(root) =
@@ -395,7 +395,7 @@ fn run(
                 ));
             }
             Language::C => {
-                return native::run(sdk, root, &game_args).map_err(|error| fail(1, error));
+                return native::run(sdk, root, game_args).map_err(|error| fail(1, error));
             }
             Language::Rust if debug.is_some() => {
                 return Err(fail(
@@ -416,7 +416,7 @@ fn run(
                 ));
             }
             Language::Rust => {
-                return cargo_project::run(sdk, root, &game_args).map_err(|error| fail(1, error));
+                return cargo_project::run(sdk, root, game_args).map_err(|error| fail(1, error));
             }
         }
         loaded
@@ -435,7 +435,7 @@ fn run(
                 window_mode,
                 debug,
                 log_level,
-                game_args: &game_args,
+                game_args,
                 watch_gate: false,
             },
         )
@@ -820,11 +820,13 @@ fn execute(request: Request) -> Result<i32, i32> {
                 &sdk,
                 path,
                 watch,
-                headless,
-                window_mode,
-                debug,
-                log_level,
-                game_args,
+                RunOptions {
+                    headless,
+                    window_mode,
+                    debug,
+                    log_level,
+                    game_args: &game_args,
+                },
             );
         }
         Request::Check(path) => {

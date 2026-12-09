@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -12,7 +11,7 @@ use crate::manifest;
 use crate::project::Language;
 use crate::sdk::{self, Sdk};
 use crate::watch_child::{self, ManagedChild};
-use crate::{DebugSetting, LaunchOptions, WindowMode, fail, lua_launch_command};
+use crate::{LaunchOptions, RunOptions, fail, lua_launch_command};
 
 const POLL: Duration = Duration::from_millis(100);
 const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -36,20 +35,12 @@ struct WatchPolicy {
     directories: Vec<PathBuf>,
 }
 
-pub(crate) struct Options<'a> {
-    pub(crate) headless: bool,
-    pub(crate) window_mode: Option<WindowMode>,
-    pub(crate) debug: Option<DebugSetting>,
-    pub(crate) log_level: Option<&'a str>,
-    pub(crate) game_args: &'a [OsString],
-}
-
 pub(crate) fn run(
     sdk: &Sdk,
     root: &Path,
     script: &Path,
     project_mode: bool,
-    options: Options<'_>,
+    options: RunOptions<'_>,
 ) -> Result<i32, i32> {
     let root = sdk::canonical_path(root).map_err(|error| fail(2, error))?;
     // The parent is already canonical. Keep the entry name even when the file
