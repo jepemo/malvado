@@ -1,6 +1,8 @@
 -- Malvado 2; SPDX-License-Identifier: Apache-2.0
 local mv = require("malvado")
 
+print("Game version: " .. (mv.game.info().version or "(none)"))
+
 local show = mv.process(function(self)
     print(("Process cadence: %d"):format(self.fps))
     mv.frame()

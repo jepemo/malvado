@@ -120,6 +120,11 @@ const groups = [
     flat: ['log', 'set_log_level', 'log_level', 'debug_stats', 'set_debug', 'debug_config'],
   },
   {
+    id: 'game', label: 'Game', ns: 'game', guide: 'lua-processes',
+    summary: 'Read project metadata.',
+    flat: ['game_info'],
+  },
+  {
     id: 'module', label: 'Module', guide: 'lua-processes',
     summary: 'Functions on the module table itself.',
     flat: ['get_args'],

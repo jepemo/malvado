@@ -161,12 +161,12 @@ fn main() -> Result<(), Error> {
     manifest_path.write_text(manifest.replace('name = "game"', 'name = "other"'), encoding="utf-8")
     run(cli, "build", game, cwd=work, code=1)
     manifest_path.write_text(manifest, encoding="utf-8")
-    source = (game / "main.rs").read_text()
+    source = (game / "main.rs").read_text(encoding="utf-8")
     (game / "main.rs").write_text("compile_error!(\"invalid source\");")
     run(cli, "check", game, cwd=work, code=1)
     run(cli, "run", game, cwd=work, code=1)
     assert not (game / "executed").exists()
-    (game / "main.rs").write_text(source)
+    (game / "main.rs").write_text(source, encoding="utf-8")
     # The Visual Studio generator chooses its compiler from the toolset.
     setting, value = (
         ("CMAKE_GENERATOR", "malvado-no-such-generator") if os.name == "nt"
@@ -285,11 +285,11 @@ def exports(cli, work, game):
     assert (game / "game-bin").read_text() == "keep" and not (work / "reserved").exists()
     (game / "game-bin").unlink()
     source = game / "src/custom.rs"
-    original_source = source.read_text()
+    original_source = source.read_text(encoding="utf-8")
     source.write_text('compile_error!("no stale exports");')
     run(cli, "export", work / "failed build", cwd=game, code=1)
     assert not (work / "failed build").exists()
-    source.write_text(original_source)
+    source.write_text(original_source, encoding="utf-8")
     assert not list(work.glob(".malvado-export-*"))
     print("PASS: Rust folder/app export, custom Cargo entry, assets, source exclusion and player without SDK/tools", flush=True)
 

@@ -240,8 +240,7 @@ impl Loaded {
             ] {
                 if value.as_ref().is_some_and(|s| {
                     s.is_empty() || s.len() > 4096 || s.chars().any(char::is_control)
-                })
-                {
+                }) {
                     return Err(error(
                         field,
                         "must be nonempty, at most 4096 UTF-8 bytes, and contain no control characters",
