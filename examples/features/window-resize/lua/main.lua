@@ -8,7 +8,9 @@ end
 
 local resize = mv.process(function()
     for _ = 1, 60 do mv.frame() end
-    mv.set_window_size(640, 360)
+    if mv.window_mode() == mv.WINDOW_MODE_WINDOWED then
+        mv.set_window_size(640, 360)
+    end
     -- Give the window system time to process the request before reading back.
     for _ = 1, 60 do mv.frame() end
     print_size()
@@ -18,7 +20,6 @@ return {
     title = "Malvado Window Resize",
     width = 320,
     height = 240,
-    window_mode = mv.WINDOW_MODE_FULLSCREEN,
     init = function()
         mv.clear_screen({20, 30, 40})
         print_size()

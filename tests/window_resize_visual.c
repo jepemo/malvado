@@ -20,8 +20,16 @@
 #include <assert.h>
 #include <limits.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <math.h>
+#include <stdlib.h>
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#ifdef __APPLE__
+#define GLFW_EXPOSE_NATIVE_COCOA
+#include <GLFW/glfw3native.h>
+#include <CoreGraphics/CoreGraphics.h>
+#endif
 #include "malvado/platform.h"
 #include "raylib.h"
 #include "runner/runtime.h"
@@ -39,6 +47,105 @@ resize_from_wrong_thread(void *unused)
     (void)unused;
     assert(!mv_window_set_size(240, 180));
     return NULL;
+}
+
+static void
+check_fullscreen_dimensions(GLFWwindow *window, GLFWmonitor *monitor,
+                            float xscale, float yscale, int retina)
+{
+#ifndef __APPLE__
+    const GLFWvidmode *video = glfwGetVideoMode(monitor);
+    assert(video);
+#endif
+    int logical_width, logical_height, framebuffer_width, framebuffer_height;
+    glfwGetWindowSize(window, &logical_width, &logical_height);
+    glfwGetFramebufferSize(window, &framebuffer_width, &framebuffer_height);
+#ifdef __APPLE__
+    CGDirectDisplayID display = glfwGetCocoaMonitor(monitor);
+    CGRect bounds = CGDisplayBounds(display);
+    assert(logical_width == (int)lround(bounds.size.width));
+    assert(logical_height == (int)lround(bounds.size.height));
+    CGDisplayModeRef native_mode = CGDisplayCopyDisplayMode(display);
+    assert(native_mode);
+    assert(framebuffer_width == (int)CGDisplayModeGetPixelWidth(native_mode));
+    assert(framebuffer_height == (int)CGDisplayModeGetPixelHeight(native_mode));
+    CGDisplayModeRelease(native_mode);
+    assert(xscale > 0.0f && yscale > 0.0f);
+    if (retina) assert(xscale > 1.0f || yscale > 1.0f);
+#else
+    (void)retina;
+    assert(framebuffer_width == video->width && framebuffer_height == video->height);
+#endif
+}
+
+static void
+check_monitor_placement(GLFWwindow *window)
+{
+    int count = 0;
+    GLFWmonitor **monitors = glfwGetMonitors(&count);
+    if (!monitors || count < 1) return;
+    GLFWmonitor *target = NULL;
+    int retina = 0;
+    float target_xscale = 1.0f, target_yscale = 1.0f;
+#ifdef __APPLE__
+    for (int i = 0; i < count; ++i) {
+        float xscale, yscale;
+        glfwGetMonitorContentScale(monitors[i], &xscale, &yscale);
+        if (xscale > 1.0f || yscale > 1.0f) {
+            target = monitors[i];
+            retina = 1;
+            target_xscale = xscale;
+            target_yscale = yscale;
+            break;
+        }
+    }
+#endif
+    if (!target) {
+        if (count < 2) return;
+        target = monitors[1];
+#ifdef __APPLE__
+        glfwGetMonitorContentScale(target, &target_xscale, &target_yscale);
+#endif
+    }
+    int mx, my, mw, mh;
+#ifdef __APPLE__
+    CGRect bounds = CGDisplayBounds(glfwGetCocoaMonitor(target));
+    mx = (int)lround(bounds.origin.x);
+    my = (int)lround(bounds.origin.y);
+    mw = (int)lround(bounds.size.width);
+    mh = (int)lround(bounds.size.height);
+#else
+    glfwGetMonitorPos(target, &mx, &my);
+    const GLFWvidmode *video = glfwGetVideoMode(target);
+    assert(video);
+    mw = video->width;
+    mh = video->height;
+#endif
+    assert(mw >= 200 && mh >= 140);
+    int expected_x = mx + mw / 2 - 100;
+    int expected_y = my + mh / 2 - 70;
+    glfwSetWindowPos(window, expected_x, expected_y);
+    glfwPollEvents();
+    int x, y, width, height;
+    assert(mv_window_set_mode(MV_WINDOW_MODE_BORDERLESS));
+    glfwPollEvents();
+    glfwGetWindowPos(window, &x, &y);
+    glfwGetWindowSize(window, &width, &height);
+    assert(x == mx && y == my && width == mw && height == mh);
+    assert(mv_window_set_mode(MV_WINDOW_MODE_FULLSCREEN));
+    assert(glfwGetWindowMonitor(window) == target);
+    check_fullscreen_dimensions(window, target, target_xscale, target_yscale, retina);
+    assert(mv_window_set_mode(MV_WINDOW_MODE_BORDERLESS));
+    glfwPollEvents();
+    glfwGetWindowPos(window, &x, &y);
+    glfwGetWindowSize(window, &width, &height);
+    assert(x == mx && y == my && width == mw && height == mh);
+    assert(mv_window_set_mode(MV_WINDOW_MODE_WINDOWED));
+    glfwGetWindowPos(window, &x, &y);
+    glfwGetWindowSize(window, &width, &height);
+    assert(x == expected_x && y == expected_y && width == 200 && height == 140);
+    fputs(retina ? "Verified Retina borderless/fullscreen and exact windowed restore.\n" :
+                  "Verified monitor borderless/fullscreen and exact windowed restore.\n", stderr);
 }
 
 static void
@@ -77,6 +184,7 @@ check_native_resize(void)
     assert(mv_window_set_mode(MV_WINDOW_MODE_WINDOWED));
     assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_WINDOWED);
     expect_size(200, 140);
+    check_monitor_placement(window);
     assert(mv_image_width(image) == 1);
     assert(mv_window_set_size(200, 140));
     assert(glfwGetCurrentContext() == window);
@@ -89,8 +197,18 @@ check_native_resize(void)
     MvWindowOptions options = {160, 120, "Initially fullscreen", MV_WINDOW_MODE_FULLSCREEN};
     assert(mv_window_open_options(&options));
     assert(!IsWindowHidden());
-    assert(glfwGetWindowAttrib(glfwGetCurrentContext(), GLFW_VISIBLE));
+    GLFWwindow *startup_window = glfwGetCurrentContext();
+    assert(glfwGetWindowAttrib(startup_window, GLFW_VISIBLE));
     assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_FULLSCREEN);
+    GLFWmonitor *startup_monitor = glfwGetWindowMonitor(startup_window);
+    assert(startup_monitor);
+    float startup_xscale = 1.0f, startup_yscale = 1.0f;
+#ifdef __APPLE__
+    glfwGetMonitorContentScale(startup_monitor, &startup_xscale, &startup_yscale);
+#endif
+    check_fullscreen_dimensions(startup_window, startup_monitor,
+                                startup_xscale, startup_yscale,
+                                startup_xscale > 1.0f || startup_yscale > 1.0f);
     assert(mv_window_set_mode(MV_WINDOW_MODE_WINDOWED));
     assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_WINDOWED);
     expect_size(160, 120);

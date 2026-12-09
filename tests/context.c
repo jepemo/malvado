@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #endif
 #include "malvado/malvado.h"
+#include "../src/core/game_info_packet.h"
 
 int
 main(int argc, char **argv)
@@ -116,6 +117,37 @@ main(int argc, char **argv)
     char bad_control[] = {'n', (char)0x80, '\0'};
     MvGameInfo invalid = {bad_control, NULL, NULL};
     assert(!mv_context_create_with_game_info(60, 5, &invalid));
+    char field_limit[MALVADO_GAME_INFO_FIELD_MAX + 1];
+    memset(field_limit, 'x', MALVADO_GAME_INFO_FIELD_MAX);
+    field_limit[MALVADO_GAME_INFO_FIELD_MAX] = '\0';
+    invalid = (MvGameInfo){field_limit, NULL, NULL};
+    MvContext *field_limit_context = mv_context_create_with_game_info(60, 5, &invalid);
+    assert(field_limit_context);
+    mv_context_destroy(field_limit_context);
+    assert(malvado_game_info_text_valid(field_limit, MALVADO_GAME_INFO_FIELD_MAX));
+    assert(!malvado_game_info_text_valid(field_limit, MALVADO_GAME_INFO_FIELD_MAX + 1));
+    static const char valid_unicode[] = "\xf0\x9f\x9a\x80";
+    static const char invalid_unicode_control[] = "\xc2\x85";
+    assert(malvado_game_info_text_valid(valid_unicode, sizeof(valid_unicode) - 1));
+    assert(!malvado_game_info_text_valid(invalid_unicode_control, sizeof(invalid_unicode_control) - 1));
+    char packet[MALVADO_GAME_INFO_FIELD_MAX * 2 + 7];
+    memcpy(packet, "v1;n=", 5);
+    for (size_t i = 0; i < MALVADO_GAME_INFO_FIELD_MAX; ++i) {
+        packet[5 + i * 2] = '6';
+        packet[6 + i * 2] = '1';
+    }
+    size_t packet_length = 5 + MALVADO_GAME_INFO_FIELD_MAX * 2;
+    MalvadoDecodedGameInfo decoded;
+    char decoded_storage[MALVADO_GAME_INFO_FIELD_MAX + 1];
+    assert(malvado_game_info_packet_decode(packet, packet_length, &decoded,
+                                           decoded_storage, sizeof(decoded_storage)));
+    static const char control_packet[] = "v1;n=c285";
+    assert(!malvado_game_info_packet_decode(control_packet, sizeof(control_packet) - 1,
+                                            &decoded, decoded_storage, sizeof(decoded_storage)));
+    packet[packet_length++] = '6';
+    packet[packet_length++] = '1';
+    assert(!malvado_game_info_packet_decode(packet, packet_length, &decoded,
+                                            decoded_storage, sizeof(decoded_storage)));
     char control[] = {'n', '\x7f', '\0'};
     invalid = (MvGameInfo){control, NULL, NULL};
     assert(!mv_context_create_with_game_info(60, 5, &invalid));

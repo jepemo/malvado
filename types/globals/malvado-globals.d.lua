@@ -93,7 +93,7 @@ function direction(target, ...) end
 ---Return a fresh, 1-indexed copy of this game's command-line arguments.
 ---Available during startup. The array is empty when no arguments were passed.
 ---@return string[] arguments
-function get_args() end
+function game_args() end
 
 ---@param level MvLogLevel
 ---@param message string

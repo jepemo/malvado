@@ -6419,7 +6419,7 @@ static const struct { const char *name; const char *value; } api_constants[] = {
     X(BROWN, 165, 42, 42, 255)
 
 static const char *const global_names[] = {
-    "get_args",
+    "game_args",
     "game_info",
     "set_debug", "debug_config",
     "camera_create", "camera_set", "camera_move", "camera_follow", "camera_position", "camera_destroy",
@@ -8495,9 +8495,9 @@ search_game_module(lua_State *L)
 }
 
 static int
-get_args(lua_State *L)
+game_args(lua_State *L)
 {
-    if (lua_gettop(L) != 0) return luaL_error(L, "expected get_args()");
+    if (lua_gettop(L) != 0) return luaL_error(L, "expected game_args()");
     lua_newtable(L);
     lua_pushvalue(L, lua_upvalueindex(1));
     size_t count = lua_rawlen(L, -1);
@@ -8530,14 +8530,19 @@ initialize_lua(lua_State *L)
     lua_pop(L, 2);
     protect_process_coroutines(L);
     luaL_requiref(L, "malvado", open_module, 0);
+    int module = lua_gettop(L);
     lua_createtable(L, args->count, 0);
     for (int i = 0; i < args->count; ++i) {
         lua_pushstring(L, args->values[i]);
         lua_rawseti(L, -2, i + 1);
     }
-    lua_pushcclosure(L, get_args, 1);
-    lua_setfield(L, -2, "get_args");
-    lua_pop(L, 1);
+    lua_pushcclosure(L, game_args, 1);
+    lua_pushvalue(L, -1);
+    lua_setfield(L, module, "game_args");
+    lua_getfield(L, module, "game");
+    lua_pushvalue(L, -2);
+    lua_setfield(L, -2, "args");
+    lua_pop(L, 3);
     luaL_requiref(L, "malvado.compat.legacy", open_legacy_module, 0);
     lua_pop(L, 1);
     return 0;
@@ -8549,7 +8554,7 @@ static int
 startup_hex(const char *text, char **output)
 {
     size_t length = strlen(text);
-    if ((length & 1) || length > 8192) return 0;
+    if ((length & 1) || length > MALVADO_GAME_INFO_FIELD_MAX * 2u) return 0;
     char *value = malloc(length / 2 + 1);
     if (!value) return 0;
     for (size_t i = 0; i < length; i += 2) {
@@ -8570,7 +8575,7 @@ startup_game_info(const char *packet, MvGameInfo *info, char **storage)
 {
     info->name = info->version = info->id = NULL;
     storage[0] = storage[1] = storage[2] = NULL;
-    if (!packet || strlen(packet) >= 16385 || strncmp(packet, "v1", 2) != 0 ||
+    if (!packet || strlen(packet) > MALVADO_GAME_INFO_PACKET_MAX || strncmp(packet, "v1", 2) != 0 ||
         (packet[2] && packet[2] != ';') || (packet[2] == ';' && !packet[3])) return 0;
     char *copy = strdup(packet + (packet[2] ? 3 : 2));
     if (!copy) return 0;
@@ -8608,7 +8613,7 @@ fail:
 static int
 parse_startup_packet(const char *packet, MvContext *context)
 {
-    if (strlen(packet) >= 16385 || strncmp(packet, "v1", 2) != 0 ||
+    if (strlen(packet) > MALVADO_GAME_INFO_PACKET_MAX || strncmp(packet, "v1", 2) != 0 ||
         (packet[2] && packet[2] != ';') || (packet[2] == ';' && !packet[3])) return 0;
     const char *fields = packet + (packet[2] ? 3 : 2);
     size_t fields_length = strlen(fields);
@@ -8648,7 +8653,7 @@ parse_startup_packet(const char *packet, MvContext *context)
             char *decoded = NULL;
             if (!startup_hex(value, &decoded)) { free(copy); return 0; }
             size_t decoded_length = strlen(decoded);
-            if (decoded_length > 4096 ||
+            if (decoded_length > MALVADO_GAME_INFO_FIELD_MAX ||
                 ((field[0] == 't' || field[0] == 'n') &&
                  !malvado_game_info_text_valid(decoded, decoded_length)) ||
                 (field[0] == 'a' && mv_set_assets_dir(context, decoded) != MV_OK)) {

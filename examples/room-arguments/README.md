@@ -1,7 +1,7 @@
 # Room and checkpoint arguments
 
 This small game reads a room name and checkpoint from the command line with
-`mv.get_args()`. It selects the starting room and prints both values.
+`mv.game.args()`. It selects the starting room and prints both values.
 
 Run it from the repository root:
 

@@ -238,7 +238,7 @@
 ---@field set_log_level fun(level: MvLogLevel)
 ---@field log_level fun():MvLogLevel
 ---@field debug_stats fun():MvDebugStats
----@field get_args fun():string[] Return a fresh copy of the current game's command-line arguments.
+---@field game_args fun():string[] Return a fresh copy of the current game's command-line arguments.
 ---@field set_debug fun(options: MvDebugSetting)
 ---@field debug_config fun():MvDebugOptions
 ---@field LOG_TRACE "trace"
@@ -371,7 +371,7 @@ function malvado.debug_config() end
 ---Return a fresh, 1-indexed copy of this game's command-line arguments.
 ---Available during startup. The array is empty when no arguments were passed.
 ---@return string[] arguments
-function malvado.get_args() end
+function malvado.game_args() end
 
 ---Spawn a process from a constructor with explicit fields and options.
 ---@param constructor MvProcessConstructor
@@ -479,6 +479,7 @@ function malvado.game_info() end
 
 ---@class MvGameNamespace
 ---@field info fun():MvGameInfo Return a fresh copy of the managed project identity.
+---@field args fun():string[] Return a fresh copy of this game's command-line arguments.
 ---@type MvGameNamespace
 malvado.game = {}
 

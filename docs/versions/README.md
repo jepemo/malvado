@@ -2,6 +2,7 @@
 
 | Version | Scope |
 | --- | --- |
+| [2.3.0](2.3.0.md) | In preparation: Lua watch and launch arguments, gameplay helpers, desktop window modes, and project metadata. |
 | [2.2.0](2.2.0.md) | Published stable release with optional project manifests, runtime diagnostics, and selective native SDK targets. |
 | [2.1.0](2.1.0.md) | Published stable release with Lua gameplay API updates and managed windowed Rust games. |
 | [2.0.0](2.0.0.md) | Published stable release. |

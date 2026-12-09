@@ -27,7 +27,7 @@ const reference = {
     exampleSetup: 'Put the downloaded Lua file beside a `malvado.toml` with a `version` in its `[project]` table. Run `malvado run --headless startup.lua` from that directory.',
     exampleResult: 'The example prints the configured version before startup, or `(none)` if no version is set.',
     notes: 'Standalone runs without project metadata return an empty table. The values stay the same for the whole session.',
-    related: ['start', 'get_args'],
+    related: ['start', 'game_args'],
   },
   'diagnostics/log': {
     description: 'Write one escaped runtime log record.',
@@ -240,16 +240,16 @@ const reference = {
     related: ['rand'],
   },
 
-  'module/get_args': {
+  'game/game_args': {
     description: 'Read the arguments passed to this game launch. With `malvado run`, put game arguments after `--`.',
-    signatures: ['mv.get_args()', 'get_args()'],
+    signatures: ['mv.game_args()', 'mv.game.args()', 'game_args()'],
     params: [],
     returns: 'A new 1-indexed array of strings in launch order, or an empty array if none were passed. Extra arguments raise a Lua error.',
     exampleId: 'room-arguments',
     exampleSetup: 'With the Malvado SDK installed, save `main.lua` and run `malvado run --headless main.lua -- forest bridge`.',
     exampleResult: 'The game starts in the forest and prints `Room: forest, checkpoint: bridge`.',
     notes: 'Available before the initializer runs. Changing the returned array does not change later results. Watch restarts keep the launch arguments.',
-    related: ['import_globals', 'start'],
+    related: ['game_info', 'import_globals', 'start'],
   },
   'module/import_globals': {
     description: 'Install the supported Malvado functions and constants in the Lua global environment. Use this at the top of a game script to call operations by their short names.',

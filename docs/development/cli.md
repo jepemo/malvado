@@ -41,10 +41,11 @@ The command form is `malvado run [OPTIONS] [PATH] [-- GAME_ARGS...]`. The
 first exact `--` ends CLI option parsing. It is a delimiter, not a game
 argument. Every later argument is passed unchanged, including empty values,
 repeated values, and further literal `--` values. Place engine options before
-the delimiter. `mv.get_args()` returns these values as a fresh, 1-indexed Lua
-array. Watch mode reuses the initial arguments after every restart. For
-example, `malvado run --headless main.lua -- room 3` makes `room` and `3`
-available to the game.
+the delimiter. `mv.game_args()` returns these values as a fresh, 1-indexed Lua
+array. `mv.game.args()` is the same operation. Watch mode reuses the initial
+arguments after every restart. For example,
+`malvado run --headless main.lua -- room 3` makes `room` and `3` available to
+the game.
 
 See the runnable [room and checkpoint example](../../examples/room-arguments/README.md).
 
@@ -56,7 +57,7 @@ an additional `--` to pass a literal `--`. On macOS, one legacy Finder
 `-psn_*` argument is skipped. Export launchers do not interpret or bake in
 authoring CLI flags. Android intent handling is unchanged. C and Rust games
 launched by `malvado run` receive ordinary arguments without the delimiter.
-Watch mode supports Lua only. `get_args` is per run, defaults to an empty
+Watch mode supports Lua only. `game_args` is per run, defaults to an empty
 table, and is not the standard Lua `arg` global. Arguments are byte strings:
 Unix passes argv bytes as received; Windows narrow argv uses the active code
 page and does not preserve all Unicode. Operating systems cannot pass NUL bytes.

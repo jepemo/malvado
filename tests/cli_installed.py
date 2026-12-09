@@ -166,11 +166,11 @@ def check_watch(cli, work, env):
     def game_source(label, module=True):
         dependency = 'assert(require("nested.module") == "module")' if module else ""
         return f'''\
-local args = require("malvado").get_args()
+local args = require("malvado").game_args()
 assert(args[1] == "--watch-startup-gate" and args[2] == "--help")
 assert(args[3] == "" and args[4] == "two words" and args[5] == "--" and args[6] == nil)
 args[1] = "changed"
-assert(require("malvado").get_args()[1] == "--watch-startup-gate")
+assert(require("malvado").game_args()[1] == "--watch-startup-gate")
 local file = assert(io.open(os.getenv("WATCH_MARKER"), "a"))
 {dependency}
 local asset = assert(io.open("assets/value.txt"))
@@ -1018,12 +1018,12 @@ mv.log("info", "export-muted")
 mv.log("error", "export-runtime")
 for _, enabled in pairs(mv.debug.config()) do assert(not enabled) end
 if os.getenv("EXPECT_EXPORT_ARGS") then
-    local args = mv.get_args()
+    local args = mv.game_args()
     assert(args[1] == "--authoring-debug=default")
     assert(args[2] == "--authoring-log-level=trace" and args[3] == "--scene")
     assert(args[4] == "--" and args[5] == nil)
 else
-    assert(#mv.get_args() == 0)
+    assert(#mv.game_args() == 0)
 end
 print('export race works')
 """)
@@ -1100,13 +1100,16 @@ mv.import_globals()
 assert(arg == nil)
 local expected = {expected}
 local function check_args()
-    local first = mv.get_args()
+    local first = mv.game_args()
     assert(#first == {len(values)})
     for i, value in ipairs(expected) do assert(first[i] == value) end
     first[1] = "mutated"
-    local second = get_args()
+    local second = game_args()
     for i, value in ipairs(expected) do assert(second[i] == value, i .. ":" .. tostring(second[i]) .. ":" .. value) end
-    assert(not pcall(mv.get_args, "extra"))
+    assert(not pcall(mv.game_args, "extra"))
+    assert(mv.game_args == mv.game.args)
+    assert(mv.game.args()[1] == expected[1])
+    assert(mv.get_args == nil and get_args == nil and args == nil)
 end
 check_args()
 '''
@@ -1117,8 +1120,8 @@ check_args()
     run(cli, "run", "--headless", explicit, "--", *values, cwd=work, env=env)
     empty = work / "empty arguments.lua"
     write(empty, '''local mv = require("malvado")
-assert(#mv.get_args() == 0)
-local a, b = mv.get_args(), mv.get_args()
+assert(#mv.game_args() == 0)
+local a, b = mv.game_args(), mv.game_args()
 assert(a ~= b and #b == 0)
 return {}
 ''')

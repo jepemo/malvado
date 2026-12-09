@@ -31,6 +31,11 @@
 #ifdef MV_DESKTOP_GLFW
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#ifdef __APPLE__
+#define GLFW_EXPOSE_NATIVE_COCOA
+#include <GLFW/glfw3native.h>
+#include <CoreGraphics/CoreGraphics.h>
+#endif
 #endif
 #ifdef __ANDROID__
 #include "android_window.h"
@@ -46,6 +51,9 @@
 #include <string.h>
 #include <stdarg.h>
 #include <stdatomic.h>
+#ifdef MV_DESKTOP_GLFW
+#include "window_placement.h"
+#endif
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif
@@ -333,6 +341,10 @@ static _Thread_local GLFWwindow *owned_window;
 static GLFWjoystickfun previous_joystick_callback;
 static unsigned changed_pad_slots;
 static int saved_window_x, saved_window_y, saved_window_width, saved_window_height;
+static int saved_window_frame_top;
+static int window_restore_pending;
+static MvWindowRect previous_monitor_bounds;
+static int previous_monitor_bounds_valid;
 
 static void
 pad_hotplug(int slot, int event)
@@ -707,6 +719,8 @@ int mv_window_open_options(const MvWindowOptions *options)
     mv_input_open();
 #ifdef MV_DESKTOP_GLFW
     owned_window = glfwGetCurrentContext();
+    window_restore_pending = 0;
+    previous_monitor_bounds_valid = 0;
     if (mode != MV_WINDOW_MODE_WINDOWED && glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) {
         TraceLog(LOG_ERROR, "Non-windowed window modes are not supported on Wayland; use windowed mode");
         mv_window_close();
@@ -764,6 +778,102 @@ mv_window_mode(MvWindowMode *mode)
 #endif
 }
 
+#ifdef MV_DESKTOP_GLFW
+static int
+monitor_bounds_get(GLFWmonitor *monitor, MvWindowRect *bounds)
+{
+    if (!monitor || !bounds) return 0;
+#ifdef __APPLE__
+    CGDirectDisplayID display = glfwGetCocoaMonitor(monitor);
+    if (display == kCGNullDirectDisplay) return 0;
+    CGRect rect = CGDisplayBounds(display);
+    if (CGRectIsNull(rect) || CGRectIsInfinite(rect) || rect.size.width <= 0 ||
+        rect.size.height <= 0) return 0;
+    *bounds = (MvWindowRect){(int)lround(CGRectGetMinX(rect)),
+                             (int)lround(CGRectGetMinY(rect)),
+                             (int)lround(rect.size.width), (int)lround(rect.size.height)};
+#else
+    int x = 0, y = 0;
+    (void)glfwGetError(NULL);
+    glfwGetMonitorPos(monitor, &x, &y);
+    if (glfwGetError(NULL) != GLFW_NO_ERROR) return 0;
+    const GLFWvidmode *video = glfwGetVideoMode(monitor);
+    if (!video) return 0;
+    *bounds = (MvWindowRect){x, y, video->width, video->height};
+#endif
+    return bounds->width > 0 && bounds->height > 0;
+}
+
+static int
+monitor_workarea_get(GLFWmonitor *monitor, MvWindowRect *area)
+{
+    int x = 0, y = 0, width = 0, height = 0;
+    (void)glfwGetError(NULL);
+    glfwGetMonitorWorkarea(monitor, &x, &y, &width, &height);
+    if (glfwGetError(NULL) != GLFW_NO_ERROR || width <= 0 || height <= 0) return 0;
+    *area = (MvWindowRect){x, y, width, height};
+    return 1;
+}
+
+static int
+monitor_rect_equal(MvWindowRect a, MvWindowRect b)
+{
+    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+}
+
+static int
+monitor_connected(GLFWmonitor *monitor)
+{
+    int count = 0;
+    GLFWmonitor **monitors = glfwGetMonitors(&count);
+    for (int i = 0; monitors && i < count; ++i)
+        if (monitors[i] == monitor) return 1;
+    return 0;
+}
+
+static GLFWmonitor *
+monitor_select(GLFWmonitor **monitors, int count, MvWindowRect window,
+              GLFWmonitor *attached, int require_workarea,
+              MvWindowRect *selected_bounds, MvWindowRect *selected_workarea)
+{
+    GLFWmonitor *primary = glfwGetPrimaryMonitor();
+    MvWindowMonitorChoice choice;
+    mv_window_monitor_choice_init(&choice);
+    for (int i = 0; i < count; ++i) {
+        MvWindowRect bounds = {0}, workarea = {0};
+        int bounds_valid = monitor_bounds_get(monitors[i], &bounds);
+        int area_valid = monitor_workarea_get(monitors[i], &workarea);
+        int previous = previous_monitor_bounds_valid && bounds_valid &&
+                       monitor_rect_equal(bounds, previous_monitor_bounds);
+        MvWindowRect selection_rect = bounds_valid ? bounds : workarea;
+        int candidate_valid = require_workarea ? area_valid : bounds_valid;
+        mv_window_monitor_choice_consider(&choice, window, selection_rect, i,
+            candidate_valid, monitors[i] == attached,
+            previous, monitors[i] == primary);
+    }
+    int index = mv_window_monitor_choice_result(&choice);
+    if (index < 0 || index >= count) return NULL;
+    MvWindowRect bounds = {0}, workarea = {0};
+    if (selected_bounds && !monitor_bounds_get(monitors[index], &bounds) && !require_workarea)
+        return NULL;
+    if (selected_workarea && !monitor_workarea_get(monitors[index], &workarea)) return NULL;
+    if (selected_bounds) *selected_bounds = bounds;
+    if (selected_workarea) *selected_workarea = workarea;
+    return monitors[index];
+}
+
+static int
+monitor_title_reachable(GLFWmonitor **monitors, int count, MvWindowRect window)
+{
+    for (int i = 0; i < count; ++i) {
+        MvWindowRect area;
+        if (monitor_workarea_get(monitors[i], &area) &&
+            mv_window_title_reachable(window, saved_window_frame_top, area)) return 1;
+    }
+    return 0;
+}
+#endif
+
 int
 mv_window_set_mode(MvWindowMode mode)
 {
@@ -773,24 +883,49 @@ mv_window_set_mode(MvWindowMode mode)
         IsWindowMinimized() || IsWindowMaximized()) return 0;
     MvWindowMode actual;
     if (!mv_window_mode(&actual)) return 0;
-    if (actual == mode) return 1;
+    if (actual == mode && !(mode == MV_WINDOW_MODE_WINDOWED && window_restore_pending)) return 1;
     if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) return 0;
     GLFWmonitor *monitor = glfwGetWindowMonitor(owned_window);
     int old_x, old_y, old_width, old_height;
     glfwGetWindowPos(owned_window, &old_x, &old_y);
     glfwGetWindowSize(owned_window, &old_width, &old_height);
-    if (actual == MV_WINDOW_MODE_WINDOWED) {
-        glfwGetWindowPos(owned_window, &saved_window_x, &saved_window_y);
-        glfwGetWindowSize(owned_window, &saved_window_width, &saved_window_height);
+    if (actual == MV_WINDOW_MODE_WINDOWED && mode != MV_WINDOW_MODE_WINDOWED &&
+        !window_restore_pending) {
+        saved_window_x = old_x;
+        saved_window_y = old_y;
+        saved_window_width = old_width;
+        saved_window_height = old_height;
+        saved_window_frame_top = 0;
+        glfwGetWindowFrameSize(owned_window, NULL, &saved_window_frame_top, NULL, NULL);
     }
-    GLFWmonitor *target = monitor ? monitor : glfwGetPrimaryMonitor();
-    if (!target) return 0;
+    int count = 0;
+    GLFWmonitor **monitors = glfwGetMonitors(&count);
+    if (!monitors || count <= 0) return 0;
+    MvWindowRect old_rect = {old_x, old_y, old_width, old_height};
+    MvWindowRect saved_rect = {saved_window_x, saved_window_y,
+                               saved_window_width, saved_window_height};
+    MvWindowRect target_bounds = {0};
+    MvWindowRect restored_monitor_bounds = {0};
+    int restored_monitor_bounds_valid = 0;
+    GLFWmonitor *target = NULL;
+    if (mode != MV_WINDOW_MODE_WINDOWED) {
+        if (monitor) {
+            if (!monitor_bounds_get(monitor, &target_bounds)) return 0;
+            target = monitor;
+        } else {
+            target = monitor_select(monitors, count, old_rect, NULL, 0, &target_bounds, NULL);
+        }
+        if (!target) return 0;
+    }
     int x, y, width, height;
     (void)glfwGetError(NULL);
     if (mode == MV_WINDOW_MODE_FULLSCREEN) {
         const GLFWvidmode *video = glfwGetVideoMode(target);
-        if (!video) return 0;
-        glfwGetMonitorPos(target, &x, &y);
+        if (!video) {
+            return 0;
+        }
+        x = target_bounds.x;
+        y = target_bounds.y;
         width = video->width;
         height = video->height;
         (void)glfwGetError(NULL);
@@ -811,47 +946,52 @@ mv_window_set_mode(MvWindowMode mode)
         }
     } else {
         if (mode == MV_WINDOW_MODE_WINDOWED) {
-            x = saved_window_x; y = saved_window_y;
-            width = saved_window_width; height = saved_window_height;
-            int count;
-            GLFWmonitor **monitors = glfwGetMonitors(&count);
-            int visible = 0;
-            for (int i = 0; i < count; ++i) {
-                int mx, my, mw, mh;
-                glfwGetMonitorWorkarea(monitors[i], &mx, &my, &mw, &mh);
-                if (x >= mx && y >= my && (int64_t)x < (int64_t)mx + mw &&
-                    (int64_t)y < (int64_t)my + mh) {
-                    visible = 1;
-                    break;
+            MvWindowRect restored = saved_rect;
+            MvWindowRect restore_bounds = {0}, restore_area = {0};
+            GLFWmonitor *restore_monitor = monitor_select(monitors, count, saved_rect, NULL, 1,
+                                                           &restore_bounds, &restore_area);
+            if (!restore_monitor) return 0;
+            if (!monitor_title_reachable(monitors, count, saved_rect)) {
+                if (saved_window_frame_top > 0 && saved_window_frame_top < restore_area.height &&
+                    (int64_t)restore_area.y + saved_window_frame_top <= INT_MAX) {
+                    restore_area.y += saved_window_frame_top;
+                    restore_area.height -= saved_window_frame_top;
                 }
+                if (!mv_window_fit_to_workarea(&restored, restore_area)) return 0;
             }
-            if (!visible) {
-                int mw, mh;
-                glfwGetMonitorWorkarea(glfwGetPrimaryMonitor(), &x, &y, &mw, &mh);
-                if (mw <= 0 || mh <= 0) return 0;
-                if (width > mw) width = mw;
-                if (height > mh) height = mh;
-            }
+            x = restored.x; y = restored.y; width = restored.width; height = restored.height;
+            restored_monitor_bounds = restore_bounds;
+            restored_monitor_bounds_valid = restore_bounds.width > 0 &&
+                                           restore_bounds.height > 0;
         } else {
-            const GLFWvidmode *video = glfwGetVideoMode(target);
-            if (video) {
-                glfwGetMonitorPos(target, &x, &y);
-                width = video->width; height = video->height;
-            } else {
-                /* If the selected display lost its mode, use the primary
-                 * monitor's work area instead of inventing dimensions. */
-                target = glfwGetPrimaryMonitor();
-                if (!target) return 0;
-                glfwGetMonitorWorkarea(target, &x, &y, &width, &height);
-                if (width <= 0 || height <= 0) return 0;
-            }
+            x = target_bounds.x; y = target_bounds.y;
+            width = target_bounds.width; height = target_bounds.height;
+            /* Cocoa constrains a titled window to the work area. Remove its
+             * decoration before asking for the full logical display bounds. */
+            (void)glfwGetError(NULL);
+            glfwSetWindowAttrib(owned_window, GLFW_DECORATED, GLFW_FALSE);
+            if (glfwGetError(NULL) != GLFW_NO_ERROR) return 0;
         }
         (void)glfwGetError(NULL);
         glfwSetWindowMonitor(owned_window, NULL, x, y, width, height, GLFW_DONT_CARE);
-        if (glfwGetError(NULL) != GLFW_NO_ERROR) return 0;
+        if (glfwGetError(NULL) != GLFW_NO_ERROR) {
+            glfwSetWindowAttrib(owned_window, GLFW_DECORATED,
+                                actual != MV_WINDOW_MODE_BORDERLESS);
+            return 0;
+        }
         (void)glfwGetError(NULL);
-        glfwSetWindowAttrib(owned_window, GLFW_DECORATED,
-                            mode == MV_WINDOW_MODE_WINDOWED ? GLFW_TRUE : GLFW_FALSE);
+        if (mode == MV_WINDOW_MODE_WINDOWED) {
+            glfwSetWindowAttrib(owned_window, GLFW_DECORATED, GLFW_TRUE);
+        } else if (monitor) {
+            /* Leaving exclusive fullscreen can restore a different desktop
+             * mode. Size the borderless window to the restored display. */
+            MvWindowRect desktop;
+            if (monitor_connected(target) && monitor_bounds_get(target, &desktop) &&
+                !monitor_rect_equal(desktop, target_bounds)) {
+                glfwSetWindowMonitor(owned_window, NULL, desktop.x, desktop.y,
+                                     desktop.width, desktop.height, GLFW_DONT_CARE);
+            }
+        }
         if (glfwGetError(NULL) != GLFW_NO_ERROR) {
             /* Restore the previous placement, attachment and decoration. */
             glfwSetWindowMonitor(owned_window, monitor, old_x, old_y, old_width, old_height,
@@ -860,6 +1000,15 @@ mv_window_set_mode(MvWindowMode mode)
                                 actual != MV_WINDOW_MODE_BORDERLESS);
             return 0;
         }
+    }
+    if (mode == MV_WINDOW_MODE_WINDOWED) {
+        window_restore_pending = 0;
+        previous_monitor_bounds = restored_monitor_bounds;
+        previous_monitor_bounds_valid = restored_monitor_bounds_valid;
+    } else {
+        window_restore_pending = 1;
+        if (monitor_bounds_get(target, &previous_monitor_bounds))
+            previous_monitor_bounds_valid = 1;
     }
     return 1;
 #else
@@ -942,6 +1091,8 @@ void mv_window_close(void)
     if (IsWindowReady()) {
 #ifdef MV_DESKTOP_GLFW
         owned_window = NULL;
+        window_restore_pending = 0;
+        previous_monitor_bounds_valid = 0;
         glfwSetJoystickCallback(previous_joystick_callback);
         previous_joystick_callback = NULL;
 #endif
