@@ -24,16 +24,5 @@ return {
         mv.clear_screen({20, 30, 40})
         print_size()
         resize()
-        local toggle = mv.process(function()
-            while true do
-                if mv.key_pressed(mv.KEY_SPACE) then
-                    local mode = mv.window_mode()
-                    mv.set_window_mode(mode == mv.WINDOW_MODE_FULLSCREEN
-                        and mv.WINDOW_MODE_WINDOWED or mv.WINDOW_MODE_FULLSCREEN)
-                end
-                mv.frame()
-            end
-        end)
-        toggle()
     end,
 }

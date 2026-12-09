@@ -1,8 +1,8 @@
 # Runtime window resize
 
-Resize an open window and read its dimensions in logical pixels. The Lua
-version starts fullscreen; press Space to switch between fullscreen and
-windowed modes. It uses `mv.KEY_SPACE` and named mode constants.
+Resize an open window and read its dimensions in logical pixels. To try
+switching between windowed, borderless, and fullscreen modes in Lua, see the
+[release smoke project](../../release-smoke/README.md).
 
 [C](c/main.c) · [Lua](lua/main.lua) · [Rust](rust/main.rs)
 
@@ -18,8 +18,7 @@ malvado run --watch --windowed
 ```
 
 The window opens at 320 × 240, requests 640 × 360 after about one second,
-then closes after another second. The Lua version remains available for mode
-switching while it runs. The program prints the initial and effective
+then closes after another second. The program prints the initial and effective
 dimensions. The window system can constrain the requested size.
 Use the close control to exit early.
 

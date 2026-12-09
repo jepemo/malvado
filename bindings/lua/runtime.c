@@ -8570,14 +8570,24 @@ startup_hex(const char *text, char **output)
     return 1;
 }
 
+static char *
+copy_startup_fields(const char *packet)
+{
+    if (!packet || strlen(packet) > MALVADO_GAME_INFO_PACKET_MAX || strncmp(packet, "v1", 2) != 0 ||
+        (packet[2] && packet[2] != ';') || (packet[2] == ';' && !packet[3])) return NULL;
+    const char *fields = packet + (packet[2] ? 3 : 2);
+    size_t size = strlen(fields) + 1;
+    char *copy = malloc(size);
+    if (copy) memcpy(copy, fields, size);
+    return copy;
+}
+
 static int
 startup_game_info(const char *packet, MvGameInfo *info, char **storage)
 {
     info->name = info->version = info->id = NULL;
     storage[0] = storage[1] = storage[2] = NULL;
-    if (!packet || strlen(packet) > MALVADO_GAME_INFO_PACKET_MAX || strncmp(packet, "v1", 2) != 0 ||
-        (packet[2] && packet[2] != ';') || (packet[2] == ';' && !packet[3])) return 0;
-    char *copy = strdup(packet + (packet[2] ? 3 : 2));
+    char *copy = copy_startup_fields(packet);
     if (!copy) return 0;
     unsigned seen = 0;
     for (char *field = copy; *field;) {
@@ -8613,13 +8623,8 @@ fail:
 static int
 parse_startup_packet(const char *packet, MvContext *context)
 {
-    if (strlen(packet) > MALVADO_GAME_INFO_PACKET_MAX || strncmp(packet, "v1", 2) != 0 ||
-        (packet[2] && packet[2] != ';') || (packet[2] == ';' && !packet[3])) return 0;
-    const char *fields = packet + (packet[2] ? 3 : 2);
-    size_t fields_length = strlen(fields);
-    char *copy = malloc(fields_length + 1);
+    char *copy = copy_startup_fields(packet);
     if (!copy) return 0;
-    memcpy(copy, fields, fields_length + 1);
     unsigned seen = 0;
     for (char *field = copy; field && *field;) {
         char *next = strchr(field, ';');
