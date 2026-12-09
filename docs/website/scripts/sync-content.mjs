@@ -30,6 +30,7 @@ const conceptNames = new Set([
   'animations',
   'text',
   'cameras',
+  'window-modes',
   'collision',
   'audio',
   'rust-window',
