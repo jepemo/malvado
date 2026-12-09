@@ -201,6 +201,23 @@ typedef struct {
  * Return 0 if opening fails. Android waits for its first native surface;
  * Activity destruction before that surface returns 0 without opening a window. */
 int mv_window_open(int width, int height, const char *title);
+typedef enum {
+    MV_WINDOW_MODE_WINDOWED = 0,
+    MV_WINDOW_MODE_BORDERLESS = 1,
+    MV_WINDOW_MODE_FULLSCREEN = 2
+} MvWindowMode;
+typedef struct {
+    int width, height;
+    const char *title;
+    MvWindowMode mode;
+} MvWindowOptions;
+/* Checked additive constructor. A zero-initialized options value is windowed.
+ * Explicit non-windowed modes require a desktop GLFW backend. */
+int mv_window_open_options(const MvWindowOptions *options);
+/* Set or read the effective mode. Setter is owner-thread and outside-frame;
+ * minimized/maximized windows reject changes. */
+int mv_window_set_mode(MvWindowMode mode);
+int mv_window_mode(MvWindowMode *mode);
 /* Set the window title. Return 0 for NULL or when no window is open. */
 int mv_window_set_title(const char *title);
 /* Request a size in positive logical pixels on the desktop GLFW window.

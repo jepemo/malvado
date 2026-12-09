@@ -46,7 +46,13 @@ check_native_resize(void)
 {
     assert(!mv_window_set_size(160, 120));
     assert(mv_window_open(160, 120, "Native resize test"));
+    assert(!IsWindowHidden());
     expect_size(160, 120);
+    MvWindowMode mode;
+    assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_WINDOWED);
+    const unsigned char rgba[] = {255, 0, 0, 255};
+    MvImage *image = mv_image_from_rgba(1, 1, rgba, sizeof(rgba));
+    assert(image && mv_image_width(image) == 1 && mv_image_height(image) == 1);
     assert(mv_window_set_title("Renamed native window"));
     GLFWwindow *window = glfwGetCurrentContext();
     assert(window && glfwGetWindowAttrib(window, GLFW_RESIZABLE));
@@ -59,17 +65,36 @@ check_native_resize(void)
     const MvColor black = {0, 0, 0, 255};
     mv_window_begin(black);
     assert(!mv_window_set_size(200, 140));
+    assert(!mv_window_set_mode(MV_WINDOW_MODE_BORDERLESS));
     mv_window_end();
     expect_size(160, 120);
     assert(mv_window_set_size(200, 140));
     expect_size(200, 140);
+    assert(mv_window_set_mode(MV_WINDOW_MODE_BORDERLESS));
+    assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_BORDERLESS);
+    assert(mv_window_set_mode(MV_WINDOW_MODE_FULLSCREEN));
+    assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_FULLSCREEN);
+    assert(mv_window_set_mode(MV_WINDOW_MODE_WINDOWED));
+    assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_WINDOWED);
+    expect_size(200, 140);
+    assert(mv_image_width(image) == 1);
     assert(mv_window_set_size(200, 140));
     assert(glfwGetCurrentContext() == window);
     mv_window_begin(black);
     assert(mv_window_draw_box(10, 10, 10, 10, 1, (MvColor){255, 0, 0, 255}));
     mv_window_end();
+    mv_image_destroy(image);
     mv_window_close();
     assert(!mv_window_set_size(200, 140));
+    MvWindowOptions options = {160, 120, "Initially fullscreen", MV_WINDOW_MODE_FULLSCREEN};
+    assert(mv_window_open_options(&options));
+    assert(!IsWindowHidden());
+    assert(glfwGetWindowAttrib(glfwGetCurrentContext(), GLFW_VISIBLE));
+    assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_FULLSCREEN);
+    assert(mv_window_set_mode(MV_WINDOW_MODE_WINDOWED));
+    assert(mv_window_mode(&mode) && mode == MV_WINDOW_MODE_WINDOWED);
+    expect_size(160, 120);
+    mv_window_close();
 }
 
 typedef struct {
@@ -142,10 +167,10 @@ main(int argc, char **argv)
     assert(argc == 2);
     check_native_resize();
     ResizeRun run = {0};
-    char *args[] = {"malvado-run", argv[1]};
+    char *args[] = {"malvado-run", "--authoring-window-mode=fullscreen", argv[1]};
     malvado_debug_set_hook(resize_outside_runner, &run);
     malvado_debug_set_frame_hook(check_frame, &run);
-    int result = malvado_run(2, args);
+    int result = malvado_run(3, args);
     malvado_debug_set_hook(NULL, NULL);
     malvado_debug_set_frame_hook(NULL, NULL);
     assert(result == 0 && run.resized_in_init && run.resized_in_process && run.saw_external_resize);

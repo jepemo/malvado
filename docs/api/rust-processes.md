@@ -23,6 +23,7 @@ async fn homing(process: ProcessContext, target: (f64, f64)) -> Result<(), Error
         process.frame().await;
     }
 }
+# Ok::<(), Error>(())
 ```
 
 Use `Handle::advance` for the stored process angle or `advance_at` for an

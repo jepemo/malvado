@@ -84,6 +84,14 @@ int test_window_open(int width, int height, const char *title)
     return opened;
 }
 
+int test_window_open_options(const MvWindowOptions *options)
+{
+    if (failure == WINDOW) return 0;
+    int opened = mv_window_open_options(options);
+    if (opened) windows_opened++;
+    return opened;
+}
+
 void test_window_close(void)
 {
     windows_closed++;

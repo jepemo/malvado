@@ -80,7 +80,8 @@ renamed to [E1: live inspection and built-in property editing](tools/live-editin
 | #36 | API candidates, physics, spatial attachments |
 | #35 | API candidates, graphics modes, live editing, visual effects |
 | #31 | Delivered C/Lua/Rust gameplay math and movement docs; see [reference](../api/gameplay-math.md), [compatibility review](../api/compatibility.md#historical-gameplay-utility-review), and [candidate catalog](research/api-candidates.md). No release is assigned by this docs milestone. |
-| #32–34 | API candidates and relevant domain topics; exact topic coordination remains pending |
+| #32–33 | API candidates and relevant domain topics; exact topic coordination remains pending |
+| #34 | Bounded desktop window-mode first block documented in [window modes](../api/window-modes.md); remaining startup options and resize/display behavior remain pending. No release assignment and issue remains open. |
 
 This mapping does not change issue status or scope. Coordinate pending topics
 with the relevant issue before creating new roadmap documents.

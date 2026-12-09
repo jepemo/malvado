@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -12,7 +11,7 @@ use crate::manifest;
 use crate::project::Language;
 use crate::sdk::{self, Sdk};
 use crate::watch_child::{self, ManagedChild};
-use crate::{DebugSetting, LaunchOptions, fail, lua_launch_command};
+use crate::{LaunchOptions, RunOptions, fail, lua_launch_command};
 
 const POLL: Duration = Duration::from_millis(100);
 const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -36,19 +35,12 @@ struct WatchPolicy {
     directories: Vec<PathBuf>,
 }
 
-pub(crate) struct Options<'a> {
-    pub(crate) headless: bool,
-    pub(crate) debug: Option<DebugSetting>,
-    pub(crate) log_level: Option<&'a str>,
-    pub(crate) game_args: &'a [OsString],
-}
-
 pub(crate) fn run(
     sdk: &Sdk,
     root: &Path,
     script: &Path,
     project_mode: bool,
-    options: Options<'_>,
+    options: RunOptions<'_>,
 ) -> Result<i32, i32> {
     let root = sdk::canonical_path(root).map_err(|error| fail(2, error))?;
     // The parent is already canonical. Keep the entry name even when the file
@@ -63,7 +55,7 @@ pub(crate) fn run(
         )
     };
     watch_child::install_interrupt_handler().map_err(|error| fail(1, error))?;
-    reject_initial_native(&root, project_mode)?;
+    reject_initial_native(&root, project_mode, options.window_mode.is_some())?;
     eprintln!("[watch] Watching {}", root.display());
     eprintln!("[watch] Press Ctrl+C to stop.");
     let mut policy = policy_for(&root, &default_entry, None);
@@ -188,6 +180,7 @@ pub(crate) fn run(
                 script: if project_mode { &entry } else { script },
                 implicit: project_mode,
                 headless: options.headless,
+                window_mode: options.window_mode,
                 debug: options.debug,
                 log_level: options.log_level,
                 game_args: options.game_args,
@@ -272,7 +265,7 @@ fn validation_state(has_game: bool) -> &'static str {
     }
 }
 
-fn reject_initial_native(root: &Path, project_mode: bool) -> Result<(), i32> {
+fn reject_initial_native(root: &Path, project_mode: bool, mode_override: bool) -> Result<(), i32> {
     let language = if project_mode {
         manifest::Loaded::resolve(root)
             .ok()
@@ -286,7 +279,11 @@ fn reject_initial_native(root: &Path, project_mode: bool) -> Result<(), i32> {
     if let Some(Language::C | Language::Rust) = language {
         return Err(fail(
             2,
-            "--watch supports Lua only; run this native project without --watch",
+            if mode_override {
+                "Window mode flags and --watch support Lua only; configure the window with the native API and run without these flags"
+            } else {
+                "--watch supports Lua only; run this native project without --watch"
+            },
         ));
     }
     Ok(())

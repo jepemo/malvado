@@ -11,6 +11,13 @@ use std::{
 };
 
 pub use ffi::MvColor as Color;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum WindowMode {
+    Windowed = ffi::MV_WINDOW_MODE_WINDOWED,
+    Borderless = ffi::MV_WINDOW_MODE_BORDERLESS,
+    Fullscreen = ffi::MV_WINDOW_MODE_FULLSCREEN,
+}
 static WINDOW_OWNED: AtomicBool = AtomicBool::new(false);
 
 /// The only safe Rust window owner. Open it on the application main thread.
@@ -22,6 +29,14 @@ pub struct Window {
 }
 impl Window {
     pub fn open(width: i32, height: i32, title: &str) -> Result<Self, Error> {
+        Self::open_with_mode(width, height, title, WindowMode::Windowed)
+    }
+    pub fn open_with_mode(
+        width: i32,
+        height: i32,
+        title: &str,
+        mode: WindowMode,
+    ) -> Result<Self, Error> {
         sys::check_abi().map_err(Error::Abi)?;
         if width <= 0 || height <= 0 {
             return Err(Error::InvalidArgument);
@@ -36,7 +51,19 @@ impl Window {
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::Busy)?;
         // SAFETY: this thread acquired the single window lease. C copies title.
-        if unsafe { ffi::mv_window_open(width, height, title.as_ptr()) } == 0 {
+        let opened = if mode == WindowMode::Windowed {
+            // Keep the established entry point for the ordinary window path.
+            unsafe { ffi::mv_window_open(width, height, title.as_ptr()) }
+        } else {
+            let options = ffi::MvWindowOptions {
+                width,
+                height,
+                title: title.as_ptr(),
+                mode: mode as i32,
+            };
+            unsafe { ffi::mv_window_open_options(&options) }
+        };
+        if opened == 0 {
             WINDOW_OWNED.store(false, Ordering::Release);
             return Err(Error::Platform("window open failed"));
         }
@@ -44,6 +71,27 @@ impl Window {
             drawing: Cell::new(false),
             local: PhantomData,
         })
+    }
+    pub fn set_mode(&self, mode: WindowMode) -> Result<(), Error> {
+        if self.drawing.get() {
+            return Err(Error::Busy);
+        }
+        if unsafe { ffi::mv_window_set_mode(mode as i32) } == 0 {
+            return Err(Error::Platform("window mode change failed"));
+        }
+        Ok(())
+    }
+    pub fn mode(&self) -> Result<WindowMode, Error> {
+        let mut mode = ffi::MV_WINDOW_MODE_WINDOWED;
+        if unsafe { ffi::mv_window_mode(&mut mode) } == 0 {
+            return Err(Error::Platform("window mode is unavailable"));
+        }
+        match mode {
+            ffi::MV_WINDOW_MODE_WINDOWED => Ok(WindowMode::Windowed),
+            ffi::MV_WINDOW_MODE_BORDERLESS => Ok(WindowMode::Borderless),
+            ffi::MV_WINDOW_MODE_FULLSCREEN => Ok(WindowMode::Fullscreen),
+            _ => Err(Error::Platform("window returned an invalid mode")),
+        }
     }
     pub fn set_title(&self, title: &str) -> Result<(), Error> {
         let title = CString::new(title).map_err(|_| Error::InvalidArgument)?;

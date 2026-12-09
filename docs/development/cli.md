@@ -29,6 +29,12 @@ creating a project. If you used `new --c` in an earlier build, use
 
 For Lua projects, `new` creates a directory and `main.lua`. `run` executes `main.lua` in the current directory, a specified file, or `main.lua` in a specified project directory. When given a directory, `run` enters it before starting the game. When given a Lua file, `run` preserves the caller’s working directory. Both forms use the entry script’s directory for [asset paths](../api/asset-sources.md#game-asset-paths) and local Lua modules. `run --headless [PATH]` is available for scripts that terminate without a window. The CLI uses a private SDK companion to run Lua scripts.
 
+Lua `run` accepts one of `--windowed`, `--borderless`, or `--fullscreen` to
+override the manifest's initial mode. For example, `malvado run --watch
+--windowed` starts each watched game instance in a decorated window. These
+flags require a graphical Lua game and do not apply to C or Rust. See the
+[window modes guide](../api/window-modes.md).
+
 ## Command-line game arguments
 
 The command form is `malvado run [OPTIONS] [PATH] [-- GAME_ARGS...]`. The

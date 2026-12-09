@@ -218,6 +218,14 @@
 ---@field parse fun(bytes: string):MvFpg
 ---@field parse_manifest fun(json: string):MvFpgManifest
 
+---@class MvWindowNamespace
+---@field set_mode fun(mode: MvWindowMode) Set the mode outside a drawing frame. Requires a live graphical game.
+---@field mode fun():MvWindowMode Read the effective mode of the live graphical window.
+---@field set_title fun(title: string)
+---@field size fun():integer, integer
+---@field set_size fun(width: integer, height: integer)
+---@alias MvWindowMode "windowed"|"borderless"|"fullscreen"
+
 ---The `malvado` module.
 ---@class malvado
 ---@field debug MvDebugNamespace
@@ -240,6 +248,12 @@
 ---@field colors MvColorPalette
 ---@field collision MvCollisionNamespace
 ---@field fpg MvFpgNamespace Requires asset support.
+---@field window MvWindowNamespace
+---@field set_window_mode fun(mode: MvWindowMode)
+---@field window_mode fun():MvWindowMode
+---@field WINDOW_MODE_WINDOWED "windowed"
+---@field WINDOW_MODE_BORDERLESS "borderless"
+---@field WINDOW_MODE_FULLSCREEN "fullscreen"
 local malvado = {}
 
 ---@class MvPoint
@@ -952,6 +966,12 @@ function malvado.set_window_size(width, height) end
 ---@return integer width
 ---@return integer height
 function malvado.window_size() end
+
+---@param mode MvWindowMode
+function malvado.set_window_mode(mode) end
+
+---@return MvWindowMode mode
+function malvado.window_mode() end
 
 ---Read the monotonic clock in seconds for elapsed wall time.
 ---@return number seconds

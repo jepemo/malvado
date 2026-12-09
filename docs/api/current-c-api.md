@@ -345,9 +345,12 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_window_end`
 - `mv_window_escape_down`
 - `mv_window_flush`
+- `mv_window_mode`
 - `mv_window_open`
+- `mv_window_open_options`
 - `mv_window_scroll_begin`
 - `mv_window_scroll_end`
+- `mv_window_set_mode`
 - `mv_window_set_size`
 - `mv_window_set_title`
 - `mv_window_should_close`

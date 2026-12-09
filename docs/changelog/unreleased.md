@@ -1,5 +1,14 @@
 # Unreleased
 
+## Desktop window modes
+
+- Document Lua window startup modes in `malvado.toml`, game table options, and
+  `malvado run --windowed`, `--borderless`, and `--fullscreen` overrides. Lua
+  games can also read and change the mode with `mv.window_mode()` and
+  `mv.set_window_mode(mode)`, or the `mv.window` namespace. Support is observed
+  in the desktop GLFW implementation only; other platform behavior is
+  unverified. This documentation does not assign a release or close issue #34.
+
 ## Gameplay math and movement
 
 - Document the shared checked 2D math and process movement operations for C,

@@ -19,6 +19,7 @@ class EnumMapTest(unittest.TestCase):
             ("process-inventory.md", "| C enum | C constants | Lua relationship |"),
             ("asset-inventory.md", "| C enum | C constants | Lua relationship |"),
             ("collision-inventory.md", "| C enum | C constants | Lua relationship |"),
+            ("platform-inventory.md", "| C enum | C constants | Lua relationship |"),
             ("input-inventory.md", "| C type | C constants | Lua relationship |"))]
         self.assertTrue(all(not item for item in compare(headers, maps)))
         errors = compare(headers + ["typedef enum { MV_NEW_VALUE } MvNewEnum;"], maps)

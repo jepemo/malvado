@@ -41,6 +41,7 @@ enum Request {
         path: Option<PathBuf>,
         watch: bool,
         headless: bool,
+        window_mode: Option<WindowMode>,
         debug: Option<DebugSetting>,
         log_level: Option<&'static str>,
         game_args: Vec<OsString>,
@@ -52,6 +53,7 @@ enum Request {
 enum ParseError {
     Usage,
     RunLogLevel(&'static str),
+    WindowModeHeadless,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +61,23 @@ enum DebugSetting {
     Default,
     Clear,
     Mask(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WindowMode {
+    Windowed,
+    Borderless,
+    Fullscreen,
+}
+
+impl WindowMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Windowed => "windowed",
+            Self::Borderless => "borderless",
+            Self::Fullscreen => "fullscreen",
+        }
+    }
 }
 
 impl Request {
@@ -147,6 +166,7 @@ impl Request {
         let mut path = None;
         let mut watch = false;
         let mut headless = false;
+        let mut window_mode = None;
         let mut debug = None;
         let mut debug_seen = false;
         let mut log_level = None;
@@ -158,6 +178,15 @@ impl Request {
                 watch = true;
             } else if option == "--headless" && !headless {
                 headless = true;
+            } else if let Some(mode) = option.to_str().and_then(|value| match value {
+                "--windowed" => Some(WindowMode::Windowed),
+                "--borderless" => Some(WindowMode::Borderless),
+                "--fullscreen" => Some(WindowMode::Fullscreen),
+                _ => None,
+            }) {
+                if window_mode.replace(mode).is_some() {
+                    return Err(ParseError::Usage);
+                }
             } else if option == "--no-debug" && !debug_seen {
                 debug = Some(DebugSetting::Clear);
                 debug_seen = true;
@@ -225,10 +254,14 @@ impl Request {
             }
             index += 1;
         }
+        if window_mode.is_some() && headless {
+            return Err(ParseError::WindowModeHeadless);
+        }
         Ok(Self::Run {
             path,
             watch,
             headless,
+            window_mode,
             debug,
             log_level,
             game_args,
@@ -276,15 +309,22 @@ fn build_rust(sdk: &Sdk, directory: &Path, action: cargo_project::Action) -> Res
         .map_err(|error| fail(1, error))
 }
 
-fn run(
-    sdk: &Sdk,
-    path: Option<PathBuf>,
-    watch: bool,
+struct RunOptions<'a> {
     headless: bool,
+    window_mode: Option<WindowMode>,
     debug: Option<DebugSetting>,
-    log_level: Option<&str>,
-    game_args: Vec<OsString>,
-) -> Result<i32, i32> {
+    log_level: Option<&'a str>,
+    game_args: &'a [OsString],
+}
+
+fn run(sdk: &Sdk, path: Option<PathBuf>, watch: bool, options: RunOptions<'_>) -> Result<i32, i32> {
+    let RunOptions {
+        headless,
+        window_mode,
+        debug,
+        log_level,
+        game_args,
+    } = options;
     let implicit = path.is_none();
     let path = path.unwrap_or_else(|| PathBuf::from("main.lua"));
     let (directory, script) = if path.is_dir() {
@@ -292,6 +332,18 @@ fn run(
     } else {
         (None, path.as_path())
     };
+    if window_mode.is_some() && headless {
+        return Err(fail(
+            2,
+            "Window mode options require a graphical Lua game; remove --headless",
+        ));
+    }
+    if window_mode.is_some() && !sdk::DESKTOP_GLFW {
+        return Err(fail(
+            2,
+            "Window mode options require an installed graphical SDK",
+        ));
+    }
     if watch {
         let project_root = directory.map(Path::to_path_buf).unwrap_or_else(|| {
             script
@@ -305,12 +357,7 @@ fn run(
             &project_root,
             script,
             directory.is_some() || implicit,
-            watch::Options {
-                headless,
-                debug,
-                log_level,
-                game_args: &game_args,
-            },
+            options,
         );
     }
     let startup_manifest = if let Some(root) =
@@ -341,8 +388,14 @@ fn run(
             Language::C if headless => {
                 return Err(fail(2, "Headless mode is not available for C projects"));
             }
+            Language::C if window_mode.is_some() => {
+                return Err(fail(
+                    2,
+                    "CLI window mode overrides are only supported for Lua; configure window mode in C game code",
+                ));
+            }
             Language::C => {
-                return native::run(sdk, root, &game_args).map_err(|error| fail(1, error));
+                return native::run(sdk, root, game_args).map_err(|error| fail(1, error));
             }
             Language::Rust if debug.is_some() => {
                 return Err(fail(
@@ -356,8 +409,14 @@ fn run(
                     "--headless is only available for Lua projects; Rust owns its host loop",
                 ));
             }
+            Language::Rust if window_mode.is_some() => {
+                return Err(fail(
+                    2,
+                    "CLI window mode overrides are only supported for Lua; configure window mode in Rust game code",
+                ));
+            }
             Language::Rust => {
-                return cargo_project::run(sdk, root, &game_args).map_err(|error| fail(1, error));
+                return cargo_project::run(sdk, root, game_args).map_err(|error| fail(1, error));
             }
         }
         loaded
@@ -373,9 +432,10 @@ fn run(
                 script,
                 implicit,
                 headless,
+                window_mode,
                 debug,
                 log_level,
-                game_args: &game_args,
+                game_args,
                 watch_gate: false,
             },
         )
@@ -390,6 +450,7 @@ fn lua_launch_command(sdk: &Sdk, options: LaunchOptions<'_>) -> Result<Command, 
         script,
         implicit,
         headless,
+        window_mode,
         debug,
         log_level,
         game_args,
@@ -404,6 +465,9 @@ fn lua_launch_command(sdk: &Sdk, options: LaunchOptions<'_>) -> Result<Command, 
     }
     if headless {
         command.arg("--headless");
+    }
+    if let Some(mode) = window_mode {
+        command.arg(format!("--authoring-window-mode={}", mode.as_str()));
     }
     if let Some(setting) = debug {
         // The named preset is resolved by the native companion, which owns its value.
@@ -451,6 +515,7 @@ pub(crate) struct LaunchOptions<'a> {
     pub(crate) script: &'a Path,
     pub(crate) implicit: bool,
     pub(crate) headless: bool,
+    pub(crate) window_mode: Option<WindowMode>,
     pub(crate) debug: Option<DebugSetting>,
     pub(crate) log_level: Option<&'a str>,
     pub(crate) game_args: &'a [OsString],
@@ -567,6 +632,7 @@ fn export_android(arguments: Vec<OsString>) -> Result<i32, i32> {
     let directory = sdk::canonical_path(Path::new(".")).map_err(|error| fail(1, error))?;
     let (loaded, language) =
         manifest::Loaded::resolve(&directory).map_err(|error| fail(2, error))?;
+    validate_android_window_mode(loaded.as_ref()).map_err(|error| fail(2, error))?;
     let sdk = Sdk::load().map_err(|error| fail(1, error))?;
     if matches!(language, Language::Lua) && check_lua_tree(&sdk, &directory, true)? != 0 {
         return Err(1);
@@ -647,6 +713,17 @@ fn export_android(arguments: Vec<OsString>) -> Result<i32, i32> {
         .status()
         .map(|status| status.code().unwrap_or(1))
         .map_err(|error| fail(127, launch_error_message(&command, error)))
+}
+
+fn validate_android_window_mode(loaded: Option<&manifest::Loaded>) -> Result<(), String> {
+    if loaded
+        .and_then(|loaded| loaded.manifest.window.as_ref())
+        .and_then(|window| window.mode.as_deref())
+        .is_some_and(|mode| mode != "windowed")
+    {
+        return Err("Android export does not support authored non-windowed modes yet; set window.mode = 'windowed' or omit it".to_owned());
+    }
+    Ok(())
 }
 
 fn launch_error_message(command: &Command, error: io::Error) -> String {
@@ -733,12 +810,24 @@ fn execute(request: Request) -> Result<i32, i32> {
             path,
             watch,
             headless,
+            window_mode,
             debug,
             log_level,
             game_args,
         } => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
-            return run(&sdk, path, watch, headless, debug, log_level, game_args);
+            return run(
+                &sdk,
+                path,
+                watch,
+                RunOptions {
+                    headless,
+                    window_mode,
+                    debug,
+                    log_level,
+                    game_args: &game_args,
+                },
+            );
         }
         Request::Check(path) => {
             let sdk = Sdk::load().map_err(|error| fail(1, error))?;
@@ -768,6 +857,10 @@ fn main() {
         Err(ParseError::RunLogLevel(message)) => process::exit(fail(
             2,
             format!("{message}. Run 'malvado run --help' for usage."),
+        )),
+        Err(ParseError::WindowModeHeadless) => process::exit(fail(
+            2,
+            "Window mode options require a graphical Lua game; remove --headless or omit the window mode option",
         )),
     };
     match execute(request) {
@@ -940,6 +1033,57 @@ mod tests {
         assert!(Request::parse(&args(&["run", "--watch", "--watch"])).is_err());
         assert!(Request::parse(&args(&["check", "--watch"])).is_err());
         assert!(Request::parse(&args(&["build", "--watch"])).is_err());
+    }
+
+    #[test]
+    fn run_window_mode_options_are_unique_and_usable_with_watch() {
+        for (option, mode) in [
+            ("--windowed", WindowMode::Windowed),
+            ("--borderless", WindowMode::Borderless),
+            ("--fullscreen", WindowMode::Fullscreen),
+        ] {
+            assert!(matches!(
+                Request::parse(&args(&["run", option, "game"])),
+                Ok(Request::Run { window_mode: Some(value), path: Some(path), .. })
+                    if value == mode && path == Path::new("game")
+            ));
+            assert!(matches!(
+                Request::parse(&args(&["run", "--watch", option, "game"])),
+                Ok(Request::Run { watch: true, window_mode: Some(value), .. }) if value == mode
+            ));
+        }
+        for invalid in [
+            args(&["run", "--windowed", "--windowed"]),
+            args(&["run", "--windowed", "--borderless"]),
+            args(&["run", "--fullscreen", "--headless"]),
+            args(&["run", "--window-mode=fullscreen"]),
+        ] {
+            assert!(Request::parse(&invalid).is_err(), "{invalid:?}");
+        }
+        let text = help::dispatch(&args(&["run", "--help"])).unwrap().unwrap();
+        assert!(
+            text.contains("--windowed")
+                && text.contains("--borderless")
+                && text.contains("--fullscreen")
+        );
+    }
+
+    #[test]
+    fn android_export_accepts_only_windowed_authored_mode() {
+        assert!(validate_android_window_mode(None).is_ok());
+        for mode in ["windowed", "borderless", "fullscreen"] {
+            let loaded = manifest::Loaded {
+                manifest: toml::from_str(&format!("[window]\nmode='{mode}'")).unwrap(),
+                path: PathBuf::from("malvado.toml"),
+                root: PathBuf::from("."),
+                entry: None,
+            };
+            assert_eq!(
+                validate_android_window_mode(Some(&loaded)).is_ok(),
+                mode == "windowed",
+                "{mode}"
+            );
+        }
     }
 
     #[test]

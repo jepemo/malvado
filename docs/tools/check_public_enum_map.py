@@ -29,6 +29,7 @@ def main():
         ("process-inventory.md", "| C enum | C constants | Lua relationship |"),
         ("asset-inventory.md", "| C enum | C constants | Lua relationship |"),
         ("collision-inventory.md", "| C enum | C constants | Lua relationship |"),
+        ("platform-inventory.md", "| C enum | C constants | Lua relationship |"),
         ("input-inventory.md", "| C type | C constants | Lua relationship |"))]
     errors = compare(headers, maps)
     for label, names in zip(("missing enums", "extra enums", "missing constants", "extra constants"), errors):

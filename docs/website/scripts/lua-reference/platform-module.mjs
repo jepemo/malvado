@@ -17,7 +17,7 @@ const fields = (prefix, definitions) =>
 
 const fpgIndex = 'Required Lua number representable as an integer. Enumeration starts at 1, in file order.';
 
-export default {
+const reference = {
   'diagnostics/log': {
     description: 'Write one escaped runtime log record.',
     signatures: ['mv.log(level, message)', 'log(level, message)', 'mv.debug.log(level, message)'],
@@ -75,6 +75,7 @@ export default {
       ['options.width', 'Optional positive Lua integer in C int range, in logical pixels. Defaults to 800.'],
       ['options.height', 'Optional positive Lua integer in C int range, in logical pixels. Defaults to 600.'],
       ['options.title', 'Optional Lua string without zero bytes. Defaults to `"Malvado"`.'],
+      ['options.window_mode', 'Optional `windowed`, `borderless`, or `fullscreen` mode. Defaults to windowed; non-windowed modes require desktop GLFW.'],
       ['options.fps', 'Optional Lua integer from 0 to 60. Defaults to 0, which activates a process on every eligible tick. Sets the game default for spawned processes.'],
       ['options.debug', 'Optional boolean or table. Uses the same rules as `mv.set_debug`. Applies before the initializer, after any earlier script settings and before a development CLI override.'],
     ],
@@ -117,6 +118,38 @@ export default {
     returns: 'Two Lua integers in logical pixels, width then height. Headless mode returns the virtual size. Extra arguments, calls before startup or an unavailable window raise a Lua error.',
     ...startup,
     related: ['start', 'set_window_size', 'set_title'],
+  },
+  'platform/set_window_mode': {
+    description: 'Change the current graphical window mode.',
+    signatures: ['mv.set_window_mode(mode)', 'set_window_mode(mode)'],
+    params: [['mode', 'One of `mv.WINDOW_MODE_WINDOWED`, `mv.WINDOW_MODE_BORDERLESS`, or `mv.WINDOW_MODE_FULLSCREEN`.']],
+    returns: 'No values. Invalid modes, headless runs, unavailable windows, and backend failures raise a Lua error.',
+    ...startup,
+    notes: 'The equivalent namespace method is `mv.window.set_mode(mode)`. Call outside a drawing frame. Non-windowed mode support is verified only for desktop GLFW.',
+    related: ['start', 'window_mode'],
+  },
+  'platform/window_mode': {
+    description: 'Read the effective mode of the current graphical window.',
+    signatures: ['mv.window_mode()', 'window_mode()'],
+    params: [],
+    returns: 'One of the three named window mode constants. Raises an error when the window mode is unavailable.',
+    ...startup,
+    notes: 'The equivalent namespace method is `mv.window.mode()`.',
+    related: ['start', 'set_window_mode'],
+  },
+  'window/set_mode': {
+    description: 'Change the current graphical window mode.',
+    signatures: ['mv.window.set_mode(mode)'],
+    params: [['mode', 'One of the three named window mode constants.']],
+    returns: 'No values. Invalid modes or unavailable windows raise a Lua error.',
+    ...startup,
+  },
+  'window/mode': {
+    description: 'Read the effective mode of the current graphical window.',
+    signatures: ['mv.window.mode()'],
+    params: [],
+    returns: 'One of the three named window mode constants.',
+    ...startup,
   },
   'platform/time_seconds': {
     description: 'Read a monotonic clock. Subtract two readings to measure elapsed wall time.',
@@ -233,3 +266,16 @@ export default {
     related: ['load_asset'],
   },
 };
+
+for (const [name, flat, signature] of [
+  ['set_title', 'set_title', 'title'],
+  ['size', 'window_size', ''],
+  ['set_size', 'set_window_size', 'width, height'],
+]) {
+  reference[`window/${name}`] = {
+    ...reference[`platform/${flat}`],
+    signatures: [`mv.window.${name}(${signature})`],
+  };
+}
+
+export default reference;

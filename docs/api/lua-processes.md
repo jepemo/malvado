@@ -106,6 +106,11 @@ Omit `options`, pass `nil`, or pass a table. A historical debug boolean raises a
 
 Call `mv.set_title(title)` after the window opens to change its title. It reports an error without a window or if the title contains a zero byte. In C, `mv_window_set_title(title)` returns 1 on success, or 0 for a null title or no window.
 
+For initial window modes and desktop support limits, see the
+[window modes guide](window-modes.md). The startup options table accepts
+`window_mode` with `mv.WINDOW_MODE_WINDOWED`, `mv.WINDOW_MODE_BORDERLESS`, or
+`mv.WINDOW_MODE_FULLSCREEN`.
+
 Once startup begins, `window_size()` returns the current width and height as
 two integers in logical pixels. It works in the initializer and in processes.
 In headless mode it returns the current virtual size. Calling it before startup

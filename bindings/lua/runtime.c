@@ -115,6 +115,10 @@ static uint32_t startup_debug_mask, startup_debug_enabled;
 static int startup_debug_override;
 static int startup_width, startup_height, startup_fps;
 static int startup_has_width, startup_has_height, startup_has_fps;
+static MvWindowMode startup_window_mode = MV_WINDOW_MODE_WINDOWED;
+static int startup_has_window_mode;
+static MvWindowMode startup_cli_window_mode = MV_WINDOW_MODE_WINDOWED;
+static int startup_has_cli_window_mode;
 static char *startup_title, *startup_name, *startup_assets;
 static void check_arity(lua_State *L, int minimum, int maximum, const char *signature);
 
@@ -127,6 +131,10 @@ clear_startup_manifest(void)
     startup_title = startup_name = startup_assets = NULL;
     startup_width = startup_height = startup_fps = 0;
     startup_has_width = startup_has_height = startup_has_fps = 0;
+    startup_window_mode = MV_WINDOW_MODE_WINDOWED;
+    startup_has_window_mode = 0;
+    startup_cli_window_mode = MV_WINDOW_MODE_WINDOWED;
+    startup_has_cli_window_mode = 0;
 }
 
 /* Private loader hook: startup options are applied first; this exact mask patch
@@ -3026,6 +3034,43 @@ valid_window_dimension(lua_State *L, int index)
 {
     return lua_isinteger(L, index) && lua_tointeger(L, index) > 0 &&
            lua_tointeger(L, index) <= INT_MAX;
+}
+
+static MvWindowMode
+check_window_mode(lua_State *L, int index)
+{
+    if (lua_type(L, index) != LUA_TSTRING)
+        luaL_argerror(L, index, "mode must be a window mode constant");
+    size_t length;
+    const char *mode = lua_tolstring(L, index, &length);
+    if (strlen(mode) != length) luaL_argerror(L, index, "mode contains a zero byte");
+    if (strcmp(mode, "windowed") == 0) return MV_WINDOW_MODE_WINDOWED;
+    if (strcmp(mode, "borderless") == 0) return MV_WINDOW_MODE_BORDERLESS;
+    if (strcmp(mode, "fullscreen") == 0) return MV_WINDOW_MODE_FULLSCREEN;
+    luaL_argerror(L, index, "mode must be WINDOW_MODE_WINDOWED, WINDOW_MODE_BORDERLESS, or WINDOW_MODE_FULLSCREEN");
+    return MV_WINDOW_MODE_WINDOWED;
+}
+
+static int
+set_window_mode(lua_State *L)
+{
+    check_arity(L, 1, 1, "set_mode(mode)");
+    if (!engine.game_live || engine.headless || !engine.window)
+        return luaL_error(L, "window mode requires a running graphical game");
+    MvWindowMode mode = check_window_mode(L, 1);
+    if (!mv_window_set_mode(mode)) return luaL_error(L, "could not change window mode");
+    return 0;
+}
+
+static int
+window_mode(lua_State *L)
+{
+    check_arity(L, 0, 0, "mode()");
+    MvWindowMode mode;
+    if (!engine.window || !mv_window_mode(&mode)) return luaL_error(L, "window mode is unavailable");
+    lua_pushstring(L, mode == MV_WINDOW_MODE_WINDOWED ? "windowed" :
+        mode == MV_WINDOW_MODE_BORDERLESS ? "borderless" : "fullscreen");
+    return 1;
 }
 
 static int
@@ -6034,6 +6079,8 @@ validate_start_options(lua_State *L, int index, int allow_init)
             const char *title = lua_tolstring(L, -1, &title_length);
             if (strlen(title) != title_length)
                 luaL_error(L, "game title contains a zero byte");
+        } else if (strcmp(key, "window_mode") == 0) {
+            (void)check_window_mode(L, -1);
         } else if (strcmp(key, "fps") == 0) {
             if (!valid_process_fps(L, -1))
                 luaL_error(L, "game fps must be an integer in 0..60");
@@ -6068,6 +6115,7 @@ start(lua_State *L)
     lua_Integer w = startup_has_width ? startup_width : 800;
     lua_Integer h = startup_has_height ? startup_height : 600;
     lua_Integer fps = startup_has_fps ? startup_fps : 0;
+    MvWindowMode mode = startup_has_window_mode ? startup_window_mode : MV_WINDOW_MODE_WINDOWED;
     const char *title = startup_title ? startup_title : startup_name ? startup_name : "Malvado";
     if (lua_istable(L, 2)) {
         lua_getfield(L, 2, "debug");
@@ -6090,7 +6138,11 @@ start(lua_State *L)
         lua_getfield(L, 2, "title");
         if (!lua_isnil(L, -1))
             title = luaL_checkstring(L, -1);
+        lua_getfield(L, 2, "window_mode");
+        if (!lua_isnil(L, -1)) mode = check_window_mode(L, -1);
+        lua_pop(L, 1);
     }
+    if (startup_has_cli_window_mode) mode = startup_cli_window_mode;
     if (engine.debug_override) {
         MvResult result = mv_debug_set(engine.context, engine.debug_override_mask,
                                        engine.debug_override_enabled);
@@ -6099,11 +6151,14 @@ start(lua_State *L)
     }
     if (w <= 0 || h <= 0 || w > INT_MAX || h > INT_MAX)
         return luaL_error(L, "window dimensions must be positive integers in range");
+    if (engine.headless && mode != MV_WINDOW_MODE_WINDOWED)
+        return luaL_error(L, "non-windowed modes require a graphical backend");
     engine.started = 1;
     engine.width = w;
     engine.height = h;
     if (!engine.headless) {
-        if (!mv_window_open(w, h, title)) {
+        MvWindowOptions options = {(int)w, (int)h, title, mode};
+        if (!mv_window_open_options(&options)) {
             engine.failed = 1;
             return luaL_error(L, "could not open window");
         }
@@ -6195,7 +6250,7 @@ start_declared_game(lua_State *L)
         lua_pushcfunction(L, empty_initializer);
     }
     lua_newtable(L);
-    const char *options[] = {"width", "height", "title", "fps", "debug"};
+    const char *options[] = {"width", "height", "title", "fps", "debug", "window_mode"};
     if (startup_has_width) { lua_pushinteger(L, startup_width); lua_setfield(L, -2, "width"); }
     if (startup_has_height) { lua_pushinteger(L, startup_height); lua_setfield(L, -2, "height"); }
     if (startup_has_fps) { lua_pushinteger(L, startup_fps); lua_setfield(L, -2, "fps"); }
@@ -6397,6 +6452,8 @@ static const char *const global_names[] = {
     "set_title",
     "set_window_size",
     "window_size",
+    "set_window_mode", "window_mode",
+    "WINDOW_MODE_WINDOWED", "WINDOW_MODE_BORDERLESS", "WINDOW_MODE_FULLSCREEN",
     "set_color",
     "fade_to",
     "fade_active",
@@ -7780,6 +7837,7 @@ open_module(lua_State *L)
         {"set_title", set_title},
         {"set_window_size", set_window_size},
         {"window_size", window_size},
+        {"set_window_mode", set_window_mode}, {"window_mode", window_mode},
         {"set_color", set_color},
         {"fade_to", fade_to},
         {"fade_active", fade_active},
@@ -8124,6 +8182,16 @@ open_module(lua_State *L)
     lua_newtable(L);
     lua_setfield(L, LUA_REGISTRYINDEX, "malvado.texts");
     luaL_newlib(L, functions);
+    lua_newtable(L);
+    lua_pushcfunction(L, set_window_mode); lua_setfield(L, -2, "set_mode");
+    lua_pushcfunction(L, window_mode); lua_setfield(L, -2, "mode");
+    lua_pushcfunction(L, set_title); lua_setfield(L, -2, "set_title");
+    lua_pushcfunction(L, window_size); lua_setfield(L, -2, "size");
+    lua_pushcfunction(L, set_window_size); lua_setfield(L, -2, "set_size");
+    lua_setfield(L, -2, "window");
+    lua_pushliteral(L, "windowed"); lua_setfield(L, -2, "WINDOW_MODE_WINDOWED");
+    lua_pushliteral(L, "borderless"); lua_setfield(L, -2, "WINDOW_MODE_BORDERLESS");
+    lua_pushliteral(L, "fullscreen"); lua_setfield(L, -2, "WINDOW_MODE_FULLSCREEN");
     lua_newtable(L);
     lua_pushinteger(L, MV_COLLISION_CIRCLE);
     lua_pushcclosure(L, graphic_create, 1);
@@ -8515,6 +8583,15 @@ parse_startup_packet(const char *packet, MvContext *context)
             }
             char **target = field[0] == 't' ? &startup_title : field[0] == 'n' ? &startup_name : &startup_assets;
             free(*target); *target = decoded;
+        } else if (strcmp(field, "m") == 0) {
+            MvWindowMode mode;
+            if (strcmp(value, "windowed") == 0) mode = MV_WINDOW_MODE_WINDOWED;
+            else if (strcmp(value, "borderless") == 0) mode = MV_WINDOW_MODE_BORDERLESS;
+            else if (strcmp(value, "fullscreen") == 0) mode = MV_WINDOW_MODE_FULLSCREEN;
+            else { free(copy); return 0; }
+            if (startup_has_window_mode) { free(copy); return 0; }
+            startup_window_mode = mode;
+            startup_has_window_mode = 1;
         } else if (strcmp(field, "d") == 0) {
             unsigned preset, mask, enabled;
             char extra;
@@ -8544,11 +8621,13 @@ malvado_run(int argc, char **argv)
     consume_startup_debug_override();
     int index = 1;
     int startup_log_level = -1;
+    int startup_cli_mode_seen = 0;
     const char *project_root = NULL;
     const char *startup_packet = NULL;
     while (index < argc && (strcmp(argv[index], "--headless") == 0 ||
            strncmp(argv[index], "--authoring-debug=", 18) == 0 ||
            strncmp(argv[index], "--authoring-log-level=", 22) == 0 ||
+           strncmp(argv[index], "--authoring-window-mode=", 24) == 0 ||
            strncmp(argv[index], "--project-root=", 15) == 0 ||
            strncmp(argv[index], "--project-startup=", 18) == 0)) {
         if (strcmp(argv[index], "--headless") == 0) {
@@ -8562,6 +8641,14 @@ malvado_run(int argc, char **argv)
                 return 2;
             }
             startup_log_level = level;
+        } else if (strncmp(argv[index], "--authoring-window-mode=", 24) == 0) {
+            const char *mode = argv[index] + 24;
+            if (startup_cli_mode_seen) return 2;
+            if (strcmp(mode, "windowed") == 0) startup_cli_window_mode = MV_WINDOW_MODE_WINDOWED;
+            else if (strcmp(mode, "borderless") == 0) startup_cli_window_mode = MV_WINDOW_MODE_BORDERLESS;
+            else if (strcmp(mode, "fullscreen") == 0) startup_cli_window_mode = MV_WINDOW_MODE_FULLSCREEN;
+            else return 2;
+            startup_has_cli_window_mode = startup_cli_mode_seen = 1;
         } else if (strncmp(argv[index], "--project-root=", 15) == 0) {
             if (project_root || !argv[index][15]) return 2;
             project_root = argv[index] + 15;

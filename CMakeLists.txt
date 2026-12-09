@@ -1727,7 +1727,8 @@ target_compile_definitions(start-injection-binding PRIVATE
   mv_context_create_with_game_dir=test_context_create mv_context_destroy=test_context_destroy
   malvado_process_spawn_prepared=test_process_spawn_prepared
   luaL_newstate=test_lua_newstate luaL_openlibs=test_lua_openlibs lua_close=test_lua_close
-  mv_window_open=test_window_open mv_window_close=test_window_close)
+  mv_window_open=test_window_open mv_window_open_options=test_window_open_options
+  mv_window_close=test_window_close)
 if(MALVADO_BUILD_ASSETS)
   target_compile_definitions(start-injection-binding PRIVATE MALVADO_BUILD_ASSETS)
   target_include_directories(start-injection-binding PRIVATE ${cjson_SOURCE_DIR})

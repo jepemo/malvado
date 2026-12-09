@@ -80,6 +80,11 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.graphics.animation_elapsed` | Inspect process playback time * | [animations](animations.md) |
 | `mv.graphics.animation_finished` | Check completion of a non-looping process animation * | [animations](animations.md) |
 | `mv.graphics.graph` | Select a static library graphic by ID or atlas sprite name * | [images](images.md#select-a-static-graphic) |
+| `mv.window.set_mode` | Change the live window mode | [window modes](window-modes.md) |
+| `mv.window.mode` | Read the live window mode | [window modes](window-modes.md) |
+| `mv.window.set_title` | Set the live window title | [window modes](window-modes.md) |
+| `mv.window.size` | Read the live window size | [window modes](window-modes.md) |
+| `mv.window.set_size` | Request a live window size | [window modes](window-modes.md) |
 | `mv.collision.circle` | Create a circle shape from a table with `radius` and optional offsets | [collision](collision.md) |
 | `mv.collision.rect` | Create a rectangle shape from a table with `width`, `height`, and optional offsets | [collision](collision.md) |
 | `mv.collision.overlap` | Test two shapes with optional transforms in `options.a` and `options.b` | [collision](collision.md) |

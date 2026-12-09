@@ -5,6 +5,9 @@ use std::ffi::{c_char, c_int};
 unsafe extern "C" {
     pub fn mv_platform_diagnostic_snapshot(out: *mut crate::MvPlatformDiagnosticSnapshot) -> c_int;
     pub fn mv_window_open(width: c_int, height: c_int, title: *const c_char) -> c_int;
+    pub fn mv_window_open_options(options: *const MvWindowOptions) -> c_int;
+    pub fn mv_window_set_mode(mode: MvWindowMode) -> c_int;
+    pub fn mv_window_mode(mode: *mut MvWindowMode) -> c_int;
     pub fn mv_window_set_title(title: *const c_char) -> c_int;
     pub fn mv_window_set_size(width: c_int, height: c_int) -> c_int;
     pub fn mv_window_size(width: *mut c_int, height: *mut c_int) -> c_int;
@@ -12,6 +15,17 @@ unsafe extern "C" {
     pub fn mv_window_should_close() -> c_int;
     pub fn mv_window_begin(background: MvColor) -> ();
     pub fn mv_window_end() -> ();
+}
+pub type MvWindowMode = c_int;
+pub const MV_WINDOW_MODE_WINDOWED: MvWindowMode = 0;
+pub const MV_WINDOW_MODE_BORDERLESS: MvWindowMode = 1;
+pub const MV_WINDOW_MODE_FULLSCREEN: MvWindowMode = 2;
+#[repr(C)]
+pub struct MvWindowOptions {
+    pub width: c_int,
+    pub height: c_int,
+    pub title: *const c_char,
+    pub mode: MvWindowMode,
 }
 use std::mem::{align_of, offset_of, size_of};
 const _: () = {
@@ -142,6 +156,15 @@ const _: () = {
         align_of::<MvImageAnimationFrame>(),
         offset_of!(MvImageAnimationFrame, graphic),
         offset_of!(MvImageAnimationFrame, duration_us),
+        size_of::<MvWindowOptions>(),
+        align_of::<MvWindowOptions>(),
+        offset_of!(MvWindowOptions, width),
+        offset_of!(MvWindowOptions, height),
+        offset_of!(MvWindowOptions, title),
+        offset_of!(MvWindowOptions, mode),
+        MV_WINDOW_MODE_WINDOWED as usize,
+        MV_WINDOW_MODE_BORDERLESS as usize,
+        MV_WINDOW_MODE_FULLSCREEN as usize,
     ];
     assert!(native.len() == rust.len(), "graphics ABI count mismatch");
     let mut i = 0;

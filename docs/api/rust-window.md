@@ -7,6 +7,10 @@ sources. Default core-only users do not need a graphics backend.
 
 ## Managed game
 
+Rust's managed window runner is windowed by default. Rust also provides
+`Window::open_with_mode` and `Window::set_mode`; see the
+[window modes guide](window-modes.md) for mode limits and pending behavior.
+
 `Game::windowed(width, height, title)` opens a window on the application main
 thread. `run()` consumes the game and manages input, native ticks, rendering and
 shutdown. It clears to black and draws process graphics, commands, and retained

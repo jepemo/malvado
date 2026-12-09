@@ -149,6 +149,7 @@ void test_lua_close(lua_State *L) { lua_close(L); }
 MvContext *test_context_create(double rate, unsigned steps, const char *directory) { return mv_context_create_with_game_dir(rate, steps, directory); }
 void test_context_destroy(MvContext *ctx) { mv_context_destroy(ctx); }
 int test_window_open(int w, int h, const char *title) { return mv_window_open(w, h, title); }
+int test_window_open_options(const MvWindowOptions *options) { return mv_window_open_options(options); }
 void test_window_close(void) { mv_window_close(); }
 
 int

@@ -24,6 +24,7 @@ process_fps = 60
 title = "Asteroids"
 width = 800
 height = 600
+mode = "windowed"
 
 [assets]
 directory = "assets"
@@ -54,6 +55,7 @@ present it must be integer `1`.
 | `game.process_fps` | Integer from 0 through 60. | Lua only. Initial process timing default. |
 | `window.title` | Non-empty string without control characters. | Lua only. |
 | `window.width`, `window.height` | Positive integers no greater than the C `int` maximum. | Lua only. |
+| `window.mode` | One of `windowed`, `borderless`, or `fullscreen`. | Lua only. Sets initial window mode; see [window modes](../api/window-modes.md) for backend limits. |
 | `assets.directory` | Existing directory at the project root; portable UTF-8 relative path of at most 4094 bytes, with no empty, `.` or `..`, hidden, `build`, `dist`, control-character, backslash, Windows-invalid, or symlink components. Spaces are allowed. | Lua, C, Rust. Sets initial asset directory. |
 | `debug.enabled` | Boolean. | Lua only. `true` selects the default debug preset; `false` clears layers unless individually overridden. |
 | `debug.fps`, `debug.stats`, `debug.colliders`, `debug.world`, `debug.bounds`, `debug.pivots`, `debug.process_ids` | Boolean each. | Lua only. Partial layer settings. |

@@ -1195,6 +1195,8 @@ language = "lua"
 entry = "GAME_SCRIPT_DIR/start.lua"
 [game]
 process_fps = 30
+[window]
+mode = "windowed"
 [assets]
 directory = "assets"
 [debug]
@@ -1248,6 +1250,11 @@ end
     if args.has_graphics:
         output = work / "manifest export"
         run(cli, "export", output, cwd=project, env=env)
+        startup = (output / ".malvado-runtime").read_text(encoding="utf-8")
+        if startup.replace("\\", "/") != (
+            f"{script_dir}/start.lua\nv1;m=windowed;f=30;a=617373657473\n"
+        ):
+            raise RuntimeError("The desktop launcher did not embed the authored window mode")
         relocated = output.rename(work / "relocated manifest export")
         if (relocated / "malvado.toml").exists():
             raise RuntimeError("Export included the authoring manifest")
@@ -1269,6 +1276,125 @@ end
     result = run(cli, "run", "--headless", project, cwd=work, env=env, code=2)
     if "unknown" not in result.stderr or "manifest-visible" in result.stderr:
         raise RuntimeError("Manifest diagnostics were not reported before Lua execution")
+
+
+def check_graphical_cli_modes(cli, work, env):
+    """Exercise CLI mode handling through the installed graphical runtime."""
+    project = work / "graphical mode watch"
+    project.mkdir()
+    manifest = project / "malvado.toml"
+    entry = project / "main.lua"
+    marker = work / "graphical mode events"
+    heartbeat = work / "graphical mode heartbeat"
+    output = work / "graphical mode watch.log"
+    mode_env = dict(env, WINDOW_MODE_EVENTS=str(marker), WINDOW_MODE_HEARTBEAT=str(heartbeat))
+
+    write(manifest, '''\
+schema_version = 1
+[project]
+language = "lua"
+entry = "main.lua"
+[window]
+mode = "fullscreen"
+width = 320
+''')
+
+    def script(label, width):
+        return f'''\
+local mv = require("malvado")
+local game = mv.process(function()
+    while true do
+        local pulse = assert(io.open(os.getenv("WINDOW_MODE_HEARTBEAT"), "a"))
+        pulse:write(".")
+        pulse:close()
+        for _ = 1, 10 do mv.frame() end
+    end
+end)
+mv.start(function()
+    assert(mv.window_mode() == mv.WINDOW_MODE_WINDOWED)
+    assert(mv.window_size() == {width})
+    local file = assert(io.open(os.getenv("WINDOW_MODE_EVENTS"), "a"))
+    file:write("{label}\\n")
+    file:close()
+    game()
+end)
+'''
+
+    write(entry, script("watch-started", 320))
+    with output.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            [cli, "run", "--watch", "--windowed", str(project)], cwd=work,
+            env=mode_env, stdout=log, stderr=subprocess.STDOUT,
+        )
+
+    def wait_text(path, text, timeout=15):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if path.exists() and text in path.read_text(encoding="utf-8", errors="replace"):
+                return
+            if process.poll() is not None:
+                raise RuntimeError(f"Graphical watch exited before {text!r}: {output.read_text(errors='replace')}")
+            time.sleep(0.05)
+        raise RuntimeError(f"Timed out waiting for {text!r}: {output.read_text(errors='replace')}")
+
+    try:
+        wait_text(marker, "watch-started\n")
+        # A malformed manifest must leave the current graphical generation alive.
+        write(manifest, "schema_version = [")
+        wait_text(output, "Keeping current game")
+        previous = heartbeat.stat().st_size
+        wait_text(heartbeat, "." * (previous + 2))
+        if marker.read_text(encoding="utf-8") != "watch-started\n":
+            raise RuntimeError("Invalid manifest restarted the graphical game")
+        write(manifest, '''\
+schema_version = 1
+[project]
+language = "lua"
+entry = "main.lua"
+[window]
+mode = "fullscreen"
+width = 480
+''')
+        write(entry, script("watch-recovered", 480))
+        wait_text(marker, "watch-recovered\n")
+    finally:
+        if process.poll() is None:
+            process.send_signal(signal.SIGINT)
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+    # Export embeds authored mode. Relocation must not depend on the authoring
+    # manifest or an authoring CLI override.
+    write(entry, '''\
+local mv = require("malvado")
+return { init = function()
+    assert(mv.window_mode() == mv.WINDOW_MODE_FULLSCREEN)
+    print("authored-fullscreen")
+end }
+''')
+    export = work / "graphical mode export"
+    run(cli, "export", export, cwd=project, env=env)
+    startup = (export / ".malvado-runtime").read_text(encoding="utf-8")
+    if startup.splitlines()[-1] != "v1;w=480;m=fullscreen":
+        raise RuntimeError(f"Desktop export did not embed authored fullscreen mode: {startup!r}")
+    relocated = work / "relocated graphical mode export"
+    export.rename(relocated)
+    if (relocated / "malvado.toml").exists():
+        raise RuntimeError("Desktop export included the authoring manifest")
+    player = relocated / ("game.exe" if os.name == "nt" else "game")
+    with subprocess.Popen([player], cwd=work, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True) as child:
+        try:
+            stdout, stderr = child.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.communicate()
+            raise RuntimeError("Relocated graphical export did not exit")
+    if child.returncode != 0 or "authored-fullscreen" not in stdout:
+        raise RuntimeError(f"Relocated export did not use authored fullscreen mode: {stdout}{stderr}")
 
 
 def check_native_projects(args, sdk, cli, work, env):
@@ -1575,6 +1701,8 @@ mv.start(function() game() end)
                          env=dict(env, MALVADO_LOG_LEVEL="error"))
             if "AUDIO:" not in output.stderr:
                 raise RuntimeError(f"The null-audio test did not log audio startup:\n{output.stderr}")
+        if sys.platform == "darwin":
+            check_graphical_cli_modes(cli, work, env)
 
 
 def main():

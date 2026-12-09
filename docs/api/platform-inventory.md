@@ -11,7 +11,7 @@ existing APIs, not a selection of additional 2.0 features.
 | --- | --- | --- | --- |
 | Native resource adoption | `mv_resource_adopt_image`, `mv_resource_adopt_font`, `mv_resource_adopt_sound`, `mv_resource_adopt_music` | Managed image/font/sound/music loads and sound clones | `platform_resource_adoption`, Rust `managed_platform`, installed signatures |
 | Drawing defaults | `mv_draw_state_init`, `mv_draw_state_color`, `mv_draw_state_background` | `mv.set_color`, `mv.clear_screen` | `draw_state`, `lua_primitives`, `visual_draw_order` |
-| Window | `mv_window_open`, `mv_window_close`, `mv_window_should_close`, `mv_window_set_title`, `mv_window_set_size`, `mv_window_size` | `mv.start` or returned game table, `mv.set_title`, `mv.set_window_size`, `mv.window_size` | `lua_start_options`, `lua_start_parity`, `lua_import_globals`, `lua_legacy_globals`, `visual_c_window`, `visual_window_resize`, Rust `window` |
+| Window | `mv_window_open`, `mv_window_open_options`, `mv_window_set_mode`, `mv_window_mode`, `mv_window_close`, `mv_window_should_close`, `mv_window_set_title`, `mv_window_set_size`, `mv_window_size` | `mv.start` or returned game table, `mv.set_window_mode`, `mv.window_mode`, `mv.window.set_mode`, `mv.window.mode`, `mv.set_title`, `mv.window.set_title`, `mv.set_window_size`, `mv.window.set_size`, `mv.window_size`, `mv.window.size`, `mv.WINDOW_MODE_*` | `lua_start_options`, `visual_window_resize`, Rust `window` |
 | Frame and primitives | `mv_window_begin`, `mv_window_end`, `mv_window_flush`, `mv_window_draw_box`, `mv_window_draw_circle`, `mv_window_draw_transformed_rect`, `mv_window_draw_filled_circle`, `mv_window_draw_graphic`, `mv_window_draw_process_graphics`, `mv_window_draw_debug_hud`, `mv_window_draw_process_commands` | `mv.clear_screen`, `mv.set_color`, `mv.draw_rect`, `mv.draw_circle`, `mv.draw_line`, `mv.graphics.rect`, `mv.graphics.circle` | `lua_primitives`, `visual_graphics_process`, `visual_native_lua_commands` |
 | World debug overlay | `mv_window_draw_world` | Managed runner draws each live process's `self.world` obstacles; Rust wraps the frame call | `visual_process_graphics_draw`, `visual_native_lua_world_debug` |
 | Clipping and scroll | `mv_window_clip_begin`, `mv_window_clip_end`, `mv_window_scroll_begin`, `mv_window_scroll_end` | `mv.graphics.region`, `mv.graphics.scroll`, process `region` and `scroll` | `lua_graphics_process`, `visual_process_region`, `visual_process_scroll`, `visual_window_clip`, `visual_window_scroll` |
@@ -30,9 +30,14 @@ existing APIs, not a selection of additional 2.0 features.
 | `MvDrawState`, `MvFade`, `MvFadeTransition`, `MvFadeQueue` | C color and fade state. Lua uses color channels and the shared native queue. |
 | `MvImage`, `MvImageRegion`, `MvImageTransform` | Reference-counted opaque C image and copied region and transform values. File loads share live normalized-path textures; release each returned reference. Lua uses managed image objects and drawing arguments. |
 | `MvImageAnimationFrame` | Copied image descriptor and duration for retained native process animations. |
+| `MvWindowMode`, `MvWindowOptions` | Window mode enum and startup window options. Non-windowed modes require desktop GLFW. |
 | `MvImageGraphic` | Copied native process image selection with a retained image and signed pivot. Lua still owns its image graph descriptors separately. |
 | `MvFont` | Opaque reference-counted C font. Lua font descriptions retain managed font resources. |
 | `MvPlatformDiagnosticSnapshot` | Copied shared window/audio gauges. Lua includes only available scopes in `mv.debug_stats()`. |
+
+| C enum | C constants | Lua relationship |
+| --- | --- | --- |
+| `MvWindowMode` | `MV_WINDOW_MODE_WINDOWED`, `MV_WINDOW_MODE_BORDERLESS`, `MV_WINDOW_MODE_FULLSCREEN` | Lua exposes the corresponding `WINDOW_MODE_*` strings on `mv` and through `import_globals()`. |
 
 C resources must be destroyed before closing their window. Lua resource wrappers
 retain their native resources. Direct C drawing is immediate; Lua drawing is
@@ -46,6 +51,10 @@ and audio maps against `platform.h`. It does not certify contracts, enum values,
 Lua parity, or behavior. See the individual maps for those checks and limits.
 
 `MvColor` is declared in the backend-independent `graphic.h` and remains available through `platform.h`. Its four-byte layout is unchanged.
+
+Window modes are documented in the [window modes guide](window-modes.md). The
+mode startup setting and runtime setter are supported by the desktop GLFW
+backend. Non-windowed modes on other backends are not supported.
 
 ## Android Back behavior
 
