@@ -100,6 +100,11 @@ numeric limits, angle units and process-collider behavior.
 | `set_title` | `mv.set_title` |
 | `set_window_size` | `mv.set_window_size` |
 | `window_size` | `mv.window_size` |
+| `set_window_mode` | `mv.set_window_mode` |
+| `window_mode` | `mv.window_mode` |
+| `WINDOW_MODE_WINDOWED` | `mv.WINDOW_MODE_WINDOWED` |
+| `WINDOW_MODE_BORDERLESS` | `mv.WINDOW_MODE_BORDERLESS` |
+| `WINDOW_MODE_FULLSCREEN` | `mv.WINDOW_MODE_FULLSCREEN` |
 | `set_color` | `mv.set_color` |
 | `fade_to` | `mv.fade_to` |
 | `fade_active` | `mv.fade_active` |

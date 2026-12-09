@@ -107,8 +107,12 @@ const groups = [
   {
     id: 'platform', label: 'Platform', guide: 'runner-timing',
     summary: 'Start the game, change the window and read the clock.',
-    flat: ['start', 'set_fps', 'set_title', 'set_window_size', 'window_size', 'time_seconds', 'fade_to', 'fade_off',
+    flat: ['start', 'set_fps', 'set_title', 'set_window_size', 'window_size', 'set_window_mode', 'window_mode', 'time_seconds', 'fade_to', 'fade_off',
       'fade_on', 'fade_active', 'fade_color', 'rand', 'rand_seed'],
+  },
+  {
+    id: 'window', label: 'Window', ns: 'window', guide: 'window-modes',
+    summary: 'Read or change the current window mode.',
   },
   {
     id: 'diagnostics', label: 'Diagnostics', guide: 'diagnostics',

@@ -648,6 +648,22 @@ function set_window_size(width, height) end
 ---@return integer height
 function window_size() end
 
+---@param mode MvWindowMode
+function set_window_mode(mode) end
+
+---@return MvWindowMode mode
+function window_mode() end
+
+---@param title string
+function set_title(title) end
+
+---@type "windowed"
+WINDOW_MODE_WINDOWED = "windowed"
+---@type "borderless"
+WINDOW_MODE_BORDERLESS = "borderless"
+---@type "fullscreen"
+WINDOW_MODE_FULLSCREEN = "fullscreen"
+
 ---Read the monotonic clock in seconds for elapsed wall time.
 ---@return number seconds
 function time_seconds() end

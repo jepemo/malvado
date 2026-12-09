@@ -28,6 +28,14 @@ int mv_window_open(int width, int height, const char *title)
     (void)width; (void)height; (void)title;
     return 0;
 }
+int mv_window_open_options(const MvWindowOptions *options)
+{
+    return options && options->width > 0 && options->height > 0 && options->title &&
+           options->mode == MV_WINDOW_MODE_WINDOWED ? mv_window_open(options->width,
+           options->height, options->title) : 0;
+}
+int mv_window_set_mode(MvWindowMode mode) { (void)mode; return 0; }
+int mv_window_mode(MvWindowMode *mode) { (void)mode; return 0; }
 MvResult
 mv_platform_diagnostic_snapshot(MvPlatformDiagnosticSnapshot *out)
 {

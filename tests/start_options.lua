@@ -18,12 +18,20 @@ assert(not pcall(mv.start, init, {width = "320"}))
 assert(not pcall(mv.start, init, {title = 5}))
 assert(not pcall(mv.start, init, {title = "a\0b"}))
 assert(not pcall(mv.start, init, {unknown = true}))
+assert(not pcall(mv.start, init, {window_mode = "invalid"}))
+assert(not pcall(mv.start, init, {window_mode = "windowed\0bad"}))
 assert(not pcall(mv.start, init, {debug = {fps = 1}}))
 assert(not pcall(mv.start, init, {debug = {fps = true, unknown = true}}))
 assert(not pcall(mv.start, init, {debug = {unknown = true}}))
 assert(not pcall(mv.start, init, {debug = {["fps\0x"] = true}}))
 assert(not pcall(mv.start, init, {debug = "true"}))
 assert(not pcall(mv.start, init, setmetatable({}, {})))
+assert(mv.WINDOW_MODE_WINDOWED == "windowed" and mv.WINDOW_MODE_BORDERLESS == "borderless" and
+  mv.WINDOW_MODE_FULLSCREEN == "fullscreen")
+assert(type(mv.window.set_mode) == "function" and type(mv.window.mode) == "function" and
+  type(mv.window.set_title) == "function" and type(mv.window.size) == "function" and
+  type(mv.window.set_size) == "function")
+assert(not pcall(mv.start, init, {window_mode = mv.WINDOW_MODE_BORDERLESS}))
 local function unexpected_init() error("unexpected initializer") end
 for _, value in ipairs({false, "30", 30.5, -1, 61}) do
   local ok, err = pcall(mv.start, unexpected_init, {fps = value})
@@ -66,6 +74,8 @@ mv.start(function()
   for _, enabled in pairs(mv.debug_config()) do assert(not enabled) end
   mv.set_debug {colliders = true}
   mv.import_globals()
+  assert(set_mode == nil and mode == nil and size == nil and set_size == nil)
+  assert(set_title == mv.set_title and set_title == mv.window.set_title)
   assert(debug_config().colliders)
   set_debug {colliders = false}
   assert(not debug_config().colliders)

@@ -63,6 +63,9 @@ main(void)
     assert(!mv_window_scroll_end());
     assert(!mv_window_set_title(NULL) && !mv_window_set_title("No window"));
     assert(!mv_window_set_size(100, 80));
+    MvWindowOptions invalid_window = {320, 240, "invalid", (MvWindowMode)99};
+    assert(!mv_window_open_options(NULL) && !mv_window_open_options(&invalid_window));
+    assert(!mv_window_set_mode((MvWindowMode)99) && !mv_window_mode(NULL));
     int width = 1, height = 2;
     assert(!mv_window_size(NULL, &height) && height == 2);
     assert(!mv_window_size(&width, NULL) && width == 1);

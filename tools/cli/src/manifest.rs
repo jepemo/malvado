@@ -37,6 +37,7 @@ pub(crate) struct Window {
     pub(crate) title: Option<String>,
     pub(crate) width: Option<u32>,
     pub(crate) height: Option<u32>,
+    pub(crate) mode: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -158,9 +159,9 @@ impl Loaded {
                 ));
             }
             if native
-                && m.window
-                    .as_ref()
-                    .is_some_and(|w| w.title.is_some() || w.width.is_some() || w.height.is_some())
+                && m.window.as_ref().is_some_and(|w| {
+                    w.title.is_some() || w.width.is_some() || w.height.is_some() || w.mode.is_some()
+                })
             {
                 return Err(format!(
                     "{}: window: not supported for native projects",
@@ -297,6 +298,18 @@ impl Loaded {
             return Err(error(
                 "window",
                 "dimensions must be positive integers in C int range",
+            ));
+        }
+        if self
+            .manifest
+            .window
+            .as_ref()
+            .and_then(|window| window.mode.as_deref())
+            .is_some_and(|mode| !matches!(mode, "windowed" | "borderless" | "fullscreen"))
+        {
+            return Err(error(
+                "window.mode",
+                "must be windowed, borderless, or fullscreen",
             ));
         }
         if let Some(value) = self
@@ -447,6 +460,9 @@ impl Loaded {
             }
             if let Some(value) = &window.title {
                 fields.push(format!("t={}", hex(value)));
+            }
+            if let Some(value) = &window.mode {
+                fields.push(format!("m={value}"));
             }
         }
         if let Some(value) = m.project.as_ref().and_then(|p| p.name.as_ref()) {
@@ -679,6 +695,7 @@ mod tests {
         for language in ["c", "rust"] {
             for (field, settings) in [
                 ("window", "[window]\nwidth=640"),
+                ("window", "[window]\nmode='borderless'"),
                 ("game.process_fps", "[game]\nprocess_fps=20"),
                 ("logging.level", "[logging]\nlevel='info'"),
                 ("debug", "[debug]\nenabled=false"),
@@ -694,6 +711,35 @@ mod tests {
                         .contains(&format!("{field}: not supported"))
                 );
             }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn validates_and_packets_only_exact_window_modes() {
+        let root = std::env::temp_dir().join(format!("malvado-window-mode-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        for mode in ["windowed", "borderless", "fullscreen"] {
+            fs::write(
+                root.join("malvado.toml"),
+                format!("[window]\nmode='{mode}'\n"),
+            )
+            .unwrap();
+            let loaded = Loaded::read(&root).unwrap().unwrap();
+            assert_eq!(loaded.startup_packet(true), format!("v1;m={mode}"));
+            assert_eq!(loaded.startup_packet(false), format!("v1;m={mode}"));
+        }
+        for mode in ["Windowed", "Borderless", "Fullscreen", "maximized", ""] {
+            fs::write(
+                root.join("malvado.toml"),
+                format!("[window]\nmode='{mode}'\n"),
+            )
+            .unwrap();
+            assert!(
+                Loaded::read(&root).unwrap_err().contains("window.mode"),
+                "{mode}"
+            );
         }
         fs::remove_dir_all(root).unwrap();
     }

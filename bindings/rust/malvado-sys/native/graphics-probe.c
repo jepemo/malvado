@@ -15,6 +15,9 @@
 #include "malvado/platform.h"
 #include <stdio.h>
 _Static_assert(_Generic(&mv_window_open, int (*)(int, int, const char *): 1, default: 0), "mv_window_open signature");
+_Static_assert(_Generic(&mv_window_open_options, int (*)(const MvWindowOptions *): 1, default: 0), "mv_window_open_options signature");
+_Static_assert(_Generic(&mv_window_mode, int (*)(MvWindowMode *): 1, default: 0), "mv_window_mode signature");
+_Static_assert(_Generic(&mv_window_set_mode, int (*)(MvWindowMode): 1, default: 0), "mv_window_set_mode signature");
 _Static_assert(_Generic(&mv_window_set_title, int (*)(const char *): 1, default: 0), "mv_window_set_title signature");
 _Static_assert(_Generic(&mv_window_set_size, int (*)(int, int): 1, default: 0), "mv_window_set_size signature");
 _Static_assert(_Generic(&mv_window_size, int (*)(int *, int *): 1, default: 0), "mv_window_size signature");
@@ -92,6 +95,9 @@ _Static_assert(_Generic(&mv_draw_state_color, int (*)(MvDrawState *, int64_t, in
 _Static_assert(_Generic(&mv_draw_state_background, int (*)(MvDrawState *, int64_t, int64_t, int64_t): 1, default: 0), "mv_draw_state_background signature");
 int main(void)
 {
+    if (mv_window_open_options(NULL)) return 1;
+    if (mv_window_mode(NULL)) return 1;
+    if (mv_window_set_mode(MV_WINDOW_MODE_WINDOWED)) return 1;
     if (mv_window_set_size(1, 1)) return 1;
     if (mv_text_input_set_keyboard(0)) return 1;
     if (mv_pad_button_released(0, MV_PAD_A)) return 1;
@@ -212,6 +218,12 @@ int main(void)
     printf("%zu ", _Alignof(MvImageAnimationFrame));
     printf("%zu ", offsetof(MvImageAnimationFrame, graphic));
     printf("%zu ", offsetof(MvImageAnimationFrame, duration_us));
+    printf("%zu %zu ", sizeof(MvWindowOptions), _Alignof(MvWindowOptions));
+    printf("%zu %zu %zu %zu ", offsetof(MvWindowOptions, width),
+           offsetof(MvWindowOptions, height), offsetof(MvWindowOptions, title),
+           offsetof(MvWindowOptions, mode));
+    printf("%u %u %u ", (unsigned)MV_WINDOW_MODE_WINDOWED,
+           (unsigned)MV_WINDOW_MODE_BORDERLESS, (unsigned)MV_WINDOW_MODE_FULLSCREEN);
     return 0;
 }
 

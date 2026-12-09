@@ -172,8 +172,15 @@ if (mv_process_world_move_selected(ctx, ship, world, dx, dy, &contact) != MV_OK)
 In Rust, the corresponding operations are:
 
 ```rust
-let (dx, dy) = malvado::math::displacement(ship.angle()?, speed * process.delta())?;
-world.move_selected(&ship, dx, dy)?;
+use malvado::{collision::World, Error, ProcessContext};
+
+fn move_ship(world: &World, process: &ProcessContext, speed: f64) -> Result<(), Error> {
+    let ship = process.current();
+    let (dx, dy) = malvado::math::displacement(ship.angle()?, speed * process.delta())?;
+    world.move_selected(&ship, dx, dy)?;
+    Ok(())
+}
+# Ok::<(), Error>(())
 ```
 
 Without a world, `move_towards(target, speed * self.delta)` limits the

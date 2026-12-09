@@ -11,6 +11,8 @@ use crate::project::regular_entry;
 pub(crate) const VERSION: &str = env!("MALVADO_CLI_VERSION");
 pub(crate) const NATIVE_PROJECTS: bool =
     matches!(env!("MALVADO_CLI_NATIVE_PROJECTS").as_bytes(), b"1");
+pub(crate) const DESKTOP_GLFW: bool =
+    matches!(env!("MALVADO_CLI_DESKTOP_GLFW").as_bytes(), b"1");
 pub(crate) const HAS_ASSETS: bool = matches!(env!("MALVADO_CLI_HAS_ASSETS").as_bytes(), b"1");
 
 pub(crate) struct Sdk {

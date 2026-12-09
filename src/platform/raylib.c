@@ -332,6 +332,7 @@ malvado_platform_lua_log_level_reset(void)
 static _Thread_local GLFWwindow *owned_window;
 static GLFWjoystickfun previous_joystick_callback;
 static unsigned changed_pad_slots;
+static int saved_window_x, saved_window_y, saved_window_width, saved_window_height;
 
 static void
 pad_hotplug(int slot, int event)
@@ -669,16 +670,24 @@ mv_music_set_volume(MvMusic *music, float volume)
     return 1;
 }
 
-int mv_window_open(int width, int height, const char *title)
+int mv_window_open_options(const MvWindowOptions *options)
 {
+    if (!options) return 0;
+    int width = options->width, height = options->height;
+    const char *title = options->title;
+    MvWindowMode mode = options->mode;
     if (width <= 0 || height <= 0 || !title || IsWindowReady()) return 0;
+    if (mode < MV_WINDOW_MODE_WINDOWED || mode > MV_WINDOW_MODE_FULLSCREEN) return 0;
+#ifndef MV_DESKTOP_GLFW
+    if (mode != MV_WINDOW_MODE_WINDOWED) return 0;
+#endif
     text_input_clear();
 #ifdef __ANDROID__
     if (!mv_android_window_wait_surface()) return 0;
 #endif
     backend_log_configure();
 #ifdef MV_DESKTOP_GLFW
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIDDEN);
 #endif
     backend_startup_begin();
     InitWindow(width, height, title);
@@ -698,6 +707,14 @@ int mv_window_open(int width, int height, const char *title)
     mv_input_open();
 #ifdef MV_DESKTOP_GLFW
     owned_window = glfwGetCurrentContext();
+    if (mode != MV_WINDOW_MODE_WINDOWED && glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) {
+        TraceLog(LOG_ERROR, "Non-windowed window modes are not supported on Wayland; use windowed mode");
+        mv_window_close();
+        return 0;
+    }
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)
+        glfwGetWindowPos(owned_window, &saved_window_x, &saved_window_y);
+    glfwGetWindowSize(owned_window, &saved_window_width, &saved_window_height);
     changed_pad_slots = 0;
     previous_joystick_callback = glfwSetJoystickCallback(pad_hotplug);
 #endif
@@ -706,7 +723,149 @@ int mv_window_open(int width, int height, const char *title)
 #endif
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
+#ifdef MV_DESKTOP_GLFW
+    /* Raylib tracks hidden state separately from GLFW visibility. Clear it
+     * with the helper while windowed. GLFW may ignore show on attached fullscreen. */
+    ClearWindowState(FLAG_WINDOW_HIDDEN);
+    if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE))
+        glfwShowWindow(owned_window);
+    if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE)) {
+        TraceLog(LOG_ERROR, "Cannot show the Malvado window");
+        mv_window_close();
+        return 0;
+    }
+    if (mode != MV_WINDOW_MODE_WINDOWED && !mv_window_set_mode(mode)) {
+        mv_window_close();
+        return 0;
+    }
+#endif
     return 1;
+}
+int mv_window_open(int width, int height, const char *title)
+{
+    MvWindowOptions options = {width, height, title, MV_WINDOW_MODE_WINDOWED};
+    return mv_window_open_options(&options);
+}
+
+int
+mv_window_mode(MvWindowMode *mode)
+{
+    if (!mode) return 0;
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || glfwGetCurrentContext() != owned_window) return 0;
+    GLFWmonitor *monitor = glfwGetWindowMonitor(owned_window);
+    if (monitor) *mode = MV_WINDOW_MODE_FULLSCREEN;
+    else if (!glfwGetWindowAttrib(owned_window, GLFW_DECORATED)) *mode = MV_WINDOW_MODE_BORDERLESS;
+    else *mode = MV_WINDOW_MODE_WINDOWED;
+    return 1;
+#else
+    (void)mode;
+    return 0;
+#endif
+}
+
+int
+mv_window_set_mode(MvWindowMode mode)
+{
+#ifdef MV_DESKTOP_GLFW
+    if (mode < MV_WINDOW_MODE_WINDOWED || mode > MV_WINDOW_MODE_FULLSCREEN || !owned_window ||
+        !IsWindowReady() || glfwGetCurrentContext() != owned_window || drawing_active ||
+        IsWindowMinimized() || IsWindowMaximized()) return 0;
+    MvWindowMode actual;
+    if (!mv_window_mode(&actual)) return 0;
+    if (actual == mode) return 1;
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) return 0;
+    GLFWmonitor *monitor = glfwGetWindowMonitor(owned_window);
+    int old_x, old_y, old_width, old_height;
+    glfwGetWindowPos(owned_window, &old_x, &old_y);
+    glfwGetWindowSize(owned_window, &old_width, &old_height);
+    if (actual == MV_WINDOW_MODE_WINDOWED) {
+        glfwGetWindowPos(owned_window, &saved_window_x, &saved_window_y);
+        glfwGetWindowSize(owned_window, &saved_window_width, &saved_window_height);
+    }
+    GLFWmonitor *target = monitor ? monitor : glfwGetPrimaryMonitor();
+    if (!target) return 0;
+    int x, y, width, height;
+    (void)glfwGetError(NULL);
+    if (mode == MV_WINDOW_MODE_FULLSCREEN) {
+        const GLFWvidmode *video = glfwGetVideoMode(target);
+        if (!video) return 0;
+        glfwGetMonitorPos(target, &x, &y);
+        width = video->width;
+        height = video->height;
+        (void)glfwGetError(NULL);
+        glfwSetWindowAttrib(owned_window, GLFW_DECORATED, GLFW_TRUE);
+        if (glfwGetError(NULL) != GLFW_NO_ERROR) {
+            glfwSetWindowAttrib(owned_window, GLFW_DECORATED,
+                                actual != MV_WINDOW_MODE_BORDERLESS);
+            return 0;
+        }
+        (void)glfwGetError(NULL);
+        glfwSetWindowMonitor(owned_window, target, x, y, width, height, video->refreshRate);
+        if (glfwGetError(NULL) != GLFW_NO_ERROR) {
+            glfwSetWindowMonitor(owned_window, monitor, old_x, old_y, old_width, old_height,
+                                 GLFW_DONT_CARE);
+            glfwSetWindowAttrib(owned_window, GLFW_DECORATED,
+                                actual != MV_WINDOW_MODE_BORDERLESS);
+            return 0;
+        }
+    } else {
+        if (mode == MV_WINDOW_MODE_WINDOWED) {
+            x = saved_window_x; y = saved_window_y;
+            width = saved_window_width; height = saved_window_height;
+            int count;
+            GLFWmonitor **monitors = glfwGetMonitors(&count);
+            int visible = 0;
+            for (int i = 0; i < count; ++i) {
+                int mx, my, mw, mh;
+                glfwGetMonitorWorkarea(monitors[i], &mx, &my, &mw, &mh);
+                if (x >= mx && y >= my && (int64_t)x < (int64_t)mx + mw &&
+                    (int64_t)y < (int64_t)my + mh) {
+                    visible = 1;
+                    break;
+                }
+            }
+            if (!visible) {
+                int mw, mh;
+                glfwGetMonitorWorkarea(glfwGetPrimaryMonitor(), &x, &y, &mw, &mh);
+                if (mw <= 0 || mh <= 0) return 0;
+                if (width > mw) width = mw;
+                if (height > mh) height = mh;
+            }
+        } else {
+            const GLFWvidmode *video = glfwGetVideoMode(target);
+            if (video) {
+                glfwGetMonitorPos(target, &x, &y);
+                width = video->width; height = video->height;
+            } else {
+                /* If the selected display lost its mode, use the primary
+                 * monitor's work area instead of inventing dimensions. */
+                target = glfwGetPrimaryMonitor();
+                if (!target) return 0;
+                glfwGetMonitorWorkarea(target, &x, &y, &width, &height);
+                if (width <= 0 || height <= 0) return 0;
+            }
+        }
+        (void)glfwGetError(NULL);
+        glfwSetWindowMonitor(owned_window, NULL, x, y, width, height, GLFW_DONT_CARE);
+        if (glfwGetError(NULL) != GLFW_NO_ERROR) return 0;
+        (void)glfwGetError(NULL);
+        glfwSetWindowAttrib(owned_window, GLFW_DECORATED,
+                            mode == MV_WINDOW_MODE_WINDOWED ? GLFW_TRUE : GLFW_FALSE);
+        if (glfwGetError(NULL) != GLFW_NO_ERROR) {
+            /* Restore the previous placement, attachment and decoration. */
+            glfwSetWindowMonitor(owned_window, monitor, old_x, old_y, old_width, old_height,
+                                 GLFW_DONT_CARE);
+            glfwSetWindowAttrib(owned_window, GLFW_DECORATED,
+                                actual != MV_WINDOW_MODE_BORDERLESS);
+            return 0;
+        }
+    }
+    return 1;
+#else
+    (void)mode;
+    return 0;
+#endif
 }
 int
 mv_window_set_title(const char *title)
@@ -723,8 +882,9 @@ mv_window_set_size(int width, int height)
 #ifdef MV_DESKTOP_GLFW
     if (width <= 0 || height <= 0 || !owned_window || !IsWindowReady() || drawing_active)
         return 0;
-    if (glfwGetCurrentContext() != owned_window || IsWindowFullscreen() || IsWindowMinimized() ||
-        IsWindowMaximized() || IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
+    MvWindowMode mode;
+    if (glfwGetCurrentContext() != owned_window || !mv_window_mode(&mode) ||
+        mode != MV_WINDOW_MODE_WINDOWED || IsWindowMinimized() || IsWindowMaximized())
         return 0;
     int current_width, current_height;
     if (!mv_window_size(&current_width, &current_height))

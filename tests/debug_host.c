@@ -130,5 +130,17 @@ main(int argc, char **argv)
     malvado_debug_set_hook(NULL, NULL);
     assert(status == 0 && arg_override.phase == 5);
     assert(!malvado_debug_snapshot(NULL, 0, &total, &tick));
+    /* The additive v1 mode field accepts its exact enum strings and rejects
+     * malformed or repeated values before loading the game. */
+    char *old_packet[] = {"malvado-run", "--headless", "--project-startup=v1", argv[2]};
+    assert(malvado_run(4, old_packet) == 0);
+    char *window_packet[] = {"malvado-run", "--headless", "--project-startup=v1;m=windowed", argv[2]};
+    assert(malvado_run(4, window_packet) == 0);
+    char *invalid_mode[] = {"malvado-run", "--headless", "--project-startup=v1;m=Windowed", argv[1]};
+    assert(malvado_run(4, invalid_mode) == 2);
+    char *duplicate_mode[] = {"malvado-run", "--headless", "--project-startup=v1;m=windowed;m=fullscreen", argv[1]};
+    assert(malvado_run(4, duplicate_mode) == 2);
+    char *invalid_override[] = {"malvado-run", "--headless", "--authoring-window-mode=Windowed", argv[1]};
+    assert(malvado_run(4, invalid_override) == 2);
     return 0;
 }

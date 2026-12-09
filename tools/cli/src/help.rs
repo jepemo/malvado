@@ -45,6 +45,9 @@ Arguments:
 
 Options:
   --headless          Run without graphics (Lua only)
+  --windowed          Start in a decorated window (Lua, graphical SDK only)
+  --borderless         Start in a borderless window (Lua, graphical SDK only)
+  --fullscreen         Start in fullscreen (Lua, graphical SDK only)
   --watch             Restart Lua games when project files change
   --debug[=LAYERS]    Enable visual debugging (Lua only)
   --no-debug          Disable visual debugging (Lua only)
@@ -73,7 +76,8 @@ Examples:
   malvado run
   malvado run --debug
   malvado run --debug=colliders,bounds
-  malvado run --log-level debug",
+  malvado run --log-level debug
+  malvado run --fullscreen",
     },
     Topic {
         name: "build",
