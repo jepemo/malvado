@@ -154,6 +154,9 @@ function(run_player executable)
 endfunction()
 
 file(REMOVE_RECURSE "${WORK}/sdk")
+# The exported C fixture has authored metadata. Its runtime check must expect
+# the same values after the SDK is removed as it does in native_cli.cmake.
+set(ENV{EXPECT_NATIVE_INFO} 1)
 if(VISUAL)
   set(game_args "")
 else()
@@ -165,7 +168,7 @@ if(NOT result EQUAL 0 OR NOT output MATCHES "export works")
 endif()
 run_player("${WORK}/native_cli/C game/dist/game/game")
 if(NOT result EQUAL 0 OR NOT output MATCHES "native game works")
-  message(FATAL_ERROR "Exported C game needs the SDK: ${output}")
+  message(FATAL_ERROR "Exported C game failed without the SDK (${result}): ${output}")
 endif()
 if(CMAKE_HOST_APPLE)
   run_player("${WORK}/export_game/Lua & café.app/Contents/MacOS/game" ${game_args})
