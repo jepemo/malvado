@@ -12,7 +12,15 @@ while IFS= read -r version; do
   [ -n "$version" ] || continue
   bundle="malvado-$version-release-bundle.tar.gz"
   gh release download "v$version" --repo jepemo/malvado --pattern "$bundle" --dir "$bundles"
-  tar -xzf "$bundles/$bundle" -C "$site" --strip-components=2 "./docs/$version/"
+  snapshot="docs/$version/"
+  # Older bundles include a leading ./ in their archive paths.
+  if tar -tzf "$bundles/$bundle" | grep -Fx "./$snapshot" >/dev/null; then
+    snapshot="./$snapshot"
+  fi
+  mkdir "$bundles/$version"
+  tar -xzf "$bundles/$bundle" -C "$bundles/$version" "$snapshot"
+  test ! -e "$site/$version"
+  mv "$bundles/$version/docs/$version" "$site/$version"
   test -s "$site/$version/index.html"
   python3 "$tools/archived_install.py" "$site/$version" "$version"
 done <<< "$versions"
