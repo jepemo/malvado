@@ -42,6 +42,9 @@ typedef struct {
     double z;
     double x, y;
     double angle, scale;
+    double alpha;
+    MvColor tint;
+    MvBlend blend;
     MvProcessStatus status;
     MvProcessStep step;
     MvProcessDestroy destroy;
@@ -620,7 +623,9 @@ static MvResult spawn_related(MvContext *ctx, MvProcessId creator_id, MvProcessI
     MvProcessId next = p->next_id + 1;
     Process item = {.id = next, .parent = parent, .creator_id = creator_id,
         .lineage = lineage, .priority = priority, .attached = parent != 0,
-        .scale = 1, .status = MV_PROCESS_RUNNING, .step = step, .destroy = destroy, .user = user};
+        .scale = 1, .alpha = 1, .tint = {255, 255, 255, 255},
+        .blend = MV_BLEND_ALPHA, .status = MV_PROCESS_RUNNING,
+        .step = step, .destroy = destroy, .user = user};
     if (prepare) {
         p->preparing = &item;
         MvResult result = prepare(ctx, (MvProcessRef){p->runtime_id, next}, draft);
@@ -661,6 +666,29 @@ MvResult mv_process_spawn_related(MvContext *ctx, MvProcessId creator_id, MvProc
                                   MvProcessDestroy destroy, void *user, MvProcessId *id)
 {
     return spawn_related(ctx, creator_id, owner_id, priority, step, destroy, user, id, NULL, NULL);
+}
+
+static MvResult
+prepare_process_visual(MvContext *ctx, MvProcessRef ref, void *draft)
+{
+    const MvProcessVisual *visual = draft;
+    MvResult result = mv_process_set_alpha(ctx, ref, visual->alpha);
+    if (result == MV_OK) result = mv_process_set_tint(ctx, ref, visual->tint);
+    if (result == MV_OK) result = mv_process_set_blend(ctx, ref, visual->blend);
+    return result;
+}
+
+MvResult
+mv_process_spawn_related_with_visual(MvContext *ctx, MvProcessId creator_id,
+                                     MvProcessId owner_id, int64_t priority,
+                                     MvProcessStep step, MvProcessDestroy destroy,
+                                     void *user, MvProcessVisual visual, MvProcessId *id)
+{
+    if (!isfinite(visual.alpha) || visual.alpha < 0 || visual.alpha > 1 ||
+        visual.blend < MV_BLEND_ALPHA || visual.blend > MV_BLEND_MULTIPLY)
+        return MV_INVALID_ARGUMENT;
+    return spawn_related(ctx, creator_id, owner_id, priority, step, destroy, user,
+                         id, prepare_process_visual, &visual);
 }
 
 MvResult malvado_process_spawn_prepared(MvContext *ctx, MvProcessId creator, MvProcessId owner,
@@ -985,6 +1013,71 @@ mv_process_set_scale(MvContext *ctx, MvProcessRef reference, double value)
     if (result != MV_OK)
         return result;
     item->scale = value;
+    return MV_OK;
+}
+
+MvResult
+mv_process_alpha(MvContext *ctx, MvProcessRef reference, double *out)
+{
+    if (!out) return MV_INVALID_ARGUMENT;
+    Process *item;
+    MvResult result = resolve_live_process(ctx, reference, &item);
+    if (result != MV_OK) return result;
+    *out = item->alpha;
+    return MV_OK;
+}
+
+MvResult
+mv_process_set_alpha(MvContext *ctx, MvProcessRef reference, double value)
+{
+    if (!isfinite(value) || value < 0 || value > 1) return MV_INVALID_ARGUMENT;
+    Process *item;
+    MvResult result = resolve_live_process(ctx, reference, &item);
+    if (result != MV_OK) return result;
+    item->alpha = value;
+    return MV_OK;
+}
+
+MvResult
+mv_process_tint(MvContext *ctx, MvProcessRef reference, MvColor *out)
+{
+    if (!out) return MV_INVALID_ARGUMENT;
+    Process *item;
+    MvResult result = resolve_live_process(ctx, reference, &item);
+    if (result != MV_OK) return result;
+    *out = item->tint;
+    return MV_OK;
+}
+
+MvResult
+mv_process_set_tint(MvContext *ctx, MvProcessRef reference, MvColor value)
+{
+    Process *item;
+    MvResult result = resolve_live_process(ctx, reference, &item);
+    if (result != MV_OK) return result;
+    item->tint = value;
+    return MV_OK;
+}
+
+MvResult
+mv_process_blend(MvContext *ctx, MvProcessRef reference, MvBlend *out)
+{
+    if (!out) return MV_INVALID_ARGUMENT;
+    Process *item;
+    MvResult result = resolve_live_process(ctx, reference, &item);
+    if (result != MV_OK) return result;
+    *out = item->blend;
+    return MV_OK;
+}
+
+MvResult
+mv_process_set_blend(MvContext *ctx, MvProcessRef reference, MvBlend value)
+{
+    if (value < MV_BLEND_ALPHA || value > MV_BLEND_MULTIPLY) return MV_INVALID_ARGUMENT;
+    Process *item;
+    MvResult result = resolve_live_process(ctx, reference, &item);
+    if (result != MV_OK) return result;
+    item->blend = value;
     return MV_OK;
 }
 

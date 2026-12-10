@@ -44,6 +44,15 @@ _Static_assert(_Generic(&mv_context_dropped_seconds, double (*)(const MvContext 
 _Static_assert(_Generic(&mv_cadence_step, int (*)(MvCadence *, unsigned): 1, default: 0), "mv_cadence_step signature");
 _Static_assert(_Generic(&mv_process_spawn, MvResult (*)(MvContext *, uint64_t, int64_t, MvProcessStep, MvProcessDestroy, void *, uint64_t *): 1, default: 0), "mv_process_spawn signature");
 _Static_assert(_Generic(&mv_process_spawn_related, MvResult (*)(MvContext *, uint64_t, uint64_t, int64_t, MvProcessStep, MvProcessDestroy, void *, uint64_t *): 1, default: 0), "mv_process_spawn_related signature");
+_Static_assert(_Generic(&mv_process_spawn_related_with_visual, MvResult (*)(MvContext *, uint64_t, uint64_t, int64_t, MvProcessStep, MvProcessDestroy, void *, MvProcessVisual, uint64_t *): 1, default: 0), "mv_process_spawn_related_with_visual signature");
+_Static_assert(_Generic(&mv_process_alpha, MvResult (*)(MvContext *, MvProcessRef, double *): 1, default: 0), "mv_process_alpha signature");
+_Static_assert(_Generic(&mv_process_set_alpha, MvResult (*)(MvContext *, MvProcessRef, double): 1, default: 0), "mv_process_set_alpha signature");
+_Static_assert(_Generic(&mv_process_tint, MvResult (*)(MvContext *, MvProcessRef, MvColor *): 1, default: 0), "mv_process_tint signature");
+_Static_assert(_Generic(&mv_process_set_tint, MvResult (*)(MvContext *, MvProcessRef, MvColor): 1, default: 0), "mv_process_set_tint signature");
+_Static_assert(_Generic(&mv_process_blend, MvResult (*)(MvContext *, MvProcessRef, MvBlend *): 1, default: 0), "mv_process_blend signature");
+_Static_assert(_Generic(&mv_process_set_blend, MvResult (*)(MvContext *, MvProcessRef, MvBlend): 1, default: 0), "mv_process_set_blend signature");
+_Static_assert(sizeof(MvBlend) == sizeof(int), "blend enum size");
+_Static_assert(MV_BLEND_ALPHA == 0 && MV_BLEND_ADD == 1 && MV_BLEND_MULTIPLY == 2, "blend enum values");
 _Static_assert(_Generic(&mv_process_tick, MvResult (*)(MvContext *): 1, default: 0), "mv_process_tick signature");
 _Static_assert(_Generic(&mv_process_count, size_t (*)(const MvContext *): 1, default: 0), "mv_process_count signature");
 _Static_assert(_Generic(&mv_process_signal, MvResult (*)(MvContext *, uint64_t, MvSignal, int): 1, default: 0), "mv_process_signal signature");
@@ -157,6 +166,21 @@ _Static_assert(_Generic(&mv_process_draw_order, MvResult (*)(MvContext *, MvProc
 int main(void) {
     if (mv_abi_version() != 2) { fputs("incompatible Malvado native ABI revision\n", stderr); return 1; }
     if (strcmp(mv_version_string(), EXPECTED_VERSION)) { fputs("incompatible Malvado native release\n", stderr); return 1; }
+    double visual_alpha = 1;
+    MvColor visual_tint = {255, 255, 255, 255};
+    MvBlend visual_blend = MV_BLEND_ALPHA;
+    MvProcessRef visual_ref = {0};
+    MvProcessId visual_id = 17;
+    MvProcessVisual visual = {1, {255, 255, 255, 255}, MV_BLEND_ALPHA};
+    if (mv_process_alpha(NULL, visual_ref, &visual_alpha) != MV_INVALID_ARGUMENT ||
+        mv_process_set_alpha(NULL, visual_ref, visual_alpha) != MV_INVALID_ARGUMENT ||
+        mv_process_tint(NULL, visual_ref, &visual_tint) != MV_INVALID_ARGUMENT ||
+        mv_process_set_tint(NULL, visual_ref, visual_tint) != MV_INVALID_ARGUMENT ||
+        mv_process_blend(NULL, visual_ref, &visual_blend) != MV_INVALID_ARGUMENT ||
+        mv_process_set_blend(NULL, visual_ref, visual_blend) != MV_INVALID_ARGUMENT ||
+        mv_process_spawn_related_with_visual(NULL, 0, 0, 0, NULL, NULL, NULL, visual,
+                                             &visual_id) != MV_INVALID_ARGUMENT || visual_id != 17)
+        return 1;
     printf("%zu %zu ", sizeof(MvCadence), _Alignof(MvCadence));
     printf("%zu ", offsetof(MvCadence, phase));
     printf("%zu %zu ", sizeof(MvRuntimeId), _Alignof(MvRuntimeId));
@@ -286,6 +310,9 @@ int main(void) {
     printf("%zu ", offsetof(MvProcessDrawInfo, z));
     printf("%zu %zu ", sizeof(MvColor), _Alignof(MvColor));
     printf("%zu %zu %zu %zu ", offsetof(MvColor, r), offsetof(MvColor, g), offsetof(MvColor, b), offsetof(MvColor, a));
+    printf("%zu %zu %zu %zu %zu ", sizeof(MvProcessVisual), _Alignof(MvProcessVisual),
+           offsetof(MvProcessVisual, alpha), offsetof(MvProcessVisual, tint),
+           offsetof(MvProcessVisual, blend));
     printf("%zu %zu ", sizeof(MvGraphic), _Alignof(MvGraphic));
     printf("%zu %zu ", offsetof(MvGraphic, shape), offsetof(MvGraphic, color));
     printf("%zu %zu %zu %zu ", sizeof(MvCameraRef), _Alignof(MvCameraRef), offsetof(MvCameraRef, runtime), offsetof(MvCameraRef, id));

@@ -83,8 +83,12 @@ int mv_window_draw_graphic(MvCollisionShape shape, MvCollisionTransform transfor
  * z/creation order. Requires an active frame and live owner-thread context.
  * Sleep hides; freeze stays visible. Invalid graph transforms skip only graphs.
  * Clip/scroll scopes compose with process camera/region and are restored.
- * Does not tick or activate processes. Return 0 for invalid context/frame or
- * snapshot allocation failure, otherwise 1. Queued image uses are flushed. */
+ * Does not tick or activate processes. Return 0 for invalid context/frame,
+ * snapshot allocation failure, or a render-scope failure, otherwise 1.
+ * Queued image uses are flushed.
+ * Raylib callers must enter with the default shader and alpha blend mode active.
+ * Process blend scopes return to those defaults; raylib has no public getters to
+ * preserve arbitrary incoming shader/factor state. */
 int mv_window_draw_process_graphics(MvContext *ctx);
 /* Draw the context's enabled FPS/stats HUD in screen coordinates. Call after
  * all scene content (including text and fades), with clip/scroll scopes closed,
@@ -96,7 +100,9 @@ int mv_window_draw_process_graphics(MvContext *ctx);
 int mv_window_draw_debug_hud(MvContext *ctx);
 /* Draw only this process's stored commands in current clip/scroll scopes.
  * Caller chooses visibility and projection. Flushes borrowed texture uses.
- * Return 0 outside a frame or for invalid/dead references, otherwise 1. */
+ * Return 0 outside a frame, for invalid/dead references or blend-scope failure,
+ * otherwise 1. Raylib callers must enter with the default shader and alpha
+ * blend mode active; arbitrary incoming shader/factor state is not preserved. */
 int mv_window_draw_process_commands(MvContext *ctx, MvProcessRef process);
 /* Maximum obstacle outlines one mv_window_draw_world call draws. The world
  * keeps every stored obstacle; the overlay stops its walk after this cap. */

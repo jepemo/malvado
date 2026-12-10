@@ -1,5 +1,8 @@
 # Simple graphic geometry
 
+For process-level alpha, tint, and blend styling, see
+[process visual properties](process-visual-properties.md).
+
 The core constructs rectangle and circle geometry without Lua, a window or a
 backend. Lua `graphics.rect` and `graphics.circle` use these same constructors.
 Dimensions must be finite and in `FLT_MIN..FLT_MAX/16`, including both limits.

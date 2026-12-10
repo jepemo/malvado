@@ -77,6 +77,11 @@ typedef enum { MV_PROCESS_RUNNING, MV_PROCESS_SLEEPING, MV_PROCESS_FROZEN } MvPr
 typedef enum { MV_END_KILLED, MV_END_RETURNED, MV_END_ERROR } MvEndReason;
 typedef enum { MV_SIGNAL_SLEEP, MV_SIGNAL_FREEZE, MV_SIGNAL_WAKEUP, MV_SIGNAL_KILL } MvSignal;
 typedef enum { MV_STEP_YIELD, MV_STEP_DONE, MV_STEP_ERROR } MvStepResult;
+typedef struct { unsigned char r, g, b, a; } MvColor;
+typedef enum { MV_BLEND_ALPHA = 0, MV_BLEND_ADD, MV_BLEND_MULTIPLY } MvBlend;
+/** Copied visual process options used to initialize a process before it is
+ * published. Alpha must be finite and in [0, 1]; blend must be a listed value. */
+typedef struct { double alpha; MvColor tint; MvBlend blend; } MvProcessVisual;
 
 /** Native diagnostic severity. A context accepts records at or above its
  * threshold. MV_DIAG_OFF disables context records. */
@@ -264,6 +269,15 @@ MvResult mv_process_angle(MvContext *ctx, MvProcessRef process, double *out);
 MvResult mv_process_set_angle(MvContext *ctx, MvProcessRef process, double angle);
 MvResult mv_process_scale(MvContext *ctx, MvProcessRef process, double *out);
 MvResult mv_process_set_scale(MvContext *ctx, MvProcessRef process, double scale);
+/* Visual properties are copied process state. Alpha is finite in [0, 1];
+ * tint is copied RGBA; blend accepts only the listed values. Defaults are
+ * alpha 1, white tint, and alpha blending. Errors preserve outputs/state. */
+MvResult mv_process_alpha(MvContext *ctx, MvProcessRef process, double *out);
+MvResult mv_process_set_alpha(MvContext *ctx, MvProcessRef process, double alpha);
+MvResult mv_process_tint(MvContext *ctx, MvProcessRef process, MvColor *out);
+MvResult mv_process_set_tint(MvContext *ctx, MvProcessRef process, MvColor tint);
+MvResult mv_process_blend(MvContext *ctx, MvProcessRef process, MvBlend *out);
+MvResult mv_process_set_blend(MvContext *ctx, MvProcessRef process, MvBlend blend);
 
 /* Gameplay math uses degrees and screen coordinates (+X right, +Y down;
  * positive angles turn clockwise). Scalar queries require finite inputs and
@@ -341,6 +355,13 @@ MvResult mv_process_spawn(MvContext *ctx, MvProcessId parent, int64_t priority,
 MvResult mv_process_spawn_related(MvContext *ctx, MvProcessId creator_id, MvProcessId owner_id,
                                   int64_t priority, MvProcessStep step,
                                   MvProcessDestroy destroy, void *user, MvProcessId *id);
+/** Spawn with copied visual state initialized before publication. Invalid visual
+ * options fail without publishing a process or taking ownership of user. */
+MvResult mv_process_spawn_related_with_visual(MvContext *ctx, MvProcessId creator_id,
+                                               MvProcessId owner_id, int64_t priority,
+                                               MvProcessStep step, MvProcessDestroy destroy,
+                                               void *user, MvProcessVisual visual,
+                                               MvProcessId *id);
 MvResult mv_process_signal(MvContext *ctx, MvProcessId id, MvSignal signal, int tree);
 MvResult mv_process_kill(MvContext *ctx, MvProcessRef ref, int *killed);
 MvResult mv_process_priority(MvContext *ctx, MvProcessId id, int64_t *priority);

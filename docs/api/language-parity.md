@@ -50,3 +50,7 @@ See [C contracts](c-contract.md), [Lua processes](lua-processes.md),
 [Rust processes](rust-processes.md), [resource lifetime](resource-lifetime.md),
 [runner timing](runner-timing.md), [shared rendering](runner-rendering.md),
 [audio maintenance](audio-maintenance.md), and [CLI contracts](../development/cli.md).
+# Process visual properties
+
+Native alpha, tint, and blend are available to C, Lua, and Rust. See the
+[shared contract and signatures](process-visual-properties.md).

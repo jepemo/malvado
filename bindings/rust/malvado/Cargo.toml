@@ -19,6 +19,16 @@ name = "catch"
 path = "examples/catch.rs"
 required-features = ["graphics"]
 
+[[example]]
+name = "visual-properties"
+path = "examples/visual-properties.rs"
+required-features = ["graphics", "assets"]
+
+[[example]]
+name = "visual-particles"
+path = "examples/visual-particles.rs"
+required-features = ["graphics", "assets"]
+
 [[test]]
 name = "window"
 path = "tests/window.rs"

@@ -74,8 +74,10 @@ Integer representation depends on the operation. Cadence, window dimensions,
 palette channels, and `rand_seed(seed)` require Lua integers. Bounds in
 `rand(min, max)`, priority, and many IDs and pixel coordinates also accept
 whole-valued floats that fit their integer range. Follow the family guide for
-each range. The existing Lua-local visual property overrides have their own
-[rendering and collision rules](process-visual-order.md#native-position-storage).
+each range. Process alpha, tint, and blend are native copied properties; see
+[process visual properties](process-visual-properties.md). Angle and size
+retain the Lua-local visual override and collision rules described in the
+[rendering and collision guide](process-visual-order.md#native-position-storage).
 
 | Quantity | Convention |
 | --- | --- |

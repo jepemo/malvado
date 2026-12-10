@@ -20,7 +20,6 @@
 extern "C" {
 #endif
 /* Copied colors and primitive graphics need no platform or resource owner. */
-typedef struct { unsigned char r, g, b, a; } MvColor;
 typedef struct { MvCollisionShape shape; MvColor color; } MvGraphic;
 /* Assign a canonical rectangle/circle with copied color. No resource retention.
  * A new process has no primitive graphic. Get always writes present on success;

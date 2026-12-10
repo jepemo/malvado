@@ -8,6 +8,9 @@ comments, and a shared README for all three languages.
 Start with the [aligned lessons](features/README.md) for startup,
 process scheduling, image loading, and window resizing.
 
+Visual lessons: [process visual properties](visual-properties/README.md) and
+[process-owned particle effects](visual-particles/README.md).
+
 The directory migration is planned, not complete. Current entry points include:
 
 - [C processes and its Lua counterpart](c/processes/README.md).

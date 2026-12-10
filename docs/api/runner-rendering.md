@@ -80,3 +80,7 @@ preparation remain language adapters over the native services.
 Shared graph/command rendering and [audio maintenance](audio-maintenance.md)
 are shared by the bindings. C and Rust call the services in their host
 loop. The Lua runner calls them during execution.
+# Process visual properties
+
+Process graph and command styling is documented in
+[process visual properties](process-visual-properties.md).

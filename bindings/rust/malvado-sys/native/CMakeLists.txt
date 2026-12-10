@@ -21,6 +21,11 @@ get_target_property(core_type Malvado::core TYPE)
 if(NOT core_type STREQUAL "STATIC_LIBRARY")
   message(FATAL_ERROR "Rust currently requires a static Malvado core SDK")
 endif()
+add_executable(version-probe version-probe.c)
+target_link_libraries(version-probe PRIVATE Malvado::core)
+target_compile_definitions(version-probe PRIVATE
+  EXPECTED_ABI_VERSION=${EXPECTED_ABI_VERSION}
+  EXPECTED_VERSION="${EXPECTED_VERSION}")
 add_executable(probe probe.c)
 target_link_libraries(probe PRIVATE Malvado::core)
 target_compile_definitions(probe PRIVATE EXPECTED_VERSION="${EXPECTED_VERSION}")

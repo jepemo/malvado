@@ -13,6 +13,8 @@
 
 ---Status string for a live or retained process handle.
 ---@alias MvProcessStatusName MvLiveProcessStatusName|"dead"
+---@alias MvBlend "alpha"|"add"|"multiply"
+---@alias MvColor integer[]
 
 ---A live process handle. The same value is `self` inside a process body.
 ---
@@ -45,6 +47,9 @@
 ---@field z number Draw order. Higher values draw later.
 ---@field angle number Rotation in degrees.
 ---@field size number Scale factor. Default 1.
+---@field alpha number Visual opacity in 0..1. Default 1.
+---@field tint MvColor Copied RGBA tint. Default opaque white.
+---@field blend MvBlend Visual blend mode. Default alpha.
 ---@field fps integer Activations per 60 eligible logical ticks (0..60). Both 0 and 60 run every tick. The initial value comes from instance fields, definition defaults, or the game default.
 ---@field graph MvGraphic|MvAnimation|MvImage|nil Graphic, animation or standalone image to draw. Set nil to clear.
 ---@field file MvGraphicLibrary|nil Library for contextual graph and animation selection.

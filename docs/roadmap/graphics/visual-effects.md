@@ -3,51 +3,77 @@
 Authoritative debug overlays are a separate future workstream in the
 [DBG2 diagnostics proposal](../tools/diagnostics.md#dbg2--visual-debug-overlay).
 
-Status: future proposal. Nothing on this page is implemented or assigned a
-release. The [roadmap promotion rule](../README.md#promotion-into-a-release) applies:
-reevaluate the API and technical design before implementation. Prefer a simpler,
-consistent solution when actual architecture and game needs justify it.
+Status: V1 is delivered in the current native implementation; V2–V6 remain
+proposals. No release is assigned. Reevaluate each phase under the
+[roadmap promotion rule](../README.md#promotion-into-a-release).
 
 ## Current boundary
 
 The engine has shared process graphs, ordered drawing commands, cameras, clips,
-scroll and retained image resources. It has no public effect chain, shader
-resource, camera render-target chain or Mode 9 material system. Existing primitive
-colors are not a process tint API. No editor is required for these proposals.
-All sketches below are provisional Lua, not runnable current examples.
+scroll and retained image resources. V1 now provides native process alpha, tint,
+and blend. There is no public effect chain, shader resource, camera render-target
+chain or Mode 9 material system. See the [visual properties lesson](../../../examples/visual-properties/README.md)
+and [process particles lesson](../../../examples/visual-particles/README.md).
+Both lessons have runnable Lua, C, and Rust versions.
 
-## V1: fundamental visual properties
+## V1: fundamental visual properties — delivered
 
-- **Goal:** change object opacity, tint and blending during play.
-- **Scope:** direct process properties, initially for supported 2D graphs.
-- **Sketch:** `self.alpha = 0.8; self.tint = "#ff8800"; self.blend = "add"`.
-  Proposed defaults are 1.0, white and `"alpha"`; consider alpha/add/multiply.
-- **Dependencies:** shared drawing and resource lifetime; define color parsing,
-  numeric ranges, invalid values and applicable graph/command representations.
-- **Acceptance:** an actor changes tint/opacity without changing its shared image;
-  another actor using that image stays unchanged. Test blend pixels, ordering,
-  cleanup and errors across C/Lua/Rust and supported backends.
-- **Deferred:** effects, lighting, a complete material API and camera composition.
-- **Questions:** color space, premultiplied alpha, propagation to commands, and
-  Mode 9 interaction with transparent sorting, lighting and material overrides.
+- **Goal/gameplay use:** change one actor's opacity, tint, or blend without
+  changing an image or graphic shared by another actor (for example, a damage
+  flash tint or ghost opacity).
+- **Sketch:** Lua `self.alpha = 0.8; self.tint = {255, 136, 0}; self.blend = "add"`;
+  C uses `mv_process_set_alpha/tint/blend`; Rust uses handle/context accessors.
+- **Dependencies:** native process state and the 2D graph/command renderer.
+- **Scope/exclusions:** copied per-process alpha, RGBA tint, and alpha/add/multiply
+  blend; no effects chain, material system, camera target, lighting, or collision
+  changes. Lua names are fields, not a new namespace.
+- **Semantics/lifetime:** alpha is finite 0..1, tint channels are 8-bit, and
+  blend has three named values. Defaults are 1, opaque white, and alpha blend.
+  State lives with the process and is initialized before publication; assignments
+  validate atomically. See [the public contract](../../api/process-visual-properties.md).
+- **Profiles/evidence:** native desktop fixtures verified OpenGL 3.3 pixel
+  output. GLES/Android and other profiles are not verified. There is no gamma
+  conversion; integer channel quantization and blend factors are specified in
+  the API guide.
+- **Acceptance:** verified native getters/setters, invalid values, readback,
+  spawn initialization, shared resource isolation, retained commands and pixels.
+  This acceptance was exercised by native desktop fixtures; broader profile
+  acceptance remains open.
+- **Open decisions:** none required for this delivered scope; broader color
+  management and 3D transparency remain future design questions.
 
 These properties describe fundamental object appearance. Avoid duplicate
 `fx.alpha` or `fx.tint` operations without a demonstrated semantic need.
 
 ## V2: a small process-effect set
 
-- **Goal:** add a useful visual transformation without exposing backend stages.
-- **Scope:** select a small measured set, such as grayscale and dissolve.
-- **Sketch:** `self.effects = { fx.grayscale(0.8), fx.dissolve(0.3) }`.
-- **Dependencies:** V1, effect capabilities, owner-thread resource cleanup and a
-  renderer experiment that measures batching, bounds and intermediate storage.
-- **Acceptance:** grayscale works on an actor; two actors share immutable effect
-  code while using independent amounts. Test invalid combinations, kill/clear,
-  rendering order, transparent edges and errors without changing collision shape.
-- **Deferred:** implementing every candidate, custom shaders and camera effects.
-- **Questions:** ordered chains versus a simpler abstraction; list replacement;
-  out-of-bounds effects; whether compatible operations can fuse without changing
-  declared order; which effects require geometry or multiple passes.
+- **Goal/use:** add reusable stylization such as grayscale for a disabled actor,
+  dissolve for a defeated enemy, and flash for damage without backend controls.
+- **Sketch/direction:** provisional `self.effects = {fx.grayscale(0.8),
+  fx.dissolve(0.3), fx.flash(color, amount)}`; C should use explicit typed
+  handles/results and Rust owned configuration, not copy Lua syntax.
+- **Dependencies:** V1 and measured renderer/resource work.
+- **Scope/exclusions:** named grayscale, dissolve, flash; process-level only.
+  Keep `outline`, `blur`, `palette`, `hologram`, distortion, dithering,
+  brightness and contrast deferred.
+- **Semantics/lifetime:** define an immutable ordered bounded list; `nil` or an
+  empty list clears it. Validate the entire candidate list before replacement,
+  reject duplicates or document whether allowed, and leave old state unchanged
+  on failure. Unsupported-feature errors must be explicit. Proposed order is
+  source → effects → tint → alpha → blend. Preserve atlas UV selection,
+  animation frame, rotation and scale; effect coordinates must be deterministic.
+- **Profiles/dependencies:** record per-profile support and resource limits.
+  Compare shader fusion with intermediate textures; fusion must preserve the
+  declared order and transparent-edge behavior.
+- **Acceptance experiment:** render fixed atlas and standalone fixtures with
+  two actors sharing immutable effect definitions but independent parameters;
+  compare pixels, command order, transparent edges, kill/clear cleanup, invalid
+  atomic replacement, and batching/time/memory against baseline.
+- **Open decisions:** effect identity and duplicate semantics, bounded list
+  capacity, parameter ranges, whether effects can expand bounds, fusion policy,
+  platform support, and whether an `mv.fx` namespace or globals conflict with
+  existing names. Review `import_globals()` collision behavior before choosing
+  any global exports. No `mv.fx` API is selected.
 
 Additional candidates are brightness, contrast, outline, wave/distortion, palette
 remapping, dithering, blur and pixelation. Inclusion here is not approval.
@@ -62,59 +88,103 @@ updates must not compile another shader unnecessarily.
 
 ## V3: custom shader resources and parameters
 
-- **Goal:** implement a game-specific effect with useful diagnostics.
-- **Scope:** a bounded custom-effect contract, not arbitrary pipeline access.
-- **Sketch:** `local h = fx.shader("effects/hologram.frag", {distortion=0.03, scanlines=0.5, speed=2}); self.effects={h}; h.distortion=0.1`.
-- **Dependencies:** V2, backend capability investigation and parameter schemas.
-  The filename is illustrative; neither language nor representation is selected.
-- **Acceptance:** two actors share compiled code but update independent parameters;
-  malformed source and wrong parameter types produce actionable errors. Test
-  partial-load failure, source release, process death and backend incompatibility.
-- **Deferred:** unrestricted shader stages, a shader language, hot reload and IDE.
-- **Questions:** GLSL versus other representations, portable profiles, compiler
-  diagnostics, uniform types/defaults, texture inputs, time sources, caching,
-  resource limits and a dedicated effect entry contract. Investigate before
-  choosing GLSL, SPIR-V or a custom language.
+- **Goal/use:** let a game author create a hologram or other game-specific
+  effect while receiving useful compile and parameter errors.
+- **Sketch/direction:** Lua idea `local h = fx.shader("effects/hologram.frag",
+  {distortion=0.03, scanlines=0.5, speed=2}); self.effects={h}`. C uses an
+  explicit shader-program resource and typed parameter calls; Rust wraps owned
+  resources and checked parameter updates.
+- **Dependencies:** V2, per-profile capability survey and declared parameter
+  schemas. The sketch is not a chosen filename or API.
+- **Scope/exclusions:** bounded fragment-effect contract, not arbitrary pipeline
+  stages, shader language, editor, hot reload, or unrestricted backend access.
+- **Semantics/lifetime:** distinguish shared compiled program from per-process
+  parameter instances. Define typed schemas, defaults, validation, texture
+  ownership, time source, cache key/invalidation, limits, debug diagnostics and
+  cleanup. Parameter edits must not recompile code.
+- **Profiles:** investigate desktop, GLES, and later WebAssembly profiles; do
+  not claim portability until tested. #19 desktop/GLES/WASM coordination is a
+  dependency to resolve.
+- **Acceptance experiment:** compile one hologram effect, share its program
+  across two actors with independent values, measure compilation/cache and draw
+  cost, test malformed source, wrong types, partial failure, process death,
+  texture release and unsupported profiles.
+- **Open decisions:** GLSL versus another representation, shader entry contract,
+  typed uniform set, texture slots, time, cache policy and backend diagnostics.
 
 ## V4: camera output effects
 
-- **Goal:** transform a complete camera output independently of object effects.
-- **Scope:** one camera render target and a small post-processing experiment.
-- **Sketch:** `camera.effects = { fx.pixelate(320,180), fx.dither(0.4), fx.vignette(0.3) }`.
-- **Dependencies:** explicit render targets, pass lifetime and viewport composition.
-- **Acceptance:** a camera's output is processed once; a selected HUD layer stays
-  crisp. Test resize, nested scopes, transparent output and target cleanup.
-- **Deferred:** bloom, grading and arbitrary multi-camera pass graphs until needed.
-- **Questions:** regions/scroll, UI participation, intermediate texture ownership,
-  multiple cameras, pass ordering and eventual Mode 9 depth buffers.
+- **Goal/use:** apply pixelation or vignette to a world camera while keeping HUD
+  and text sharp; support a low-resolution canvas or split-screen view.
+- **Sketch/direction:** provisional `camera.effects = {fx.pixelate(320, 180),
+  fx.vignette(0.3), fx.scanlines(0.2)}`. C needs explicit target ownership and
+  pass APIs; Lua should present a small camera option; Rust typed handles.
+- **Dependencies:** #32 GPU canvas precedent and #34 virtual resolution. Build
+  target/resolution infrastructure before effect consumers; settle startup and
+  resize behavior first.
+- **Scope/exclusions:** one bounded camera output experiment, not arbitrary
+  render graphs, bloom, grading, or all-camera compositing.
+- **Semantics/lifetime:** define fit, integer-fit, and stretch modes; logical
+  coordinates and inverse pointer mapping; resize/recreation; output alpha;
+  nested targets and feedback rejection; retained draw commands; HUD/text/fade
+  inclusion; multiple cameras; Mode 9 depth and overlap order. Define ownership
+  and cleanup of targets and intermediates.
+- **Profiles:** test dimensions, target formats and limits per backend; report
+  unsupported modes rather than silently changing output.
+- **Acceptance experiment:** fixed camera scene at multiple aspect ratios and
+  resize events; verify forward/inverse coordinates, integer fit, transparent
+  output, HUD separation, nested/feedback errors, command lifetime, target
+  cleanup, two-camera order, memory and frame cost.
+- **Open decisions:** camera masks, world vs screen coordinate placement,
+  retained target handle vs camera-owned target, alpha format, viewport scaling,
+  multiple camera compositing and future depth buffer behavior.
 
 ## V5: Mode 9 adaptation
 
-- **Goal:** reuse effect concepts on appropriate 3D representations.
-- **Scope:** adapt one compatible effect after Mode 9 foundations exist.
-- **Sketch:** a sprite uses `self.graph` and a model uses `self.mesh`; either may
-  select `self.effects = {fx.dissolve(0.5)}`. Resource strings are illustrative.
-- **Dependencies:** model drawing, depth/transparency contracts and material rules.
-- **Acceptance:** a dissolve works on both representations with clear capability
-  errors for unsupported effects. Preserve depth, ordering and resource cleanup.
-- **Deferred:** complete materials, lighting and skeletal animation just for effects.
-- **Questions:** graph/mesh as mutually exclusive primary visuals; graph billboards;
-  `self.material` as an optional surface override; interaction of alpha, lighting
-  and surface shaders with additional effects. Materials and effects have distinct
-  roles; no first 2D milestone requires a material framework.
+- **Goal/use:** apply a compatible dissolve to a billboard or mesh without
+  pretending 2D blend rules define 3D rendering.
+- **Sketch/direction:** `self.graph` for sprite and `self.mesh` for model with
+  typed C handles, idiomatic Lua properties, and Rust resource types.
+- **Dependencies:** reconcile this proposal with
+  [graphics modes](graphics-modes.md); require model/mesh, material, lighting,
+  and depth/sorting foundations first.
+- **Scope/exclusions:** one proven compatible effect. No complete materials,
+  lighting, skeletal animation, graph/billboard/mesh identity redesign.
+- **Semantics/lifetime:** specify alpha test vs alpha blend, depth writes/tests,
+  transparent sorting, draw order, material/effect precedence and unsupported
+  combinations. Resource ownership follows the selected mesh/material contract.
+- **Profiles:** document supported 3D renderer profiles and explicit unsupported
+  feature errors.
+- **Acceptance experiment:** compare effect and baseline on an opaque mesh and a
+  transparent billboard; verify depth, sorting, cleanup, unsupported cases and
+  pixel behavior on each claimed profile.
+- **Open decisions:** mutually exclusive graph/mesh identity, billboard behavior,
+  `self.material` override, effect/material order, sorting strategy and support
+  for transparency with depth writes.
 
 ## V6: reload and editor consumers
 
-- **Goal:** edit parameters and shader source while inspecting a running game.
-- **Scope:** evaluate shader reload independently of process-code reload.
-- **Sketch:** existing effect properties remain editable; no reload call is fixed.
-- **Dependencies:** stable runtime contracts, compiler diagnostics and an actual
-  editor/inspection use case.
-- **Acceptance:** compatible parameter values survive successful recompilation;
-  failed recompilation reports errors and preserves the last usable effect.
-- **Deferred:** Lua/Rust code reload and a general editor framework.
-- **Questions:** file watching versus explicit reload, synchronization, compatible
-  schemas and inspection of process/camera effect ownership.
+- **Goal/use:** let a developer tune effect parameters and shader source while
+  a game runs, without losing the last working effect.
+- **Sketch/direction:** keep parameter editing separate from a chosen shader
+  reload operation. C has explicit reload/result calls; Lua offers a clear
+  resource operation; Rust typed resource methods. Coordinate with
+  [live editing](../tools/live-editing.md) and [GUI plans](../tools/gui.md).
+- **Dependencies:** stable schemas, resource identity and diagnostics from V3.
+- **Scope/exclusions:** effect parameters and shader assets only; shader reload
+  is independent of process-code reload. No general editor or implicit code
+  reload.
+- **Semantics/lifetime:** define schema compatibility, value preservation,
+  synchronization, resource identity, file watching vs explicit reload,
+  successful swap, last-good rollback after failure, and ownership during swap.
+- **Profiles:** reload support depends on runtime file access and graphics
+  backend; report limitations per profile.
+- **Acceptance experiment:** edit a compatible value and shader, verify stable
+  identity and values after successful reload; then introduce compile/schema
+  errors and verify diagnostics plus last-good rendering. Test explicit and
+  watching modes, concurrent render safety, release and rollback.
+- **Open decisions:** who owns file watching, editor/runtime protocol, schema
+  migration rules, synchronization point and reload signaling.
 
 C will use explicit handles, typed parameters and results. Rust will use safe
 owned resources and idiomatic configuration. Neither binding must emulate Lua

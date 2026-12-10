@@ -1,5 +1,8 @@
 # Process visual depth and order
 
+For native process alpha, tint, and blend behavior, see
+[process visual properties](process-visual-properties.md).
+
 Each native process owns a finite `z`, initially zero. Larger values draw later.
 Equal values use creation-ID order. Scheduler priority is separate and does not
 change visual depth. Native C, Lua rendering and Rust queries share this state.

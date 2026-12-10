@@ -1647,6 +1647,24 @@ set_process_property(lua_State *L, LuaSelf *self, const char *name, int value)
         luaL_error(L, "cannot set process position");
 }
 
+static MvColor check_color(lua_State *L, int index);
+static void push_color(lua_State *L, MvColor color);
+
+static MvBlend
+check_process_blend(lua_State *L, int index)
+{
+    if (lua_isnil(L, index)) return MV_BLEND_ALPHA;
+    if (lua_type(L, index) != LUA_TSTRING)
+        luaL_error(L, "blend must be 'alpha', 'add', 'multiply', or nil");
+    size_t length;
+    const char *value = lua_tolstring(L, index, &length);
+    if (length == 5 && memcmp(value, "alpha", 5) == 0) return MV_BLEND_ALPHA;
+    if (length == 3 && memcmp(value, "add", 3) == 0) return MV_BLEND_ADD;
+    if (length == 8 && memcmp(value, "multiply", 8) == 0) return MV_BLEND_MULTIPLY;
+    luaL_error(L, "blend must be 'alpha', 'add', 'multiply', or nil");
+    return MV_BLEND_ALPHA;
+}
+
 /* The shared method table is the __index closure's private upvalue. */
 static int
 push_process_method(lua_State *L)
@@ -1725,6 +1743,28 @@ self_index(lua_State *L)
         refresh_process_transform(L, self, -1);
         raw_option(L, -1, key);
         if (lua_isnil(L, -1)) lua_pushinteger(L, !strcmp(key, "size") ? 1 : 0);
+        return 1;
+    }
+    if (key && !strcmp(key, "alpha")) {
+        double value;
+        if (mv_process_alpha(engine.context, self->reference, &value) != MV_OK)
+            return luaL_error(L, "process is no longer alive");
+        lua_pushnumber(L, value);
+        return 1;
+    }
+    if (key && !strcmp(key, "tint")) {
+        MvColor value;
+        if (mv_process_tint(engine.context, self->reference, &value) != MV_OK)
+            return luaL_error(L, "process is no longer alive");
+        push_color(L, value);
+        return 1;
+    }
+    if (key && !strcmp(key, "blend")) {
+        MvBlend value;
+        if (mv_process_blend(engine.context, self->reference, &value) != MV_OK)
+            return luaL_error(L, "process is no longer alive");
+        lua_pushstring(L, value == MV_BLEND_ADD ? "add" :
+                          value == MV_BLEND_MULTIPLY ? "multiply" : "alpha");
         return 1;
     }
     if (key && strcmp(key, "z") == 0) {
@@ -1997,6 +2037,30 @@ self_newindex(lua_State *L)
     if (key && (!strcmp(key, "x") || !strcmp(key, "y") ||
                 !strcmp(key, "angle") || !strcmp(key, "size")))
         set_process_property(L, self, key, 3);
+    if (key && !strcmp(key, "alpha")) {
+        double value = 1;
+        if (!lua_isnil(L, 3)) {
+            if (lua_type(L, 3) != LUA_TNUMBER || !isfinite(lua_tonumber(L, 3)) ||
+                lua_tonumber(L, 3) < 0 || lua_tonumber(L, 3) > 1)
+                return luaL_error(L, "alpha must be a number in 0..1 or nil");
+            value = lua_tonumber(L, 3);
+        }
+        if (mv_process_set_alpha(engine.context, self->reference, value) != MV_OK)
+            return luaL_error(L, "cannot set process alpha");
+        return 0;
+    }
+    if (key && !strcmp(key, "tint")) {
+        MvColor color = lua_isnil(L, 3) ? (MvColor){255,255,255,255} : check_color(L, 3);
+        if (mv_process_set_tint(engine.context, self->reference, color) != MV_OK)
+            return luaL_error(L, "cannot set process tint");
+        return 0;
+    }
+    if (key && !strcmp(key, "blend")) {
+        MvBlend blend = check_process_blend(L, 3);
+        if (mv_process_set_blend(engine.context, self->reference, blend) != MV_OK)
+            return luaL_error(L, "cannot set process blend");
+        return 0;
+    }
     if (key && !strcmp(key, "camera"))
         set_process_camera(L, self, 3);
     if (key && (!strcmp(key, "region") || !strcmp(key, "scroll")))
@@ -2085,6 +2149,9 @@ typedef struct {
     ProcessCollider collider;
     MvCollisionTransform transform;
     double z;
+    double alpha;
+    MvColor tint;
+    MvBlend blend;
     MvCameraRef selection;
     MvCameraViewport viewport;
     LuaScroll offset;
@@ -2134,6 +2201,21 @@ prepare_spawn(lua_State *L)
     draft->transform = (MvCollisionTransform){spawn_number(L, "x", 0), spawn_number(L, "y", 0),
         spawn_number(L, "angle", 0), spawn_number(L, "size", 1)};
     draft->z = spawn_number(L, "z", 0);
+    raw_option(L, 2, "alpha");
+    if (lua_isnil(L, -1)) draft->alpha = 1;
+    else {
+        if (lua_type(L, -1) != LUA_TNUMBER || !isfinite(lua_tonumber(L, -1)) ||
+            lua_tonumber(L, -1) < 0 || lua_tonumber(L, -1) > 1)
+            return luaL_error(L, "alpha must be a number in 0..1");
+        draft->alpha = lua_tonumber(L, -1);
+    }
+    lua_pop(L, 1);
+    raw_option(L, 2, "tint");
+    draft->tint = lua_isnil(L, -1) ? (MvColor){255,255,255,255} : check_color(L, -1);
+    lua_pop(L, 1);
+    raw_option(L, 2, "blend");
+    draft->blend = check_process_blend(L, -1);
+    lua_pop(L, 1);
 
     /* Finalizers during Lua allocation can close the selected camera. */
     raw_option(L, 2, "camera");
@@ -2161,6 +2243,9 @@ prepare_native_spawn(MvContext *ctx, MvProcessRef ref, void *data)
     (void)mv_process_set_position(ctx, ref, t.x, t.y);
     (void)mv_process_set_angle(ctx, ref, t.angle);
     (void)mv_process_set_scale(ctx, ref, t.scale);
+    (void)mv_process_set_alpha(ctx, ref, draft->alpha);
+    (void)mv_process_set_tint(ctx, ref, draft->tint);
+    (void)mv_process_set_blend(ctx, ref, draft->blend);
     (void)mv_process_set_z(ctx, ref, draft->z);
     MvResult result = apply_process_graph(ctx, ref, &draft->graph, 1);
     if (result == MV_OK)

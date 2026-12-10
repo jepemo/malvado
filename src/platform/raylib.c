@@ -110,6 +110,20 @@ text_input_clear(void)
 static int drawing_active, clip_active, scroll_active;
 static MvCameraViewport current_clip;
 static float current_scroll_x, current_scroll_y;
+typedef struct {
+    MvColor tint;
+    double alpha;
+    MvBlend blend;
+} ProcessDrawStyle;
+static ProcessDrawStyle process_draw_style = {{255, 255, 255, 255}, 1, MV_BLEND_ALPHA};
+static int process_draw_style_active;
+static Shader multiply_shader;
+static int multiply_shader_attempted;
+#ifdef MV_VISUAL_TEST_HOOKS
+static int test_multiply_shader_failure;
+static unsigned test_multiply_shader_attempt_count, test_multiply_shader_unload_count;
+static int test_multiply_shader_fell_back;
+#endif
 static uint64_t window_end_calls, live_images, live_fonts, live_sound_samples;
 static uint64_t live_music_streams, live_sound_instances;
 static int backend_log_configured;
@@ -693,6 +707,10 @@ int mv_window_open_options(const MvWindowOptions *options)
 #ifndef MV_DESKTOP_GLFW
     if (mode != MV_WINDOW_MODE_WINDOWED) return 0;
 #endif
+    process_draw_style = (ProcessDrawStyle){{255, 255, 255, 255}, 1, MV_BLEND_ALPHA};
+    process_draw_style_active = 0;
+    multiply_shader = (Shader){0};
+    multiply_shader_attempted = 0;
     text_input_clear();
 #ifdef __ANDROID__
     if (!mv_android_window_wait_surface()) return 0;
@@ -1089,6 +1107,8 @@ void mv_window_close(void)
     mv_android_window_detach();
 #endif
     if (IsWindowReady()) {
+        if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault())
+            UnloadShader(multiply_shader);
 #ifdef MV_DESKTOP_GLFW
         owned_window = NULL;
         window_restore_pending = 0;
@@ -1102,6 +1122,10 @@ void mv_window_close(void)
     drawing_active = 0;
     clip_active = 0;
     scroll_active = 0;
+    process_draw_style = (ProcessDrawStyle){{255, 255, 255, 255}, 1, MV_BLEND_ALPHA};
+    process_draw_style_active = 0;
+    multiply_shader = (Shader){0};
+    multiply_shader_attempted = 0;
     text_input_clear();
 }
 int mv_window_should_close(void)
@@ -1495,11 +1519,14 @@ mv_font_text_height(const MvFont *font, const char *text, int size)
     return (int)ceilf(height);
 }
 
+static MvColor process_tint_color(MvColor color);
+
 int
 mv_font_draw(const MvFont *font, const char *text, int x, int y, int size, MvColor color)
 {
     if (!font || !text || !IsWindowReady() || size < 1 || size > 1024)
         return 0;
+    color = process_tint_color(color);
     DrawTextEx(font->font, text, (Vector2){(float)x, (float)y}, (float)size, size / 10.0f,
                (Color){color.r, color.g, color.b, color.a});
     return 1;
@@ -1540,12 +1567,182 @@ static int
 draw_selected_graph(MvGraphic graphic, const MvImageGraphic *image,
                     MvCollisionTransform transform)
 {
-    if (!image)
-        return mv_window_draw_graphic(graphic.shape, transform, graphic.color);
+    if (!image) {
+        return mv_window_draw_graphic(graphic.shape, transform,
+                                      process_tint_color(graphic.color));
+    }
     MvImageTransform visual = {(float)transform.x, (float)transform.y,
         (float)image->pivot_x, (float)image->pivot_y,
         (float)transform.scale, (float)transform.angle};
     return mv_image_draw_region(image->image, image->region, visual);
+}
+
+static uint8_t
+process_tint_channel(uint8_t channel, uint8_t tint)
+{
+    return (uint8_t)((channel * tint + 127) / 255);
+}
+
+static MvColor
+process_tint_color(MvColor color)
+{
+    if (!process_draw_style_active)
+        return color;
+    color.r = process_tint_channel(color.r, process_draw_style.tint.r);
+    color.g = process_tint_channel(color.g, process_draw_style.tint.g);
+    color.b = process_tint_channel(color.b, process_draw_style.tint.b);
+    double alpha = (double)color.a * process_draw_style.tint.a * process_draw_style.alpha / 255.0;
+    color.a = (uint8_t)(alpha + 0.5);
+    return color;
+}
+
+static int
+process_multiply_shader_valid(void)
+{
+    return IsShaderValid(multiply_shader) && multiply_shader.id != rlGetShaderIdDefault() &&
+           multiply_shader.locs != rlGetShaderLocsDefault();
+}
+
+static int
+process_custom_blend_profile_supported(void)
+{
+    /* raylib 6.2 compiles rlSetBlendMode/factor changes only for the GL 3.3
+     * and GLES2 backends. Its GL 4.3 default shaders still use GLSL 330, but
+     * that backend cannot apply these custom factors through the rlgl API. */
+    switch (rlGetVersion()) {
+    case RL_OPENGL_33:
+    case RL_OPENGL_ES_20:
+    case RL_OPENGL_ES_30:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int
+process_multiply_shader_ensure(void)
+{
+    if (multiply_shader_attempted)
+        return process_multiply_shader_valid();
+    multiply_shader_attempted = 1;
+    const char *fragment = NULL;
+    switch (rlGetVersion()) {
+    case RL_OPENGL_33:
+    case RL_OPENGL_43: /* raylib's OpenGL 4.3 default shaders also use GLSL 330. */
+        fragment = "#version 330\nin vec2 fragTexCoord; in vec4 fragColor;"
+            "uniform sampler2D texture0; out vec4 finalColor;"
+            "void main(){ vec4 c=texture(texture0,fragTexCoord)*fragColor;"
+            "finalColor=vec4(c.rgb*c.a,c.a); }";
+        break;
+    case RL_OPENGL_ES_20:
+        fragment = "#version 100\nprecision mediump float; varying vec2 fragTexCoord;"
+            "varying vec4 fragColor; uniform sampler2D texture0;"
+            "void main(){ vec4 c=texture2D(texture0,fragTexCoord)*fragColor;"
+            "gl_FragColor=vec4(c.rgb*c.a,c.a); }";
+        break;
+    case RL_OPENGL_ES_30:
+        fragment = "#version 300 es\nprecision mediump float; in vec2 fragTexCoord;"
+            "in vec4 fragColor; uniform sampler2D texture0; out vec4 finalColor;"
+            "void main(){ vec4 c=texture(texture0,fragTexCoord)*fragColor;"
+            "finalColor=vec4(c.rgb*c.a,c.a); }";
+        break;
+    default:
+        TraceLog(LOG_ERROR, "Process multiply blend is unsupported by raylib GL profile %d",
+                 rlGetVersion());
+        return 0;
+    }
+#ifdef MV_VISUAL_TEST_HOOKS
+    ++test_multiply_shader_attempt_count;
+    /* The default vertex shader uses a mat4 uniform with this name. */
+    if (test_multiply_shader_failure && rlGetVersion() == RL_OPENGL_33)
+        fragment = "#version 330\nuniform vec4 mvp; out vec4 finalColor;"
+                   "void main(){ finalColor=mvp; }";
+#endif
+    multiply_shader = LoadShaderFromMemory(NULL, fragment);
+#ifdef MV_VISUAL_TEST_HOOKS
+    test_multiply_shader_fell_back = multiply_shader.id == rlGetShaderIdDefault() &&
+                                   multiply_shader.locs == rlGetShaderLocsDefault();
+#endif
+    if (process_multiply_shader_valid())
+        return 1;
+    /* raylib can return its default shader after custom shader link failure.
+     * Do not unload that shared object. Failed id-0 loads own their loc array. */
+    if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault()) {
+        UnloadShader(multiply_shader);
+#ifdef MV_VISUAL_TEST_HOOKS
+        ++test_multiply_shader_unload_count;
+#endif
+    }
+    multiply_shader = (Shader){0};
+    TraceLog(LOG_ERROR, "Process multiply blend shader is unavailable; process draw skipped");
+    return 0;
+}
+
+#ifdef MV_VISUAL_TEST_HOOKS
+void
+malvado_test_multiply_shader_failure(int enabled)
+{
+    test_multiply_shader_failure = enabled != 0;
+    test_multiply_shader_attempt_count = 0;
+    test_multiply_shader_unload_count = 0;
+    test_multiply_shader_fell_back = 0;
+}
+
+unsigned malvado_test_multiply_shader_attempts(void)
+{
+    return test_multiply_shader_attempt_count;
+}
+
+unsigned malvado_test_multiply_shader_unloads(void)
+{
+    return test_multiply_shader_unload_count;
+}
+
+int malvado_test_multiply_shader_fallback(void)
+{
+    return test_multiply_shader_fell_back;
+}
+#endif
+
+/* Callers must enter process passes with raylib's default shader and alpha
+ * blend mode active. Process scopes return to those defaults; raylib exposes
+ * no public getters to preserve arbitrary incoming shader/factor state. */
+static int
+process_blend_begin(MvBlend blend)
+{
+    if (blend == MV_BLEND_ALPHA)
+        return 1;
+    if (!process_custom_blend_profile_supported()) {
+        TraceLog(LOG_ERROR, "Process blend mode %d is unsupported by raylib GL profile %d",
+                 blend, rlGetVersion());
+        return 0;
+    }
+    if (blend == MV_BLEND_MULTIPLY && !process_multiply_shader_ensure())
+        return 0;
+    mv_window_flush();
+    int src_rgb = RL_SRC_ALPHA;
+    int dst_rgb = blend == MV_BLEND_ADD ? RL_ONE : RL_ONE_MINUS_SRC_ALPHA;
+    if (blend == MV_BLEND_MULTIPLY)
+        src_rgb = RL_DST_COLOR;
+    rlSetBlendFactorsSeparate(src_rgb, dst_rgb, RL_SRC_ALPHA,
+        RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+    rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE);
+    if (blend == MV_BLEND_MULTIPLY)
+        BeginShaderMode(multiply_shader);
+    return 1;
+}
+
+static void
+process_blend_end(MvBlend blend)
+{
+    if (blend == MV_BLEND_ALPHA)
+        return;
+    if (blend == MV_BLEND_MULTIPLY && !process_multiply_shader_valid())
+        return;
+    if (blend == MV_BLEND_MULTIPLY)
+        EndShaderMode();
+    mv_window_flush();
+    rlSetBlendMode(RL_BLEND_ALPHA);
 }
 
 static void
@@ -1567,18 +1764,23 @@ static void
 draw_stored_command(const MvStoredDraw *command, void *user)
 {
     (void)user;
+    MvColor color = process_tint_color(command->color);
     switch (command->kind) {
     case MV_STORED_BOX:
         (void)mv_window_draw_box(command->x, command->y, command->width,
-            command->height, command->filled, command->color);
+            command->height, command->filled, color);
         break;
     case MV_STORED_CIRCLE:
         (void)mv_window_draw_circle(command->x, command->y, command->radius,
-            command->filled, command->color);
+            command->filled, color);
         break;
     case MV_STORED_LINE:
-        draw_stored_line(command);
+    {
+        MvStoredDraw tinted = *command;
+        tinted.color = color;
+        draw_stored_line(&tinted);
         break;
+    }
     case MV_STORED_TEXT:
         malvado_draw_stored_text(command);
         break;
@@ -1588,24 +1790,52 @@ draw_stored_command(const MvStoredDraw *command, void *user)
     }
 }
 
-int
-mv_window_draw_process_commands(MvContext *ctx, MvProcessRef process)
+static int
+visit_process_commands(MvContext *ctx, MvProcessRef process)
 {
-    if (!drawing_active) return 0;
     MvResult result = malvado_process_draw_visit(ctx, process, draw_stored_command, NULL);
+    /* Complete queued texture uses before command-owned resources can be
+     * released and before the enclosing process blend scope changes. */
     mv_window_flush();
     return result == MV_OK;
 }
 
-static void
+int
+mv_window_draw_process_commands(MvContext *ctx, MvProcessRef process)
+{
+    if (!drawing_active) return 0;
+    ProcessDrawStyle saved_style = process_draw_style;
+    int saved_active = process_draw_style_active;
+    if (mv_process_tint(ctx, process, &process_draw_style.tint) != MV_OK ||
+        mv_process_alpha(ctx, process, &process_draw_style.alpha) != MV_OK ||
+        mv_process_blend(ctx, process, &process_draw_style.blend) != MV_OK) {
+        process_draw_style = saved_style;
+        process_draw_style_active = saved_active;
+        return 0;
+    }
+    process_draw_style_active = 1;
+    if (!process_blend_begin(process_draw_style.blend)) {
+        process_draw_style = saved_style;
+        process_draw_style_active = saved_active;
+        return 0;
+    }
+    int result = visit_process_commands(ctx, process);
+    process_blend_end(process_draw_style.blend);
+    process_draw_style = saved_style;
+    process_draw_style_active = saved_active;
+    return result;
+}
+
+static int
 draw_projected_commands(MvContext *ctx, MvProcessRef process, double x, double y)
 {
-    if (x == 0 && y == 0) {
-        (void)mv_window_draw_process_commands(ctx, process);
-    } else if (mv_window_scroll_begin((float)-x, (float)-y)) {
-        (void)mv_window_draw_process_commands(ctx, process);
-        (void)mv_window_scroll_end();
-    }
+    if (x == 0 && y == 0)
+        return visit_process_commands(ctx, process);
+    if (!mv_window_scroll_begin((float)-x, (float)-y))
+        return 0;
+    int drawn = visit_process_commands(ctx, process);
+    int restored = mv_window_scroll_end();
+    return drawn && restored;
 }
 
 typedef struct {
@@ -1902,10 +2132,13 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
     (void)mv_debug_config(ctx, &debug);
     DebugGraph *graphs = NULL;
     size_t graph_count = 0;
+    int render_success = 1;
     if ((debug & (MV_DEBUG_BOUNDS | MV_DEBUG_PIVOTS)) && total && total <= SIZE_MAX / sizeof(*graphs))
         graphs = malloc(total * sizeof(*graphs));
-    if (saved_scroll) (void)mv_window_scroll_end();
-    if (saved_clip) (void)mv_window_clip_end();
+    if (saved_scroll && !mv_window_scroll_end())
+        render_success = 0;
+    if (saved_clip && !mv_window_clip_end())
+        render_success = 0;
     for (size_t i = 0; i < total; ++i) {
         MvProcessRef ref;
         MvGraphic graphic = {0};
@@ -1926,20 +2159,58 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
             mv_process_angle(ctx, ref, &transform.angle) != MV_OK ||
             mv_process_scale(ctx, ref, &transform.scale) != MV_OK)
             continue;
+        ProcessDrawStyle saved_style = process_draw_style;
+        int saved_style_active = process_draw_style_active;
+        if (mv_process_tint(ctx, ref, &process_draw_style.tint) != MV_OK ||
+            mv_process_alpha(ctx, ref, &process_draw_style.alpha) != MV_OK ||
+            mv_process_blend(ctx, ref, &process_draw_style.blend) != MV_OK) {
+            process_draw_style = saved_style;
+            process_draw_style_active = saved_style_active;
+            continue;
+        }
+        process_draw_style_active = 1;
+        size_t command_count = 0;
+        if (mv_process_draw_count(ctx, ref, &command_count) != MV_OK) {
+            render_success = 0;
+            process_draw_style = saved_style;
+            process_draw_style_active = saved_style_active;
+            continue;
+        }
         /* Preserve the primitive world-coordinate limit before projection;
          * camera/scroll cancellation must not make invalid input drawable. */
         int draw_graph = graph_enabled && (present || has_image) && fabs(transform.x) <= FLT_MAX / 16 &&
                          fabs(transform.y) <= FLT_MAX / 16;
         ProcessRenderView view;
-        if (!process_render_view(ctx, ref, frame, &view) || !begin_process_view(view))
+        if (!process_render_view(ctx, ref, frame, &view)) {
+            process_draw_style = saved_style;
+            process_draw_style_active = saved_style_active;
             continue;
+        }
+        if (!begin_process_view(view)) {
+            render_success = 0;
+            process_draw_style = saved_style;
+            process_draw_style_active = saved_style_active;
+            continue;
+        }
         transform.x += view.x;
         transform.y += view.y;
         const MvImageGraphic *selected_image = has_image ? &image : NULL;
-        if (draw_graph && draw_selected_graph(graphic, selected_image, transform) && graphs)
+        /* Individually valid offsets can exceed the scroll limit when added. */
+        int draw_commands = command_count && isfinite(view.x) && isfinite(view.y) &&
+                            fabs(view.x) <= FLT_MAX / 16 && fabs(view.y) <= FLT_MAX / 16;
+        int scope_needed = draw_graph || draw_commands;
+        int process_scope = !scope_needed || process_blend_begin(process_draw_style.blend);
+        if (!process_scope)
+            render_success = 0;
+        if (draw_graph && process_scope && draw_selected_graph(graphic, selected_image, transform) && graphs)
             graphs[graph_count++] = debug_graph(view, graphic, selected_image, transform, debug);
-        draw_projected_commands(ctx, ref, view.x, view.y);
-        if (view.scissor) (void)mv_window_clip_end();
+        if (draw_commands && process_scope && !draw_projected_commands(ctx, ref, view.x, view.y))
+            render_success = 0;
+        if (scope_needed && process_scope) process_blend_end(process_draw_style.blend);
+        if (view.scissor && !mv_window_clip_end())
+            render_success = 0;
+        process_draw_style = saved_style;
+        process_draw_style_active = saved_style_active;
     }
     /* No preparation callbacks or retained commands run in the overlay pass. */
     for (size_t i = 0; i < graph_count; ++i) draw_debug_graph(graphs[i], debug);
@@ -1947,10 +2218,12 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
     if (debug & (MV_DEBUG_COLLIDERS | MV_DEBUG_PROCESS_IDS)) draw_debug_live(ctx, frame, debug);
     /* Complete queued texture uses before returning to the host. */
     mv_window_flush();
-    if (saved_clip) (void)mv_window_clip_begin(clip.x, clip.y, clip.width, clip.height);
-    if (saved_scroll) (void)mv_window_scroll_begin(scroll_x, scroll_y);
+    if (saved_clip && !mv_window_clip_begin(clip.x, clip.y, clip.width, clip.height))
+        render_success = 0;
+    if (saved_scroll && !mv_window_scroll_begin(scroll_x, scroll_y))
+        render_success = 0;
     free(items);
-    return 1;
+    return render_success;
 }
 
 int
@@ -2039,6 +2312,7 @@ mv_window_draw_filled_circle(float x, float y, float radius, MvColor color)
 
 void mv_window_draw_text(const char *text, int x, int y, int size, MvColor c)
 {
+    c = process_tint_color(c);
     DrawText(text, x, y, size, (Color){c.r, c.g, c.b, c.a});
 }
 
@@ -2186,7 +2460,9 @@ mv_image_draw_region(const MvImage *image, MvImageRegion region, MvImageTransfor
     Rectangle destination = {transform.x, transform.y,
                              region.width * transform.scale, region.height * transform.scale};
     Vector2 pivot = {transform.pivot_x * transform.scale, transform.pivot_y * transform.scale};
-    DrawTexturePro(image->texture, source, destination, pivot, transform.rotation, WHITE);
+    MvColor tint = process_tint_color((MvColor){255, 255, 255, 255});
+    DrawTexturePro(image->texture, source, destination, pivot, transform.rotation,
+                   (Color){tint.r, tint.g, tint.b, tint.a});
     return 1;
 }
 void mv_window_flush(void) { rlDrawRenderBatchActive(); }
