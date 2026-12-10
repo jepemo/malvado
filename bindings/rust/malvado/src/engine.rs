@@ -672,6 +672,22 @@ pub struct SpawnOptions {
     pub fps: Option<u32>,
     pub attached: bool,
     pub type_id: u64,
+    /// Visual opacity in the closed interval 0..=1. Defaults to 1.
+    pub alpha: f64,
+    /// Copied RGBA tint. Defaults to opaque white.
+    pub tint: crate::graphic::Color,
+    /// Blend operation. Defaults to alpha blending.
+    pub blend: Blend,
+}
+
+/// Process blend operation used by native visual-property accessors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Blend {
+    #[default]
+    Alpha = 0,
+    Add = 1,
+    Multiply = 2,
 }
 impl Default for SpawnOptions {
     fn default() -> Self {
@@ -680,6 +696,9 @@ impl Default for SpawnOptions {
             fps: None,
             attached: true,
             type_id: 0,
+            alpha: 1.0,
+            tint: crate::graphic::Color::rgb(255, 255, 255),
+            blend: Blend::Alpha,
         }
     }
 }
@@ -975,6 +994,51 @@ impl Handle {
             sys::mv_process_set_scale(self.inner.runtime.live()?, self.inner.reference, value)
         })
     }
+    pub fn alpha(&self) -> Result<f64, Error> {
+        let mut value = 0.0;
+        result(unsafe {
+            sys::mv_process_alpha(self.inner.runtime.live()?, self.inner.reference, &mut value)
+        })?;
+        Ok(value)
+    }
+    pub fn set_alpha(&self, value: f64) -> Result<(), Error> {
+        result(unsafe {
+            sys::mv_process_set_alpha(self.inner.runtime.live()?, self.inner.reference, value)
+        })
+    }
+    pub fn tint(&self) -> Result<crate::graphic::Color, Error> {
+        let mut value = crate::graphic::Color::default();
+        result(unsafe {
+            sys::mv_process_tint(self.inner.runtime.live()?, self.inner.reference, &mut value)
+        })?;
+        Ok(value)
+    }
+    pub fn set_tint(&self, value: crate::graphic::Color) -> Result<(), Error> {
+        result(unsafe {
+            sys::mv_process_set_tint(self.inner.runtime.live()?, self.inner.reference, value)
+        })
+    }
+    pub fn blend(&self) -> Result<Blend, Error> {
+        let mut value = 0;
+        result(unsafe {
+            sys::mv_process_blend(self.inner.runtime.live()?, self.inner.reference, &mut value)
+        })?;
+        match value {
+            0 => Ok(Blend::Alpha),
+            1 => Ok(Blend::Add),
+            2 => Ok(Blend::Multiply),
+            other => Err(Error::UnexpectedNative(other)),
+        }
+    }
+    pub fn set_blend(&self, value: Blend) -> Result<(), Error> {
+        result(unsafe {
+            sys::mv_process_set_blend(
+                self.inner.runtime.live()?,
+                self.inner.reference,
+                value as i32,
+            )
+        })
+    }
     pub fn z(&self) -> Result<f64, Error> {
         let mut z = 0.0;
         // SAFETY: checked owner-thread runtime, immutable identity and output.
@@ -1130,6 +1194,30 @@ impl ProcessContext {
 
     pub fn set_scale(&self, value: f64) -> Result<(), Error> {
         self.current.set_scale(value)
+    }
+
+    pub fn alpha(&self) -> Result<f64, Error> {
+        self.current.alpha()
+    }
+
+    pub fn set_alpha(&self, value: f64) -> Result<(), Error> {
+        self.current.set_alpha(value)
+    }
+
+    pub fn tint(&self) -> Result<crate::graphic::Color, Error> {
+        self.current.tint()
+    }
+
+    pub fn set_tint(&self, value: crate::graphic::Color) -> Result<(), Error> {
+        self.current.set_tint(value)
+    }
+
+    pub fn blend(&self) -> Result<Blend, Error> {
+        self.current.blend()
+    }
+
+    pub fn set_blend(&self, value: Blend) -> Result<(), Error> {
+        self.current.set_blend(value)
     }
 
     /// Simulation seconds since the previous activation. The first poll is zero.
@@ -1301,6 +1389,9 @@ where
     F: FnOnce(ProcessContext) -> Fut + 'static,
     Fut: Future<Output = Result<(), Error>> + 'static,
 {
+    if !options.alpha.is_finite() || !(0.0..=1.0).contains(&options.alpha) {
+        return Err(Error::InvalidArgument);
+    }
     let fps = options.fps.unwrap_or_else(|| runtime.default_fps.get());
     validate_fps(fps)?;
     let ctx = runtime.live()?;
@@ -1318,7 +1409,7 @@ where
     let mut id = 0;
     // SAFETY: the allocation remains stable; spawn never invokes the callbacks.
     let code = unsafe {
-        sys::mv_process_spawn_related(
+        sys::mv_process_spawn_related_with_visual(
             ctx,
             creator,
             owner,
@@ -1326,6 +1417,11 @@ where
             Some(step),
             Some(destroy),
             user.cast(),
+            sys::MvProcessVisual {
+                alpha: options.alpha,
+                tint: options.tint,
+                blend: options.blend as i32,
+            },
             &mut id,
         )
     };

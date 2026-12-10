@@ -24,6 +24,7 @@
 #include <float.h>
 #include "raylib.h"
 #include <assert.h>
+#include <stdlib.h>
 
 static MvStepResult step(MvContext *ctx, MvProcessId id, void *user)
 {
@@ -40,6 +41,39 @@ static void pixel(int x, int y, int r, int g)
     Color color = GetImageColor(image, x * image.width / GetScreenWidth(), y * image.height / GetScreenHeight());
     UnloadImage(image);
     assert(color.r == r && color.g == g);
+}
+static Color pixel_color(int x, int y)
+{
+    mv_window_flush();
+    Image image = LoadImageFromScreen();
+    assert(image.data);
+    Color color = GetImageColor(image, x * image.width / GetScreenWidth(),
+                                y * image.height / GetScreenHeight());
+    UnloadImage(image);
+    return color;
+}
+static void assert_rgb(Color actual, int r, int g, int b)
+{
+    assert(abs((int)actual.r - r) <= 4);
+    assert(abs((int)actual.g - g) <= 4);
+    assert(abs((int)actual.b - b) <= 4);
+}
+static void assert_red_text(int x, int y, int width, int height)
+{
+    mv_window_flush();
+    Image image = LoadImageFromScreen();
+    assert(image.data);
+    int sx = image.width / GetScreenWidth(), sy = image.height / GetScreenHeight();
+    int found = 0;
+    for (int py = y * sy; py < (y + height) * sy; ++py) {
+        for (int px = x * sx; px < (x + width) * sx; ++px) {
+            Color color = GetImageColor(image, px, py);
+            assert(color.g == 0 && color.b == 0);
+            if (color.r) found = 1;
+        }
+    }
+    UnloadImage(image);
+    assert(found);
 }
 static void released(void *data) { ++*(int *)data; }
 
@@ -268,6 +302,136 @@ static void debug_overlay_checks(void)
     mv_context_destroy(ctx);
 }
 
+static void process_visual_draw_checks(void)
+{
+    MvContext *ctx = mv_context_create(60, 2);
+    assert(ctx);
+    MvProcessId id;
+    MvProcessRef ref;
+    assert(mv_process_spawn(ctx, 0, 0, step, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_ref_create(ctx, id, &ref) == MV_OK);
+    assert(mv_process_set_position(ctx, ref, 12, 12) == MV_OK);
+    MvGraphic graphic = {.color = {200, 100, 50, 128}};
+    assert(mv_graphic_rect(8, 8, 0, &graphic.shape));
+    assert(mv_process_graphic_set(ctx, ref, graphic) == MV_OK);
+    assert(mv_process_set_tint(ctx, ref, (MvColor){128, 255, 128, 255}) == MV_OK);
+    assert(mv_process_set_alpha(ctx, ref, .5) == MV_OK);
+    const int expected[][3] = {{55, 85, 96}, {65, 105, 126}, {34, 67, 93}};
+    for (int blend = MV_BLEND_ALPHA; blend <= MV_BLEND_MULTIPLY; ++blend) {
+        assert(mv_process_set_blend(ctx, ref, (MvBlend)blend) == MV_OK);
+        mv_window_begin((MvColor){40, 80, 120, 255});
+        assert(mv_window_draw_process_graphics(ctx));
+        assert_rgb(pixel_color(12, 12), expected[blend][0], expected[blend][1], expected[blend][2]);
+        mv_window_end();
+    }
+    assert(mv_process_signal(ctx, id, MV_SIGNAL_FREEZE, 0) == MV_OK);
+    assert(mv_process_set_tint(ctx, ref, (MvColor){255, 128, 255, 255}) == MV_OK);
+    assert(mv_process_set_alpha(ctx, ref, 1) == MV_OK);
+    assert(mv_process_set_blend(ctx, ref, MV_BLEND_ADD) == MV_OK);
+    mv_window_begin((MvColor){40, 80, 120, 255});
+    assert(mv_window_draw_process_graphics(ctx));
+    assert_rgb(pixel_color(12, 12), 140, 105, 145); /* Frozen process uses live style. */
+    mv_window_end();
+    assert(mv_process_signal(ctx, id, MV_SIGNAL_SLEEP, 0) == MV_OK);
+    mv_window_begin((MvColor){40, 80, 120, 255});
+    assert(mv_window_draw_process_graphics(ctx));
+    assert_rgb(pixel_color(12, 12), 40, 80, 120);
+    mv_window_end();
+    assert(mv_process_signal(ctx, id, MV_SIGNAL_WAKEUP, 0) == MV_OK);
+    assert(mv_process_set_tint(ctx, ref, (MvColor){128, 255, 128, 255}) == MV_OK);
+    assert(mv_process_set_alpha(ctx, ref, .5) == MV_OK);
+    MvGraphic boundary = graphic;
+    boundary.color = (MvColor){255, 255, 255, 1};
+    assert(mv_process_graphic_set(ctx, ref, boundary) == MV_OK);
+    assert(mv_process_set_tint(ctx, ref, (MvColor){255, 255, 255, 128}) == MV_OK);
+    assert(mv_process_set_alpha(ctx, ref, .5) == MV_OK);
+    assert(mv_process_set_blend(ctx, ref, MV_BLEND_ALPHA) == MV_OK);
+    mv_window_begin((MvColor){0, 0, 0, 255});
+    assert(mv_window_draw_process_graphics(ctx));
+    assert_rgb(pixel_color(12, 12), 0, 0, 0); /* Combined alpha rounds to zero. */
+    mv_window_end();
+    assert(mv_process_graphic_set(ctx, ref, graphic) == MV_OK);
+    assert(mv_process_set_tint(ctx, ref, (MvColor){128, 255, 128, 255}) == MV_OK);
+    assert(mv_process_set_alpha(ctx, ref, 0) == MV_OK);
+    for (int blend = MV_BLEND_ALPHA; blend <= MV_BLEND_MULTIPLY; ++blend) {
+        assert(mv_process_set_blend(ctx, ref, (MvBlend)blend) == MV_OK);
+        mv_window_begin((MvColor){40, 80, 120, 255});
+        assert(mv_window_draw_process_graphics(ctx));
+        assert_rgb(pixel_color(12, 12), 40, 80, 120);
+        mv_window_end();
+    }
+    assert(mv_process_set_alpha(ctx, ref, .5) == MV_OK);
+    assert(mv_process_set_blend(ctx, ref, MV_BLEND_MULTIPLY) == MV_OK);
+    mv_window_begin((MvColor){40, 80, 120, 255});
+    assert(mv_window_clip_begin(8, 8, 25, 25));
+    assert(mv_window_scroll_begin(2, 1));
+    assert(mv_window_draw_process_graphics(ctx));
+    assert_rgb(pixel_color(10, 11), expected[MV_BLEND_MULTIPLY][0],
+               expected[MV_BLEND_MULTIPLY][1], expected[MV_BLEND_MULTIPLY][2]);
+    assert(mv_window_draw_box(50, 50, 2, 2, 1, (MvColor){255, 0, 0, 255}));
+    assert_rgb(pixel_color(50, 50), 40, 80, 120); /* Caller scopes were restored. */
+    assert(mv_window_scroll_end());
+    assert(mv_window_clip_end());
+    assert(mv_window_draw_box(50, 50, 2, 2, 1, (MvColor){255, 0, 0, 255}));
+    assert_rgb(pixel_color(50, 50), 255, 0, 0); /* Blend state returned to default. */
+    mv_window_end();
+    /* The direct retained-command entry point applies the same visual scope. */
+    assert(mv_process_draw_box(ctx, ref, 12, 12, 8, 8, 1,
+                               (MvColor){200, 100, 50, 128}) == MV_OK);
+    for (int blend = MV_BLEND_ALPHA; blend <= MV_BLEND_MULTIPLY; ++blend) {
+        assert(mv_process_set_blend(ctx, ref, (MvBlend)blend) == MV_OK);
+        mv_window_begin((MvColor){40, 80, 120, 255});
+        assert(mv_window_draw_process_commands(ctx, ref));
+        assert_rgb(pixel_color(12, 12), expected[blend][0], expected[blend][1], expected[blend][2]);
+        mv_window_end();
+    }
+    assert(mv_process_draw_clear(ctx, ref) == MV_OK);
+    assert(mv_process_set_tint(ctx, ref, (MvColor){255, 0, 0, 255}) == MV_OK);
+    assert(mv_process_set_alpha(ctx, ref, 1) == MV_OK);
+    assert(mv_process_set_blend(ctx, ref, MV_BLEND_ALPHA) == MV_OK);
+    assert(mv_process_draw_text(ctx, ref, "STYLE", 4, 40, 12,
+                                (MvColor){255, 255, 255, 255}) == MV_OK);
+    mv_window_begin((MvColor){0, 0, 0, 255});
+    assert(mv_window_draw_process_commands(ctx, ref));
+    assert_red_text(4, 40, 40, 14);
+    mv_window_end();
+    assert(mv_process_draw_clear(ctx, ref) == MV_OK);
+    const uint8_t texels[] = {240, 20, 70, 0, 200, 100, 50, 128};
+    MvImage *image = mv_image_from_rgba(2, 1, texels, sizeof(texels));
+    assert(image);
+    assert(mv_process_image_set(ctx, ref, (MvImageGraphic){.image = image,
+        .region = {0, 0, 2, 1}, .pivot_x = 0, .pivot_y = 0}) == MV_OK);
+    mv_image_destroy(image);
+    assert(mv_process_set_position(ctx, ref, 20, 20) == MV_OK);
+    assert(mv_process_set_tint(ctx, ref, (MvColor){255, 255, 255, 255}) == MV_OK);
+    assert(mv_process_set_alpha(ctx, ref, 1) == MV_OK);
+    assert(mv_process_set_blend(ctx, ref, MV_BLEND_MULTIPLY) == MV_OK);
+    mv_window_begin((MvColor){40, 80, 120, 255});
+    assert(mv_window_draw_process_graphics(ctx));
+    assert_rgb(pixel_color(20, 20), 40, 80, 120); /* Transparent texel is a no-op. */
+    assert_rgb(pixel_color(21, 20), 36, 56, 72);
+    mv_window_end();
+    assert(mv_process_set_alpha(ctx, ref, 0) == MV_OK);
+    mv_window_begin((MvColor){40, 80, 120, 255});
+    assert(mv_window_draw_process_graphics(ctx));
+    assert_rgb(pixel_color(21, 20), 40, 80, 120);
+    mv_window_end();
+    const uint8_t command_pixel[] = {200, 100, 50, 128};
+    image = mv_image_from_rgba(1, 1, command_pixel, sizeof(command_pixel));
+    assert(image);
+    assert(mv_process_draw_image_region(ctx, ref, image, (MvImageRegion){0, 0, 1, 1},
+        (MvImageTransform){30, 30, 0, 0, 4, 0}) == MV_OK);
+    mv_image_destroy(image);
+    assert(mv_process_set_tint(ctx, ref, (MvColor){128, 255, 128, 255}) == MV_OK);
+    assert(mv_process_set_alpha(ctx, ref, 1) == MV_OK);
+    mv_window_begin((MvColor){40, 80, 120, 255});
+    assert(mv_window_draw_process_commands(ctx, ref));
+    assert_rgb(pixel_color(31, 31), 28, 56, 66);
+    mv_window_end();
+    assert(mv_process_draw_clear(ctx, ref) == MV_OK);
+    mv_context_destroy(ctx);
+}
+
 int main(void)
 {
     MvContext *empty = mv_context_create(60, 4);
@@ -364,6 +528,7 @@ int main(void)
     command_checks(ctx, refs[0]);
     mv_context_destroy(ctx);
     debug_overlay_checks();
+    process_visual_draw_checks();
     mv_window_close();
     return 0;
 }

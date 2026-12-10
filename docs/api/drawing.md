@@ -1,5 +1,8 @@
 # Draw 2D shapes
 
+Process graphs and retained commands also support native process-level
+[alpha, tint, and blend properties](process-visual-properties.md).
+
 Use immediate drawing for shapes that a process calculates each time it runs.
 Use a [reusable graphic](#process-graphics) when a shape should follow a
 process's position, rotation, and scale.

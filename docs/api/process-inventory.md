@@ -7,12 +7,12 @@ This is the process and startup baseline from alpha.5. It is an input to the com
 | Native version discovery | `mv_abi_version`, `mv_version_string` | C SDK queries used for [native ABI and release checks](rust-support.md). |
 | Game asset paths | `mv_context_create_with_game_dir`, `mv_context_game_dir`, `mv_set_assets_dir`, `mv_get_assets_dir`, `mv_resolve_asset_path` | `mv.set_assets_dir`, `mv.get_assets_dir`, and the declarative `assets_dir` field |
 | Runtime and start | `mv_context_create`, `mv_context_create_with_game_info`, `mv_context_create_with_game_dir_and_info`, `mv_game_info`, `mv_context_destroy`, `mv_context_runtime_id`, `mv_context_advance`, `mv_context_ticks`, `mv_context_dropped_seconds` | `game_info()`, `mv.game_info()`, `mv.game.info()`; a returned game table or `mv.start()` |
-| Process creation | `mv_process_spawn`, `mv_process_spawn_related` | `mv.process`, `mv.process.define`, `mv.process.spawn` |
+| Process creation | `mv_process_spawn`, `mv_process_spawn_related`, `mv_process_spawn_related_with_visual` | `mv.process`, `mv.process.define`, `mv.process.spawn`; Rust visual options initialize before process publication. |
 | Identity and lifetime | `mv_process_ref_create`, `mv_process_ref_resolve`, `mv_process_handle_create`, `mv_process_handle_snapshot`, `mv_process_handle_destroy` | Canonical process handles; dead handles retain identity, status, and reason |
 | State and control | `mv_process_status`, `mv_process_count`, `mv_process_priority`, `mv_process_set_priority`, `mv_process_set_type`, `mv_process_signal`, `mv_process_kill` | `status`, `alive`, `get_priority`, `set_priority`, `signal`, `kill` |
 | Queries and trees | `mv_process_find`, `mv_process_children`, `mv_process_descendants`, `mv_process_creation_children`, `mv_process_creation_descendants`, `mv_process_signal_creation_tree` | `find`, `children`, `descendants`, `signal_tree`, `kill_tree` |
 | Native position | `mv_process_position`, `mv_process_set_position` | `self.x`, `self.y`; shared numeric position, Lua-derived colliders and graph rendering. |
-| Visual angle/scale | `mv_process_angle`, `mv_process_set_angle`, `mv_process_scale`, `mv_process_set_scale` | `self.angle`, `self.size`; shared finite values, local invalid overrides. |
+| Visual properties | `mv_process_angle`, `mv_process_set_angle`, `mv_process_scale`, `mv_process_set_scale`, `mv_process_alpha`, `mv_process_set_alpha`, `mv_process_tint`, `mv_process_set_tint`, `mv_process_blend`, `mv_process_set_blend` | `self.angle`, `self.size`, `self.alpha`, `self.tint`, `self.blend`; copied process state shared with native hosts. See [visual property contract](process-visual-properties.md). |
 | Gameplay math and movement | `mv_lerp`, `mv_inverse_lerp`, `mv_clamp`, `mv_wrap`, `mv_remap`, `mv_approach`, `mv_normalize_angle`, `mv_lerp_angle`, `mv_angle_difference`, `mv_angle_towards`, `mv_displacement`, `mv_distance`, `mv_angle_between`, `mv_direction`, `mv_process_advance`, `mv_process_move`, `mv_process_move_towards`, `mv_process_turn`, `mv_process_turn_towards` | `mv.math` has 11 scalar/angle functions; `mv.process` has 8 point/movement functions and supported process methods. See [gameplay math](gameplay-math.md). |
 | Visual order | `mv_process_z`, `mv_process_set_z`, `mv_process_draw_order` | `self.z`; shared native renderer order |
 | Inspection | `mv_process_info`, `mv_process_snapshot`, `mv_process_lineage_snapshot`, `mv_process_inspection_snapshot`, `mv_process_inspection_capture` | `snapshot` |
@@ -40,6 +40,7 @@ The check detects missing or extra type names, not changes to fields or semantic
 | `MvResult` | C result codes; Lua operations generally report errors or return `nil` as documented per operation. |
 | `MvProcessId`, `MvRuntimeId`, `MvProcessRef`, `MvProcessHandle` | C identity and handle types. Lua uses process handles and exposes IDs and snapshot runtime identity. |
 | `MvProcessStatus`, `MvEndReason`, `MvSignal` | C enums. Lua exposes status and reason strings, plus `STATUS_*` and `SIGNAL_*` string constants. |
+| `MvColor`, `MvBlend`, `MvProcessVisual` | Copied RGBA tint and alpha/add/multiply blend mode. `MvProcessVisual` is the C spawn draft for atomic initial visual state. |
 | `MvStepResult`, `MvProcessStep`, `MvProcessDestroy` | Native callback result and callbacks; Lua uses process coroutines and Lua cleanup. |
 | `MvProcessDrawInfo`, `MvProcessInfo`, `MvProcessHandleInfo`, `MvLineageInfo`, `MvInspectionHeader` | Copied C inspection values. Lua exposes process handles and snapshot tables, not these structs. |
 | `MvMessageType`, `MvMessage` | Native message tags and values. Lua exchanges primitive values and binary strings with C; Lua-only objects stay in the VM. |
@@ -53,6 +54,7 @@ The check detects missing or extra type names, not changes to fields or semantic
 | --- | --- | --- |
 | `MvResult` | `MV_OK`, `MV_INVALID_ARGUMENT`, `MV_OVERFLOW`, `MV_NOT_FOUND`, `MV_OUT_OF_MEMORY`, `MV_BUSY`, `MV_PROCESS_ERROR`, `MV_QUEUE_FULL`, `MV_QUEUE_EMPTY`, `MV_BUFFER_TOO_SMALL` | Lua uses operation-specific errors or results; it does not expose these C codes. |
 | `MvProcessStatus` | `MV_PROCESS_RUNNING`, `MV_PROCESS_SLEEPING`, `MV_PROCESS_FROZEN` | Lua uses `running`, `sleeping`, and `frozen` strings; a dead handle reports `dead`. |
+| `MvBlend` | `MV_BLEND_ALPHA`, `MV_BLEND_ADD`, `MV_BLEND_MULTIPLY` | Lua uses `alpha`, `add`, and `multiply`; nil resets to alpha blend. |
 | `MvEndReason` | `MV_END_KILLED`, `MV_END_RETURNED`, `MV_END_ERROR` | A dead Lua handle reports `killed`, `returned`, or `error`. |
 | `MvSignal` | `MV_SIGNAL_SLEEP`, `MV_SIGNAL_FREEZE`, `MV_SIGNAL_WAKEUP`, `MV_SIGNAL_KILL` | Lua uses matching signal strings and `SIGNAL_*` string constants. |
 | `MvStepResult` | `MV_STEP_YIELD`, `MV_STEP_DONE`, `MV_STEP_ERROR` | C callback results have no direct Lua enum; Lua yields, returns, or raises an error. |

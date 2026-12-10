@@ -76,7 +76,7 @@ mod task;
 pub mod window;
 
 pub use engine::{
-    Game, GameInfo, Handle, LineageEntry, PointTarget, ProcessContext, Relation, Snapshot,
+    Blend, Game, GameInfo, Handle, LineageEntry, PointTarget, ProcessContext, Relation, Snapshot,
     SpawnOptions,
 };
 pub use resource::Resource;
@@ -205,7 +205,7 @@ pub mod prelude {
     #[cfg(feature = "graphics")]
     pub use crate::window::{Key, MouseButton, PadAxis, PadButton};
     pub use crate::{
-        DebugConfig, DebugPatch, Error, Game, Handle, ProcessContext, Signal, SpawnOptions,
+        Blend, DebugConfig, DebugPatch, Error, Game, Handle, ProcessContext, Signal, SpawnOptions,
         graphic::{BLACK, BLUE, CYAN, Color, GREEN, ORANGE, RED, WHITE, circle, rect},
     };
 }

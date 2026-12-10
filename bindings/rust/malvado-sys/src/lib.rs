@@ -8,7 +8,8 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 pub const MV_TEXT_ALIGN_LEFT: c_int = 0;
 pub const MV_TEXT_ALIGN_CENTER: c_int = 1;
 pub const MV_TEXT_ALIGN_RIGHT: c_int = 2;
-pub const MV_ABI_VERSION: u32 = 2;
+mod abi_version;
+pub use abi_version::MV_ABI_VERSION;
 pub const MV_DEBUG_FPS: u32 = 1 << 0;
 pub const MV_DEBUG_STATS: u32 = 1 << 1;
 pub const MV_DEBUG_COLLIDERS: u32 = 1 << 2;
@@ -421,6 +422,17 @@ unsafe extern "C" {
         user: *mut c_void,
         out: *mut u64,
     ) -> c_int;
+    pub fn mv_process_spawn_related_with_visual(
+        ctx: *mut MvContext,
+        creator: u64,
+        owner: u64,
+        priority: i64,
+        step: MvProcessStep,
+        destroy: MvProcessDestroy,
+        user: *mut c_void,
+        visual: MvProcessVisual,
+        out: *mut u64,
+    ) -> c_int;
     pub fn mv_process_find(
         ctx: *mut MvContext,
         type_id: u64,
@@ -533,6 +545,13 @@ pub struct MvColor {
     pub g: u8,
     pub b: u8,
     pub a: u8,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvProcessVisual {
+    pub alpha: f64,
+    pub tint: MvColor,
+    pub blend: c_int,
 }
 impl MvColor {
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
@@ -769,6 +788,11 @@ const _: () = {
         offset_of!(MvColor, g),
         offset_of!(MvColor, b),
         offset_of!(MvColor, a),
+        size_of::<MvProcessVisual>(),
+        align_of::<MvProcessVisual>(),
+        offset_of!(MvProcessVisual, alpha),
+        offset_of!(MvProcessVisual, tint),
+        offset_of!(MvProcessVisual, blend),
         size_of::<MvGraphic>(),
         align_of::<MvGraphic>(),
         offset_of!(MvGraphic, shape),
@@ -1145,6 +1169,13 @@ unsafe extern "C" {
     pub fn mv_process_set_angle(ctx: *mut MvContext, process: MvProcessRef, value: f64) -> c_int;
     pub fn mv_process_scale(ctx: *mut MvContext, process: MvProcessRef, out: *mut f64) -> c_int;
     pub fn mv_process_set_scale(ctx: *mut MvContext, process: MvProcessRef, value: f64) -> c_int;
+    pub fn mv_process_alpha(ctx: *mut MvContext, process: MvProcessRef, out: *mut f64) -> c_int;
+    pub fn mv_process_set_alpha(ctx: *mut MvContext, process: MvProcessRef, value: f64) -> c_int;
+    pub fn mv_process_tint(ctx: *mut MvContext, process: MvProcessRef, out: *mut MvColor) -> c_int;
+    pub fn mv_process_set_tint(ctx: *mut MvContext, process: MvProcessRef, value: MvColor)
+    -> c_int;
+    pub fn mv_process_blend(ctx: *mut MvContext, process: MvProcessRef, out: *mut c_int) -> c_int;
+    pub fn mv_process_set_blend(ctx: *mut MvContext, process: MvProcessRef, value: c_int) -> c_int;
     pub fn mv_process_z(ctx: *mut MvContext, process: MvProcessRef, out: *mut f64) -> c_int;
     pub fn mv_process_set_z(ctx: *mut MvContext, process: MvProcessRef, z: f64) -> c_int;
     pub fn mv_process_draw_order(

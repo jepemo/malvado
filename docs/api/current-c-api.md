@@ -178,7 +178,9 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_message_release`
 - `mv_normalize_angle`
 - `mv_process_advance`
+- `mv_process_alpha`
 - `mv_process_angle`
+- `mv_process_blend`
 - `mv_process_children`
 - `mv_process_count`
 - `mv_process_creation_children`
@@ -204,10 +206,13 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_process_ref_resolve`
 - `mv_process_scale`
 - `mv_process_send`
+- `mv_process_set_alpha`
 - `mv_process_set_angle`
+- `mv_process_set_blend`
 - `mv_process_set_position`
 - `mv_process_set_priority`
 - `mv_process_set_scale`
+- `mv_process_set_tint`
 - `mv_process_set_type`
 - `mv_process_set_z`
 - `mv_process_signal`
@@ -215,8 +220,10 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_process_snapshot`
 - `mv_process_spawn`
 - `mv_process_spawn_related`
+- `mv_process_spawn_related_with_visual`
 - `mv_process_status`
 - `mv_process_tick`
+- `mv_process_tint`
 - `mv_process_turn`
 - `mv_process_turn_towards`
 - `mv_process_z`

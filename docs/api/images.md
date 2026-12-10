@@ -1,5 +1,8 @@
 # Draw a PNG image
 
+Automatic process images use the process's native
+[alpha, tint, and blend properties](process-visual-properties.md).
+
 You can load a PNG image after you open a window. By default, drawing uses the full image at its original size and places its top-left corner at the given position.
 
 ## Lua

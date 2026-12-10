@@ -7,9 +7,11 @@ from pathlib import Path
 import shutil
 import shlex
 import subprocess
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build-rust"
+VERSION = tomllib.loads((ROOT / "bindings/rust/Cargo.toml").read_text())["workspace"]["package"]["version"]
 
 
 def run(*args, env=None, cwd=ROOT, timeout=None):
@@ -58,6 +60,13 @@ def diagnostics(prefix):
         archive.unlink()
         run("ar", "rcs", str(archive), str(fake / "version.o"))
         reject_sdk(label, fake, expected)
+    source.write_text('#include <stdint.h>\n'
+                      f'uint32_t mv_abi_version(void) {{ return {2}; }}\n'
+                      f'const char *mv_version_string(void) {{ return "{VERSION}"; }}\n')
+    run(*compiler, "-c", str(source), "-o", str(fake / "version.o"))
+    archive.unlink()
+    run("ar", "rcs", str(archive), str(fake / "version.o"))
+    reject_sdk("missing visual symbols", fake, "mv_process_spawn_related_with_visual")
     drift = WORK / "header drift sdk"
     if drift.exists():
         shutil.rmtree(drift)

@@ -63,10 +63,12 @@ The full overload lists and conditions remain in the linked inventory.
 | Network/debug/services | NET_*/socket operations, DEBUG, ads/IAP; FLIC/CD-ROM historical services | Low-priority research; portability, service ownership, obsolete formats and credentials need justification. |
 | Raw memory/cryptography | ALLOC/CALLOC/REALLOC/FREE, MEM_*, CRYPT_* | Usually language/established-library responsibilities; no unsafe pointer API selected for Lua/Rust. |
 
-Additional modern candidates include [live property editing, asset reload, flat scenes and reconciliation](../tools/live-editing.md), plus fundamental alpha/tint/blend properties,
-process/camera effects, named point queries, explicit spatial links, bounded 3D
-resources and editor consumers. Their provisional APIs are in the linked feature
-proposals, not in the historical export inventory.
+Additional modern candidates include [live property editing, asset reload, flat scenes and reconciliation](../tools/live-editing.md), plus process/camera effects,
+named point queries, explicit spatial links, bounded 3D resources and editor
+consumers. Native process alpha/tint/blend is now documented in the
+[current API guide](../../api/process-visual-properties.md); later effect and
+camera proposals remain in [visual effects](../graphics/visual-effects.md).
+These are not historical export inventory entries.
 
 ## Per-call evaluation and promotion
 

@@ -3,6 +3,10 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+#[path = "src/abi_version.rs"]
+mod abi_version;
+const EXPECTED_ABI_VERSION: u32 = abi_version::MV_ABI_VERSION;
+
 fn run(command: &mut Command) -> Output {
     let output = command
         .output()
@@ -25,6 +29,20 @@ fn probe_output(probe: PathBuf, android: bool) -> Output {
         run(Command::new(runner).arg(probe))
     } else {
         run(&mut Command::new(probe))
+    }
+}
+
+fn probe_executable(output: &Path, config: &str, windows: bool, name: &str) -> PathBuf {
+    let executable = if windows {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    let direct = output.join(&executable);
+    if direct.exists() {
+        direct
+    } else {
+        output.join(config).join(executable)
     }
 }
 
@@ -204,7 +222,8 @@ fn main() {
         .arg(format!(
             "-DEXPECTED_VERSION={}",
             env::var("CARGO_PKG_VERSION").unwrap()
-        ));
+        ))
+        .arg(format!("-DEXPECTED_ABI_VERSION={EXPECTED_ABI_VERSION}"));
     if let Some(abi) = android_abi {
         let ndk = PathBuf::from(
             env::var_os("MALVADO_ANDROID_NDK")
@@ -239,6 +258,15 @@ fn main() {
         .arg("--build")
         .arg(&output)
         .arg("--clean-first")
+        .arg("--target")
+        .arg("version-probe")
+        .arg("--config")
+        .arg(config));
+    let version_probe = probe_executable(&output, config, windows, "version-probe");
+    probe_output(version_probe, android);
+    run(Command::new("cmake")
+        .arg("--build")
+        .arg(&output)
         .arg("--config")
         .arg(config));
     let library = std::fs::read_to_string(output.join("native-library.txt")).unwrap();
@@ -257,16 +285,7 @@ fn main() {
         "unsupported core archive name"
     );
     // Execute only the ABI/release queries before accepting the library.
-    let probe = if output
-        .join(if windows { "probe.exe" } else { "probe" })
-        .exists()
-    {
-        output.join(if windows { "probe.exe" } else { "probe" })
-    } else {
-        output
-            .join(config)
-            .join(if windows { "probe.exe" } else { "probe" })
-    };
+    let probe = probe_executable(&output, config, windows, "probe");
     let layout = probe_output(probe, android);
     let values: Vec<usize> = String::from_utf8(layout.stdout)
         .unwrap()
