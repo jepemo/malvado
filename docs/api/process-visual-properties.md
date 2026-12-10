@@ -28,6 +28,14 @@ Invalid types, values, names, and attempts to write these fields in a dead
 handle raise an error without changing the prior value. Reads return the stored
 value; tint reads return a fresh mutable RGBA table.
 
+### Migration
+
+Lua `alpha`, `tint`, and `blend` are now reserved native process properties.
+Code that used one of those names for unrelated custom data must rename that
+field in process defaults, spawn options, and handle accesses. For example,
+rename a gameplay field from `alpha` to `effect_alpha`. The `effects` name
+is still available for custom data.
+
 The properties are native process fields, not Lua-only overrides. Process
 creation copies them before the process becomes visible. A process handle can
 read them after spawn; like other live process fields, writes are only valid
@@ -128,3 +136,8 @@ let actor = game.spawn_with(SpawnOptions {
 
 Rust spawn validation rejects non-finite or out-of-range alpha before invoking
 the process factory. Native errors preserve the same state and lifetime rules.
+Adding these fields to `SpawnOptions` means exhaustive struct literals must now
+set `alpha`, `tint`, and `blend`. Use `..SpawnOptions::default()` for values
+that should keep their defaults.
+
+This Rust source change does not change the layout of any existing C type.

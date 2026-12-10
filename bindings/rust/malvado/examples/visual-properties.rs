@@ -7,26 +7,19 @@ use malvado::{
 };
 use std::{path::Path, rc::Rc};
 
-fn actor(p: ProcessContext) -> impl std::future::Future<Output = Result<(), Error>> {
-    async move {
-        p.set_position(55.0, 90.0)?;
-        loop {
-            p.frame().await;
-        }
+async fn actor(p: ProcessContext) -> Result<(), Error> {
+    p.set_position(55.0, 90.0)?;
+    loop {
+        p.frame().await;
     }
 }
 
-fn controller(
-    p: ProcessContext,
-    actor: malvado::Handle,
-) -> impl std::future::Future<Output = Result<(), Error>> {
-    async move {
+async fn controller(p: ProcessContext, actor: malvado::Handle) -> Result<(), Error> {
+    p.frame().await;
+    p.signal(&actor, Signal::Freeze)?;
+    actor.set_alpha(0.25)?;
+    loop {
         p.frame().await;
-        p.signal(&actor, Signal::Freeze)?;
-        actor.set_alpha(0.25)?;
-        loop {
-            p.frame().await;
-        }
     }
 }
 

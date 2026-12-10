@@ -119,6 +119,11 @@ static ProcessDrawStyle process_draw_style = {{255, 255, 255, 255}, 1, MV_BLEND_
 static int process_draw_style_active;
 static Shader multiply_shader;
 static int multiply_shader_attempted;
+#ifdef MV_VISUAL_TEST_HOOKS
+static int test_multiply_shader_failure;
+static unsigned test_multiply_shader_attempt_count, test_multiply_shader_unload_count;
+static int test_multiply_shader_fell_back;
+#endif
 static uint64_t window_end_calls, live_images, live_fonts, live_sound_samples;
 static uint64_t live_music_streams, live_sound_instances;
 static int backend_log_configured;
@@ -702,6 +707,10 @@ int mv_window_open_options(const MvWindowOptions *options)
 #ifndef MV_DESKTOP_GLFW
     if (mode != MV_WINDOW_MODE_WINDOWED) return 0;
 #endif
+    process_draw_style = (ProcessDrawStyle){{255, 255, 255, 255}, 1, MV_BLEND_ALPHA};
+    process_draw_style_active = 0;
+    multiply_shader = (Shader){0};
+    multiply_shader_attempted = 0;
     text_input_clear();
 #ifdef __ANDROID__
     if (!mv_android_window_wait_surface()) return 0;
@@ -1100,8 +1109,6 @@ void mv_window_close(void)
     if (IsWindowReady()) {
         if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault())
             UnloadShader(multiply_shader);
-        multiply_shader = (Shader){0};
-        multiply_shader_attempted = 0;
 #ifdef MV_DESKTOP_GLFW
         owned_window = NULL;
         window_restore_pending = 0;
@@ -1115,6 +1122,10 @@ void mv_window_close(void)
     drawing_active = 0;
     clip_active = 0;
     scroll_active = 0;
+    process_draw_style = (ProcessDrawStyle){{255, 255, 255, 255}, 1, MV_BLEND_ALPHA};
+    process_draw_style_active = 0;
+    multiply_shader = (Shader){0};
+    multiply_shader_attempted = 0;
     text_input_clear();
 }
 int mv_window_should_close(void)
@@ -1640,17 +1651,58 @@ process_multiply_shader_ensure(void)
                  rlGetVersion());
         return 0;
     }
+#ifdef MV_VISUAL_TEST_HOOKS
+    ++test_multiply_shader_attempt_count;
+    /* The default vertex shader uses a mat4 uniform with this name. */
+    if (test_multiply_shader_failure && rlGetVersion() == RL_OPENGL_33)
+        fragment = "#version 330\nuniform vec4 mvp; out vec4 finalColor;"
+                   "void main(){ finalColor=mvp; }";
+#endif
     multiply_shader = LoadShaderFromMemory(NULL, fragment);
+#ifdef MV_VISUAL_TEST_HOOKS
+    test_multiply_shader_fell_back = multiply_shader.id == rlGetShaderIdDefault() &&
+                                   multiply_shader.locs == rlGetShaderLocsDefault();
+#endif
     if (process_multiply_shader_valid())
         return 1;
     /* raylib can return its default shader after custom shader link failure.
      * Do not unload that shared object. Failed id-0 loads own their loc array. */
-    if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault())
+    if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault()) {
         UnloadShader(multiply_shader);
+#ifdef MV_VISUAL_TEST_HOOKS
+        ++test_multiply_shader_unload_count;
+#endif
+    }
     multiply_shader = (Shader){0};
     TraceLog(LOG_ERROR, "Process multiply blend shader is unavailable; process draw skipped");
     return 0;
 }
+
+#ifdef MV_VISUAL_TEST_HOOKS
+void
+malvado_test_multiply_shader_failure(int enabled)
+{
+    test_multiply_shader_failure = enabled != 0;
+    test_multiply_shader_attempt_count = 0;
+    test_multiply_shader_unload_count = 0;
+    test_multiply_shader_fell_back = 0;
+}
+
+unsigned malvado_test_multiply_shader_attempts(void)
+{
+    return test_multiply_shader_attempt_count;
+}
+
+unsigned malvado_test_multiply_shader_unloads(void)
+{
+    return test_multiply_shader_unload_count;
+}
+
+int malvado_test_multiply_shader_fallback(void)
+{
+    return test_multiply_shader_fell_back;
+}
+#endif
 
 /* Callers must enter process passes with raylib's default shader and alpha
  * blend mode active. Process scopes return to those defaults; raylib exposes
@@ -1780,7 +1832,7 @@ draw_projected_commands(MvContext *ctx, MvProcessRef process, double x, double y
     if (x == 0 && y == 0)
         return visit_process_commands(ctx, process);
     if (!mv_window_scroll_begin((float)-x, (float)-y))
-        return 1;
+        return 0;
     int drawn = visit_process_commands(ctx, process);
     int restored = mv_window_scroll_end();
     return drawn && restored;
@@ -2129,7 +2181,13 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
         int draw_graph = graph_enabled && (present || has_image) && fabs(transform.x) <= FLT_MAX / 16 &&
                          fabs(transform.y) <= FLT_MAX / 16;
         ProcessRenderView view;
-        if (!process_render_view(ctx, ref, frame, &view) || !begin_process_view(view)) {
+        if (!process_render_view(ctx, ref, frame, &view)) {
+            process_draw_style = saved_style;
+            process_draw_style_active = saved_style_active;
+            continue;
+        }
+        if (!begin_process_view(view)) {
+            render_success = 0;
             process_draw_style = saved_style;
             process_draw_style_active = saved_style_active;
             continue;
@@ -2137,13 +2195,16 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
         transform.x += view.x;
         transform.y += view.y;
         const MvImageGraphic *selected_image = has_image ? &image : NULL;
-        int scope_needed = draw_graph || command_count != 0;
+        /* Individually valid offsets can exceed the scroll limit when added. */
+        int draw_commands = command_count && isfinite(view.x) && isfinite(view.y) &&
+                            fabs(view.x) <= FLT_MAX / 16 && fabs(view.y) <= FLT_MAX / 16;
+        int scope_needed = draw_graph || draw_commands;
         int process_scope = !scope_needed || process_blend_begin(process_draw_style.blend);
         if (!process_scope)
             render_success = 0;
         if (draw_graph && process_scope && draw_selected_graph(graphic, selected_image, transform) && graphs)
             graphs[graph_count++] = debug_graph(view, graphic, selected_image, transform, debug);
-        if (command_count && process_scope && !draw_projected_commands(ctx, ref, view.x, view.y))
+        if (draw_commands && process_scope && !draw_projected_commands(ctx, ref, view.x, view.y))
             render_success = 0;
         if (scope_needed && process_scope) process_blend_end(process_draw_style.blend);
         if (view.scissor && !mv_window_clip_end())

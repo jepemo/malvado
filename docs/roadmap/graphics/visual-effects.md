@@ -14,7 +14,7 @@ scroll and retained image resources. V1 now provides native process alpha, tint,
 and blend. There is no public effect chain, shader resource, camera render-target
 chain or Mode 9 material system. See the [visual properties lesson](../../../examples/visual-properties/README.md)
 and [process particles lesson](../../../examples/visual-particles/README.md).
-Both currently have Lua versions; aligned C and Rust versions remain incomplete.
+Both lessons have runnable Lua, C, and Rust versions.
 
 ## V1: fundamental visual properties — delivered
 
