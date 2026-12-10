@@ -7,6 +7,7 @@ downloads and versioned documentation.
 
 | Version | Published (UTC) | Status | Upgrade |
 | --- | --- | --- | --- |
+| [2.3.0](docs/changelog/2.3.0.md) | 2026-12-10 | Stable | — |
 | [2.2.0](docs/changelog/2.2.0.md) | 2026-12-04 | Stable | — |
 | [2.1.0](docs/changelog/2.1.0.md) | 2026-11-25 | Stable | [Breaking changes](docs/changelog/2.1.0.md#breaking-changes) |
 | [2.0.0](docs/changelog/2.0.0.md) | 2026-11-20 | Stable | [Breaking changes](docs/changelog/2.0.0.md#breaking-changes) |
