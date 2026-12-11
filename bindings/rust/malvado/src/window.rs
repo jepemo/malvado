@@ -18,6 +18,17 @@ pub enum WindowMode {
     Borderless = ffi::MV_WINDOW_MODE_BORDERLESS,
     Fullscreen = ffi::MV_WINDOW_MODE_FULLSCREEN,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScaleMode {
+    Integer,
+    Fit,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameResolution {
+    pub width: i32,
+    pub height: i32,
+    pub scale_mode: ScaleMode,
+}
 static WINDOW_OWNED: AtomicBool = AtomicBool::new(false);
 
 /// The only safe Rust window owner. Open it on the application main thread.
@@ -37,6 +48,25 @@ impl Window {
         title: &str,
         mode: WindowMode,
     ) -> Result<Self, Error> {
+        Self::open_configured(width, height, title, mode, None)
+    }
+    /// Open a window with an optional virtual game resolution.
+    pub fn open_with_game_resolution(
+        width: i32,
+        height: i32,
+        title: &str,
+        mode: WindowMode,
+        game: Option<GameResolution>,
+    ) -> Result<Self, Error> {
+        Self::open_configured(width, height, title, mode, game)
+    }
+    fn open_configured(
+        width: i32,
+        height: i32,
+        title: &str,
+        mode: WindowMode,
+        game: Option<GameResolution>,
+    ) -> Result<Self, Error> {
         sys::check_abi().map_err(Error::Abi)?;
         if width <= 0 || height <= 0 {
             return Err(Error::InvalidArgument);
@@ -51,7 +81,34 @@ impl Window {
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::Busy)?;
         // SAFETY: this thread acquired the single window lease. C copies title.
-        let opened = if mode == WindowMode::Windowed {
+        let native_game = game.map(|game| ffi::MvGameResolution {
+            width: game.width,
+            height: game.height,
+            scale_mode: match game.scale_mode {
+                ScaleMode::Integer => ffi::MV_SCALE_INTEGER,
+                ScaleMode::Fit => ffi::MV_SCALE_FIT,
+            },
+        });
+        if native_game.is_some_and(|game| {
+            game.width <= 0
+                || game.height <= 0
+                || game.width > 4096
+                || game.height > 4096
+                || i64::from(game.width) * i64::from(game.height) > 4_194_304
+        }) {
+            WINDOW_OWNED.store(false, Ordering::Release);
+            return Err(Error::InvalidArgument);
+        }
+        let opened = if let Some(game) = native_game.as_ref() {
+            let options = ffi::MvWindowOptions {
+                width,
+                height,
+                title: title.as_ptr(),
+                mode: mode as i32,
+            };
+            // SAFETY: this thread owns the lease; both options and game remain valid for the call.
+            unsafe { ffi::mv_window_open_game(&options, game) }
+        } else if mode == WindowMode::Windowed {
             // Keep the established entry point for the ordinary window path.
             unsafe { ffi::mv_window_open(width, height, title.as_ptr()) }
         } else {
@@ -61,6 +118,7 @@ impl Window {
                 title: title.as_ptr(),
                 mode: mode as i32,
             };
+            // SAFETY: this thread owns the lease. C copies the title.
             unsafe { ffi::mv_window_open_options(&options) }
         };
         if opened == 0 {
@@ -123,6 +181,36 @@ impl Window {
             ffi::mv_window_size(&mut width, &mut height);
         }
         (width, height)
+    }
+    /// Configured virtual dimensions, or the logical window size when unset.
+    pub fn game_size(&self) -> (i32, i32) {
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: distinct stack outputs and owner-thread window.
+        unsafe {
+            ffi::mv_game_size(&mut width, &mut height);
+        }
+        (width, height)
+    }
+    /// Convert window-relative logical pixels. Bars and unavailable windows return `None`.
+    pub fn window_to_game(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+        let (mut game_x, mut game_y) = (0.0, 0.0);
+        // SAFETY: distinct valid outputs; the window remains owned by self.
+        if unsafe { ffi::mv_window_to_game(x, y, &mut game_x, &mut game_y) } == 0 {
+            None
+        } else {
+            Some((game_x, game_y))
+        }
+    }
+    /// Current fractional mouse coordinates in game space, or `None` outside
+    /// the presented game area or when mouse coordinates are unavailable.
+    pub fn mouse_game_position(&self) -> Option<(f64, f64)> {
+        let (mut game_x, mut game_y) = (0.0, 0.0);
+        // SAFETY: distinct valid outputs; the window remains owned by self.
+        if unsafe { ffi::mv_mouse_game_position(&mut game_x, &mut game_y) } == 0 {
+            None
+        } else {
+            Some((game_x, game_y))
+        }
     }
     pub fn should_close(&self) -> bool {
         // SAFETY: live owner-thread window.

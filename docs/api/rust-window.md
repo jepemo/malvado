@@ -10,6 +10,14 @@ sources. Default core-only users do not need a graphics backend.
 Rust's managed window runner is windowed by default. Rust also provides
 `Window::open_with_mode` and `Window::set_mode`; see the
 [window modes guide](window-modes.md) for mode limits and pending behavior.
+Use `Window::open_with_game_resolution` to select a logical rendering size.
+`game_size()` reads it, and `window_to_game(x, y)` returns
+`Option<(f64, f64)>`.
+`Window::mouse_game_position()` returns the current mapped pointer as
+`Option<(f64, f64)>`.
+The conversion uses the same desktop GLFW-only presentation rules documented
+in the [window guide](window-modes.md#logical-game-resolution); Rust has no
+automatic touch or delta conversion. See [#153](https://github.com/jepemo/malvado/issues/153).
 
 `Game::windowed(width, height, title)` opens a window on the application main
 thread. `run()` consumes the game and manages input, native ticks, rendering and

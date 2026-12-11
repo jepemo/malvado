@@ -1,5 +1,13 @@
 # Unreleased
 
+## Logical game resolution
+
+- Added optional fixed logical game resolution and integer or aspect-fit scaling
+  for Lua, Rust, and C desktop GLFW hosts. Pointer coordinates can be converted
+  from window space to game space; drawing and the managed HUD use the virtual
+  canvas. Android does not support an explicit resolution request. See [window
+  modes](../api/window-modes.md#logical-game-resolution) and [#153](https://github.com/jepemo/malvado/issues/153).
+
 ## Custom JSON assets
 
 - Added read-only `asset_read(path, "json")` support to Lua for custom game

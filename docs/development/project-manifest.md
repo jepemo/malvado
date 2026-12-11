@@ -19,6 +19,9 @@ entry = "game/start.lua"
 
 [game]
 process_fps = 60
+width = 320
+height = 180
+scale_mode = "integer"
 
 [window]
 title = "Asteroids"
@@ -53,6 +56,8 @@ present it must be integer `1`.
 | `project.language` | `"lua"`, `"c"`, or `"rust"`. | All. Explicitly selects project kind, resolving otherwise ambiguous discovery. |
 | `project.entry` | Portable UTF-8 relative path to an existing `.lua` file, at most 4095 bytes (1023 for Android export). No absolute path, empty, `.` or `..` components, hidden, `build`, `dist`, control characters, backslashes, Windows-invalid names, or symlink components. Spaces are allowed. | Lua only. Rejected for C and Rust. |
 | `game.process_fps` | Integer from 0 through 60. | Lua only. Initial process timing default. |
+| `game.width`, `game.height` | Both must be present; positive integers, each at most 4096, with a product no greater than 4194304. | Lua only. Sets the logical game resolution independently of the physical window size. |
+| `game.scale_mode` | `integer` or `fit`; defaults to `integer`. Requires both game dimensions. | Lua only. Selects integer scaling or aspect-fit scaling on desktop GLFW. |
 | `window.title` | Non-empty string without control characters. | Lua only. |
 | `window.width`, `window.height` | Positive integers no greater than the C `int` maximum. | Lua only. |
 | `window.mode` | One of `windowed`, `borderless`, or `fullscreen`. | Lua only. Sets initial window mode; see [window modes](../api/window-modes.md) for backend limits. |
@@ -65,6 +70,11 @@ An explicitly selected language must have its usual project files: Lua needs an
 entry or Lua sources; C needs `main.c` and `CMakeLists.txt`; Rust needs
 `Cargo.toml`. Lua-only startup settings are invalid on native projects rather
 than silently ignored.
+
+Game resolution uses an RGBA8 render target; its nominal color storage is
+`width * height * 4` bytes (225 KiB at 320x180), plus depth storage and a
+composition blit. This is an analytical estimate, not a runtime benchmark.
+Android explicitly rejects this request. See [#153](https://github.com/jepemo/malvado/issues/153).
 
 ## Discovery and command scope
 

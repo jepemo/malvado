@@ -1,0 +1,15 @@
+schema_version = 1
+
+[project]
+language = "lua"
+entry = "main.lua"
+
+[window]
+title = "Pixel-art canvas"
+width = 960
+height = 540
+
+[game]
+width = 320
+height = 180
+scale_mode = "integer"

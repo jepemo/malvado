@@ -18,16 +18,23 @@ end)
 local game = {
   width = 320,
   height = 240,
+  game_width = 160,
+  game_height = 90,
+  scale_mode = mv.SCALE_FIT,
 }
 function game.init(...)
   assert(select("#", ...) == 0)
   assert(#events == 0)
   local width, height = mv.window_size()
   assert(width == 320 and height == 240)
+  width, height = mv.game_size()
+  assert(width == 160 and height == 90)
   game.width, game.height = 1, 1
   width, height = window_size()
   assert(width == 320 and height == 240)
   set_window_size(480, 270)
+  width, height = mv.game_size()
+  assert(width == 160 and height == 90)
   events[1] = "init"
   task()
   assert(not pcall(mv.start, function() end))

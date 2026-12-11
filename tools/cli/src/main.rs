@@ -728,6 +728,15 @@ fn validate_android_window_mode(loaded: Option<&manifest::Loaded>) -> Result<(),
     {
         return Err("Android export does not support authored non-windowed modes yet; set window.mode = 'windowed' or omit it".to_owned());
     }
+    if loaded.is_some_and(|loaded| {
+        loaded
+            .manifest
+            .game
+            .as_ref()
+            .is_some_and(|game| game.width.is_some())
+    }) {
+        return Err("Android export does not support virtual game resolutions yet; remove game.width and game.height".to_owned());
+    }
     Ok(())
 }
 
@@ -959,6 +968,58 @@ mod tests {
     }
 
     #[test]
+    fn normal_and_watch_launches_packet_game_resolution_and_cli_window_override() {
+        let root = std::env::temp_dir().join(format!("malvado-launch-packet-{}", process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("main.lua"), "return {}\n").unwrap();
+        std::fs::write(
+            root.join("malvado.toml"),
+            "[project]\nlanguage='lua'\n[window]\nmode='fullscreen'\n[game]\nwidth=160\nheight=90\nscale_mode='fit'\n",
+        )
+        .unwrap();
+        let loaded = manifest::Loaded::read(&root).unwrap().unwrap();
+        let sdk = Sdk::locate().unwrap();
+        for watch_gate in [false, true] {
+            let command = lua_launch_command(
+                &sdk,
+                LaunchOptions {
+                    startup_manifest: Some(&loaded),
+                    directory: Some(&root),
+                    script: Path::new("main.lua"),
+                    implicit: true,
+                    headless: false,
+                    window_mode: Some(WindowMode::Windowed),
+                    debug: None,
+                    log_level: None,
+                    game_args: &[],
+                    watch_gate,
+                },
+            )
+            .unwrap();
+            let arguments: Vec<_> = command
+                .get_args()
+                .map(|value| value.to_string_lossy().into_owned())
+                .collect();
+            assert!(
+                arguments
+                    .iter()
+                    .any(|arg| arg == "--authoring-window-mode=windowed")
+            );
+            assert!(
+                arguments
+                    .iter()
+                    .any(|arg| arg == "--project-startup=v1;m=fullscreen;q=160,90,f")
+            );
+            assert_eq!(
+                arguments.iter().any(|arg| arg == "--watch-startup-gate"),
+                watch_gate
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn run_log_level_options_are_exact_and_preserve_paths() {
         for level in ["trace", "debug", "info", "warn", "error", "off"] {
             for option in ["--log-level", "--log-level="] {
@@ -1089,6 +1150,17 @@ mod tests {
                 "{mode}"
             );
         }
+        let loaded = manifest::Loaded {
+            manifest: toml::from_str("[game]\nwidth=320\nheight=200").unwrap(),
+            path: PathBuf::from("malvado.toml"),
+            root: PathBuf::from("."),
+            entry: None,
+        };
+        assert!(
+            validate_android_window_mode(Some(&loaded))
+                .unwrap_err()
+                .contains("virtual game resolutions")
+        );
     }
 
     #[test]

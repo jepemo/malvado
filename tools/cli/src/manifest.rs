@@ -30,6 +30,9 @@ pub(crate) struct Project {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Game {
     pub(crate) process_fps: Option<i64>,
+    pub(crate) width: Option<u32>,
+    pub(crate) height: Option<u32>,
+    pub(crate) scale_mode: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -168,6 +171,16 @@ impl Loaded {
                     config.path.display()
                 ));
             }
+            if native
+                && m.game.as_ref().is_some_and(|g| {
+                    g.width.is_some() || g.height.is_some() || g.scale_mode.is_some()
+                })
+            {
+                return Err(format!(
+                    "{}: game.width/game.height/scale_mode: not supported for native projects",
+                    config.path.display()
+                ));
+            }
             if native && m.game.as_ref().is_some_and(|g| g.process_fps.is_some()) {
                 return Err(format!(
                     "{}: game.process_fps: not supported for native projects",
@@ -265,6 +278,31 @@ impl Loaded {
             .is_some_and(|v| !(0..=60).contains(&v))
         {
             return Err(error("game.process_fps", "must be between 0 and 60"));
+        }
+        if let Some(game) = &self.manifest.game {
+            if game.width.is_some() != game.height.is_some() {
+                return Err(error("game", "width and height must be provided together"));
+            }
+            if let (Some(width), Some(height)) = (game.width, game.height) {
+                if width == 0
+                    || height == 0
+                    || width > 4096
+                    || height > 4096
+                    || u64::from(width) * u64::from(height) > 4_194_304
+                {
+                    return Err(error("game", "dimensions exceed the supported resolution"));
+                }
+            }
+            if game
+                .scale_mode
+                .as_deref()
+                .is_some_and(|v| !matches!(v, "integer" | "fit"))
+            {
+                return Err(error("game.scale_mode", "must be integer or fit"));
+            }
+            if game.scale_mode.is_some() && game.width.is_none() {
+                return Err(error("game.scale_mode", "requires game width and height"));
+            }
         }
         if self
             .manifest
@@ -475,6 +513,16 @@ impl Loaded {
         }
         if let Some(value) = m.game.as_ref().and_then(|g| g.process_fps) {
             fields.push(format!("f={value}"));
+        }
+        if let Some(game) = &m.game {
+            if let (Some(width), Some(height)) = (game.width, game.height) {
+                let mode = if game.scale_mode.as_deref() == Some("fit") {
+                    "f"
+                } else {
+                    "i"
+                };
+                fields.push(format!("q={width},{height},{mode}"));
+            }
         }
         if let Some(value) = m.assets.as_ref().and_then(|a| a.directory.as_ref()) {
             fields.push(format!("a={}", hex(value)));
@@ -720,6 +768,10 @@ mod tests {
                 ("window", "[window]\nwidth=640"),
                 ("window", "[window]\nmode='borderless'"),
                 ("game.process_fps", "[game]\nprocess_fps=20"),
+                (
+                    "game.width/game.height/scale_mode",
+                    "[game]\nwidth=320\nheight=200",
+                ),
                 ("logging.level", "[logging]\nlevel='info'"),
                 ("debug", "[debug]\nenabled=false"),
             ] {
@@ -734,6 +786,35 @@ mod tests {
                         .contains(&format!("{field}: not supported"))
                 );
             }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn validates_and_packets_virtual_game_resolution() {
+        let root =
+            std::env::temp_dir().join(format!("malvado-game-resolution-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("malvado.toml");
+        fs::write(
+            &file,
+            "[project]\nlanguage='lua'\n[game]\nwidth=320\nheight=200\nscale_mode='fit'\n",
+        )
+        .unwrap();
+        let loaded = Loaded::read(&root).unwrap().unwrap();
+        assert!(loaded.startup_packet(true).contains("q=320,200,f"));
+        assert!(loaded.startup_packet(false).contains("q=320,200,f"));
+        for invalid in [
+            "[game]\nwidth=320",
+            "[game]\nheight=200",
+            "[game]\nwidth=4097\nheight=10",
+            "[game]\nwidth=4096\nheight=1025",
+            "[game]\nwidth=320\nheight=200\nscale_mode='smooth'",
+            "[game]\nscale_mode='fit'",
+        ] {
+            fs::write(&file, invalid).unwrap();
+            assert!(Loaded::read(&root).is_err(), "accepted {invalid:?}");
         }
         fs::remove_dir_all(root).unwrap();
     }

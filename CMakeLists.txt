@@ -359,6 +359,18 @@ add_executable(window-placement-test tests/window_placement.c)
 add_test(NAME window_placement COMMAND window-placement-test)
 set_tests_properties(window_placement PROPERTIES TIMEOUT 15)
 
+add_executable(presentation-geometry-test tests/presentation_geometry.c)
+target_include_directories(presentation-geometry-test PRIVATE src/platform src/include)
+add_test(NAME presentation_geometry COMMAND presentation-geometry-test)
+set_tests_properties(presentation_geometry PROPERTIES TIMEOUT 15)
+if(NOT MALVADO_BUILD_RAYLIB)
+  add_executable(presentation-headless-test tests/presentation_headless.c)
+  target_include_directories(presentation-headless-test PRIVATE src/include)
+  target_link_libraries(presentation-headless-test PRIVATE malvado_platform_headless)
+  add_test(NAME presentation_headless COMMAND presentation-headless-test)
+  set_tests_properties(presentation_headless PROPERTIES TIMEOUT 15)
+endif()
+
 if(NOT ANDROID)
   add_executable(android-text-test tests/android_text.c src/platform/android_text.c)
   target_include_directories(android-text-test PRIVATE tests/android-mocks src/platform src/include)
@@ -1280,6 +1292,14 @@ if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
   target_link_libraries(clip-visual-test PRIVATE malvado_platform_raylib)
   add_test(NAME visual_window_clip COMMAND clip-visual-test)
   set_tests_properties(visual_window_clip PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE)
+  if(MALVADO_DESKTOP_GLFW)
+    add_executable(presentation-visual-test tests/presentation_visual.c)
+    target_include_directories(presentation-visual-test PRIVATE src/platform
+      "${raylib_SOURCE_DIR}/src/external/glfw/include")
+    target_link_libraries(presentation-visual-test PRIVATE malvado_platform_raylib)
+    add_test(NAME visual_virtual_resolution COMMAND presentation-visual-test)
+    set_tests_properties(visual_virtual_resolution PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE)
+  endif()
   add_executable(c-window-example-test tests/c_window_example.c)
   target_link_libraries(c-window-example-test PRIVATE malvado_core malvado_platform_raylib)
   add_test(NAME visual_c_window COMMAND c-window-example-test)
@@ -1769,6 +1789,7 @@ target_compile_definitions(start-injection-binding PRIVATE
   malvado_process_spawn_prepared=test_process_spawn_prepared
   luaL_newstate=test_lua_newstate luaL_openlibs=test_lua_openlibs lua_close=test_lua_close
   mv_window_open=test_window_open mv_window_open_options=test_window_open_options
+  mv_window_open_game=test_window_open_game
   mv_window_close=test_window_close)
 if(MALVADO_BUILD_ASSETS)
   target_compile_definitions(start-injection-binding PRIVATE MALVADO_BUILD_ASSETS)

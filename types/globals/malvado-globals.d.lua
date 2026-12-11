@@ -655,11 +655,30 @@ function set_window_size(width, height) end
 ---@return integer height
 function window_size() end
 
+---@return integer width
+---@return integer height
+function game_size() end
+
+---@param x number
+---@param y number
+---@return number|nil game_x
+---@return number|nil game_y
+function window_to_game(x, y) end
+
+---@return number|nil game_x
+---@return number|nil game_y
+function mouse_game_position() end
+
 ---@param mode MvWindowMode
 function set_window_mode(mode) end
 
 ---@return MvWindowMode mode
 function window_mode() end
+
+---@type "integer"
+SCALE_INTEGER = "integer"
+---@type "fit"
+SCALE_FIT = "fit"
 
 ---@param title string
 function set_title(title) end
