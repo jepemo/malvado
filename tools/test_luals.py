@@ -20,6 +20,7 @@ TYPES = ROOT / "types"
 GLOBAL_PROBE = """
 local mv = require("malvado")
 mv.import_globals()
+print(#asset_read("data.bin"), #asset_read("data.bin", nil))
 log(LOG_INFO, "hello")
 set_log_level(LOG_OFF)
 local current_level = log_level()
@@ -172,6 +173,7 @@ local c = missing_global_function()
 """
 NAMESPACED_PROBE = """
 local mv = require("malvado")
+print(#mv.asset_read("data.bin"), #mv.asset_read("data.bin", nil))
 mv.debug.log(mv.LOG_INFO, "hello")
 mv.debug.set_log_level(mv.LOG_OFF)
 local current_level = mv.debug.log_level()

@@ -201,6 +201,17 @@ class VersionedDocsTests(unittest.TestCase):
                         page.links,
                     )
 
+        room = 'examples/lua/json-resources'
+        if present(room):
+            route = 'docs/reference/lua/images/asset_read/'
+            download = 'example-downloads/reference-asset-read/reference-asset-read.zip'
+            check_link(route, download)
+            page = Page((site / route / 'index.html').read_text(encoding='utf-8'))
+            self.assertIn('run-the-example', page.anchors)
+            with ZipFile(site / download) as bundle:
+                for path in ('main.lua', 'assets/levels/forest.json'):
+                    self.assertEqual(bundle.read(path), source(f'{room}/{path}'))
+
         lesson = 'examples/features/image'
         for language, example, name in [
                 ('lua', 'image', 'main.lua'), ('c', 'image-c', 'main.c'),

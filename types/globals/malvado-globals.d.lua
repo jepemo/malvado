@@ -11,7 +11,7 @@
 -- This file only declares the globals installed by import_globals(); it does
 -- not execute runtime functionality. See malvado.d.lua for the full module.
 
----@overload fun(path: string): string
+---@overload fun(path: string, format?: nil): string
 ---@overload fun(path: string, format: "json"): table|string|number|boolean|nil
 ---@param path string
 ---@param format "json"

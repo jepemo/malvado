@@ -16,11 +16,23 @@
 #define MALVADO_CORE_FILE_IO_H
 
 #include <stddef.h>
+#include "malvado/malvado.h"
 
-/* Read a regular file into an owned, NUL-terminated buffer.
- * Returns 1 on success, -1 on seek failure, -2 on allocation failure,
- * -3 on read/close failure, -4 when missing, -5 on open/type failure,
- * and -6 when larger than maximum. Outputs are unchanged on failure. */
-int mv_read_file_bytes(const char *path, size_t maximum, char **bytes, size_t *length);
+typedef enum {
+    MV_FILE_READ_OK,
+    MV_FILE_READ_SIZE_ERROR,
+    MV_FILE_READ_OUT_OF_MEMORY,
+    MV_FILE_READ_DATA_ERROR,
+    MV_FILE_READ_NOT_FOUND,
+    MV_FILE_READ_OPEN_ERROR,
+    MV_FILE_READ_TOO_LARGE
+} MvFileReadResult;
+
+/* Read a regular file into an owned, NUL-terminated buffer. Outputs are unchanged on failure. */
+MvFileReadResult mv_read_file_bytes(const char *path, size_t maximum, char **bytes, size_t *length);
+
+/* Use the public asset path and ownership rules with a caller-specific byte limit. */
+MvResult malvado_asset_read_bounded(const MvContext *ctx, const char *path, size_t maximum,
+                                   char **out, size_t *length);
 
 #endif

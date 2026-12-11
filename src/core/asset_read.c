@@ -21,6 +21,13 @@ enum { MV_ASSET_READ_MAXIMUM = 64 * 1024 * 1024 };
 MvResult
 mv_asset_read(const MvContext *ctx, const char *path, char **out, size_t *length)
 {
+    return malvado_asset_read_bounded(ctx, path, MV_ASSET_READ_MAXIMUM, out, length);
+}
+
+MvResult
+malvado_asset_read_bounded(const MvContext *ctx, const char *path, size_t maximum,
+                           char **out, size_t *length)
+{
     if (!ctx || !path || !out || !length) return MV_INVALID_ARGUMENT;
 
     size_t path_size = 0;
@@ -33,16 +40,16 @@ mv_asset_read(const MvContext *ctx, const char *path, char **out, size_t *length
 
     char *data = NULL;
     size_t data_length = 0;
-    int read_result = mv_read_file_bytes(resolved, MV_ASSET_READ_MAXIMUM, &data, &data_length);
+    MvFileReadResult read_result = mv_read_file_bytes(resolved, maximum, &data, &data_length);
     free(resolved);
     switch (read_result) {
-    case 1:
+    case MV_FILE_READ_OK:
         *out = data;
         *length = data_length;
         return MV_OK;
-    case -2: return MV_OUT_OF_MEMORY;
-    case -4: return MV_NOT_FOUND;
-    case -6: return MV_OVERFLOW;
+    case MV_FILE_READ_OUT_OF_MEMORY: return MV_OUT_OF_MEMORY;
+    case MV_FILE_READ_NOT_FOUND: return MV_NOT_FOUND;
+    case MV_FILE_READ_TOO_LARGE: return MV_OVERFLOW;
     default: return MV_IO_ERROR;
     }
 }

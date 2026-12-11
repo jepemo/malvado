@@ -40,6 +40,7 @@ main(int argc, char **argv)
     assert(chdir(argv[1]) == 0);
     (void)unlink("asset-read-config/payload.bin");
     (void)unlink("asset-read-config/empty.bin");
+    (void)unlink("asset-read-config/oversized.bin");
     (void)rmdir("asset-read-config");
     assert(mkdir("asset-read-config", 0700) == 0);
     FILE *file = fopen("asset-read-config/payload.bin", "wb");
@@ -49,6 +50,9 @@ main(int argc, char **argv)
     assert(fclose(file) == 0);
     file = fopen("asset-read-config/empty.bin", "wb");
     assert(file && fclose(file) == 0);
+    file = fopen("asset-read-config/oversized.bin", "wb");
+    assert(file && fseek(file, 64L * 1024 * 1024, SEEK_SET) == 0);
+    assert(fputc(0, file) == 0 && fclose(file) == 0);
 
     MvContext *ctx = mv_context_create_with_game_dir(60.0, 5, ".");
     assert(ctx);
@@ -71,6 +75,8 @@ main(int argc, char **argv)
     mv_asset_bytes_free(bytes);
     bytes = unchanged;
     length = 123;
+    assert(mv_asset_read(ctx, "oversized.bin", &bytes, &length) == MV_OVERFLOW);
+    assert(bytes == unchanged && length == 123);
     assert(mv_asset_read(ctx, "missing.bin", &bytes, &length) == MV_NOT_FOUND);
     assert(bytes == unchanged && length == 123);
     assert(mv_asset_read(ctx, ".", &bytes, &length) == MV_IO_ERROR);
@@ -83,6 +89,7 @@ main(int argc, char **argv)
     assert(chdir(argv[1]) == 0);
     assert(unlink("asset-read-config/payload.bin") == 0);
     assert(unlink("asset-read-config/empty.bin") == 0);
+    assert(unlink("asset-read-config/oversized.bin") == 0);
     assert(rmdir("asset-read-config") == 0);
     return 0;
 }

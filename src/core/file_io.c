@@ -38,13 +38,13 @@ missing_error(int error)
 }
 
 static FILE *
-open_regular(const char *path, int *failure)
+open_regular(const char *path, MvFileReadResult *failure)
 {
 #ifdef _WIN32
     int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
-    if (count <= 0) { *failure = -5; return NULL; }
+    if (count <= 0) { *failure = MV_FILE_READ_OPEN_ERROR; return NULL; }
     wchar_t *wide = malloc((size_t)count * sizeof(*wide));
-    if (!wide) { *failure = -2; return NULL; }
+    if (!wide) { *failure = MV_FILE_READ_OUT_OF_MEMORY; return NULL; }
     FILE *file = NULL;
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, count) == count) {
         HANDLE handle = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -58,59 +58,59 @@ open_regular(const char *path, int *failure)
                 if (fd >= 0) file = _fdopen(fd, "rb");
                 if (!file && fd >= 0) _close(fd);
                 if (fd < 0) CloseHandle(handle);
-                if (!file) *failure = -5;
-            } else { CloseHandle(handle); *failure = -5; }
-        } else *failure = missing_error((int)GetLastError()) ? -4 : -5;
-    } else *failure = -5;
-    if (file) *failure = 0;
+            } else CloseHandle(handle);
+        } else if (missing_error((int)GetLastError())) *failure = MV_FILE_READ_NOT_FOUND;
+    }
     free(wide);
     return file;
 #else
     int fd = open(path, O_RDONLY | O_NONBLOCK);
-    if (fd < 0) { *failure = missing_error(errno) ? -4 : -5; return NULL; }
+    if (fd < 0) {
+        if (missing_error(errno)) *failure = MV_FILE_READ_NOT_FOUND;
+        return NULL;
+    }
     struct stat status;
-    if (fstat(fd, &status) != 0 || !S_ISREG(status.st_mode)) { close(fd); *failure = -5; return NULL; }
+    if (fstat(fd, &status) != 0 || !S_ISREG(status.st_mode)) { close(fd); return NULL; }
     int flags = fcntl(fd, F_GETFL);
     if (flags >= 0) (void)fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
     FILE *file = fdopen(fd, "rb");
     if (!file) close(fd);
-    *failure = file ? 0 : -5;
     return file;
 #endif
 }
 
-int
+MvFileReadResult
 mv_read_file_bytes(const char *path, size_t maximum, char **bytes, size_t *length)
 {
-    if (!path || !*path || !bytes || !length) return -5;
-    int failure = 0;
+    if (!path || !*path || !bytes || !length) return MV_FILE_READ_OPEN_ERROR;
+    MvFileReadResult failure = MV_FILE_READ_OPEN_ERROR;
     FILE *file = open_regular(path, &failure);
     if (!file) return failure;
 #ifdef _WIN32
     LARGE_INTEGER size_on_disk;
     if (!GetFileSizeEx((HANDLE)_get_osfhandle(_fileno(file)), &size_on_disk)) {
         fclose(file);
-        return -1;
+        return MV_FILE_READ_SIZE_ERROR;
     }
     int64_t end = size_on_disk.QuadPart;
 #else
     struct stat status;
-    if (fstat(fileno(file), &status) != 0) { fclose(file); return -1; }
+    if (fstat(fileno(file), &status) != 0) { fclose(file); return MV_FILE_READ_SIZE_ERROR; }
     off_t end = status.st_size;
 #endif
-    if (end >= 0 && (uint64_t)end > maximum) { fclose(file); return -6; }
+    if (end >= 0 && (uint64_t)end > maximum) { fclose(file); return MV_FILE_READ_TOO_LARGE; }
     if (end < 0) {
         fclose(file);
-        return -1;
+        return MV_FILE_READ_SIZE_ERROR;
     }
     size_t size = (size_t)end;
     char *data = malloc(size + 1);
-    if (!data) { fclose(file); return -2; }
+    if (!data) { fclose(file); return MV_FILE_READ_OUT_OF_MEMORY; }
     size_t count = fread(data, 1, size, file);
     int extra = fgetc(file), failed = ferror(file), closed = fclose(file);
-    if (count != size || extra != EOF || failed || closed != 0) { free(data); return -3; }
+    if (count != size || extra != EOF || failed || closed != 0) { free(data); return MV_FILE_READ_DATA_ERROR; }
     data[size] = '\0';
     *bytes = data;
     *length = size;
-    return 1;
+    return MV_FILE_READ_OK;
 }

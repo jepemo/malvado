@@ -13,6 +13,9 @@ fn asset_read_returns_owned_bytes_and_checked_errors() -> Result<(), Error> {
     std::fs::write(root.join("configured/payload.bin"), b"asset\0bytes")
         .expect("write asset test payload");
     std::fs::write(root.join("configured/empty.bin"), b"").expect("write empty asset");
+    std::fs::File::create(root.join("configured/oversized.bin"))
+        .and_then(|file| file.set_len(64 * 1024 * 1024 + 1))
+        .expect("size oversized asset");
     let game = Game::with_game_dir(&root)?;
     let mut game = game;
     game.set_assets_dir("configured")?;
@@ -20,6 +23,7 @@ fn asset_read_returns_owned_bytes_and_checked_errors() -> Result<(), Error> {
     assert_eq!(payload, b"asset\0bytes");
     assert_eq!(game.asset_read("empty.bin")?, b"");
     assert_eq!(game.asset_read("missing.bin"), Err(Error::NotFound));
+    assert_eq!(game.asset_read("oversized.bin"), Err(Error::Overflow));
     assert_eq!(game.asset_read("."), Err(Error::Io));
     assert_eq!(game.asset_read("bad\0path"), Err(Error::InvalidArgument));
     drop(game);

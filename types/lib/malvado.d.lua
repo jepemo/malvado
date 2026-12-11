@@ -261,7 +261,7 @@
 ---@field WINDOW_MODE_FULLSCREEN "fullscreen"
 local malvado = {}
 
----@overload fun(path: string): string
+---@overload fun(path: string, format?: nil): string
 ---@overload fun(path: string, format: "json"): table|string|number|boolean|nil
 ---@param path string
 ---@param format "json"

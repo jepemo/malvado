@@ -80,18 +80,17 @@ mv_asset_source_open(const char *path, const char **error)
     const char *message = "invalid asset path";
     MvAssetSource *source = NULL;
     if (!path || !*path) goto fail;
-    message = "cannot open asset";
     message = "out of memory reading asset";
     source = calloc(1, sizeof(*source));
     if (!source) goto fail;
     source->path = malloc(strlen(path) + 1);
     if (!source->path) goto fail;
     strcpy(source->path, path);
-    int read_result = mv_read_file_bytes(path, 64u * 1024u * 1024u, &source->bytes, &source->length);
-    if (read_result != 1) {
-        message = read_result == -4 ? "cannot open asset" :
-                  read_result == -2 ? "out of memory reading asset" :
-                  read_result == -6 ? "asset exceeds maximum 64 MiB" :
+    MvFileReadResult read_result = mv_read_file_bytes(path, 64u * 1024u * 1024u, &source->bytes, &source->length);
+    if (read_result != MV_FILE_READ_OK) {
+        message = read_result == MV_FILE_READ_NOT_FOUND ? "cannot open asset" :
+                  read_result == MV_FILE_READ_OUT_OF_MEMORY ? "out of memory reading asset" :
+                  read_result == MV_FILE_READ_TOO_LARGE ? "asset exceeds maximum 64 MiB" :
                   "cannot read asset";
         goto fail;
     }

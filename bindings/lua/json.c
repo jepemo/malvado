@@ -13,6 +13,7 @@
  * See LICENSE for details.
  */
 #include "json.h"
+#include "core/file_io.h"
 #include "lauxlib.h"
 #include "yyjson.h"
 #include "malvado/malvado.h"
@@ -117,20 +118,21 @@ asset_read_protected(lua_State *L)
     if (format && memchr(format, '\0', format_length)) return luaL_error(L, "asset_read format must not contain NUL bytes");
     if (format && (format_length != 4 || memcmp(format, "json", 4)))
         return luaL_error(L, "unknown asset_read format (expected 'json')");
-    MvResult result = mv_asset_read(work->context, path, &work->bytes, &work->length);
+    MvResult result = format
+        ? malvado_asset_read_bounded(work->context, path, JSON_MAX_BYTES, &work->bytes, &work->length)
+        : mv_asset_read(work->context, path, &work->bytes, &work->length);
     if (result != MV_OK) {
         const char *meaning = result == MV_NOT_FOUND ? "not found" :
             result == MV_INVALID_ARGUMENT ? "invalid path or argument" :
             result == MV_OUT_OF_MEMORY ? "out of memory" :
-             result == MV_OVERFLOW ? "file exceeds the 64 MiB limit" : "I/O error (expected a readable regular file)";
+             result == MV_OVERFLOW ? (format ? "JSON input exceeds 4 MiB" : "file exceeds the 64 MiB limit") :
+             "I/O error (expected a readable regular file)";
         return luaL_error(L, "%s", meaning);
     }
     if (!format) {
         lua_pushlstring(L, work->bytes, work->length);
         return 1;
     }
-    if (work->length > JSON_MAX_BYTES)
-        return luaL_error(L, "JSON input exceeds 4 MiB");
     if (!lua_checkstack(L, JSON_MAX_DEPTH * 3 + JSON_STACK_MARGIN))
         return luaL_error(L, "cannot reserve Lua stack for JSON conversion");
     yyjson_read_err error;

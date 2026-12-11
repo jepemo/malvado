@@ -3,11 +3,11 @@
 ## Issue #156: read custom room JSON
 
 `asset_read(path, "json")` reads and decodes custom JSON data for game logic. It
-does not define a scene schema, instantiate processes, or write files. Scene
-proposal D1 remains independent of this API. D2 may use decoded data for
-structured persistence, but still needs its own schema and path/security
-contract. Storage integration (#140) is deferred pending Abisme #21. The broader
-asset work in #136 remains future work. See the [asset read contract](../../api/asset-sources.md#read-game-asset-bytes-and-json)
+does not define a scene schema, instantiate processes, or write files.
+The engine scene loader (#140) is deferred while Abisme tests its own room
+format in [Abisme #21](https://github.com/jepemo/abisme/issues/21). Writable
+user storage is tracked separately in #39. Asset packs (#136) remain future
+work. See the [asset read contract](../../api/asset-sources.md#read-game-asset-bytes-and-json)
 and [external tool integration](../tools/external-tool-integration.md).
 
 ## Blender and glTF authoring
