@@ -31,6 +31,8 @@ _Static_assert(_Generic(&mv_debug_set, MvResult (*)(MvContext *, uint32_t, uint3
 _Static_assert(_Generic(&mv_debug_config, MvResult (*)(const MvContext *, uint32_t *): 1, default: 0), "mv_debug_config signature");
 _Static_assert(MV_DEBUG_DEFAULT == (MV_DEBUG_FPS | MV_DEBUG_STATS | MV_DEBUG_COLLIDERS | MV_DEBUG_WORLD), "native debug preset");
 _Static_assert(_Generic(&mv_resolve_asset_path, MvResult (*)(const MvContext *, const char *, char *, size_t, size_t *): 1, default: 0), "mv_resolve_asset_path signature");
+_Static_assert(_Generic(&mv_asset_read, MvResult (*)(const MvContext *, const char *, char **, size_t *): 1, default: 0), "mv_asset_read signature");
+_Static_assert(_Generic(&mv_asset_bytes_free, void (*)(char *): 1, default: 0), "mv_asset_bytes_free signature");
 _Static_assert(_Generic(&mv_context_destroy, void (*)(MvContext *): 1, default: 0), "mv_context_destroy signature");
 _Static_assert(_Generic(&mv_context_runtime_id, MvResult (*)(MvContext *, MvRuntimeId *): 1, default: 0), "mv_context_runtime_id signature");
 _Static_assert(_Generic(&mv_context_advance, MvResult (*)(MvContext *, double, unsigned *): 1, default: 0), "mv_context_advance signature");
@@ -166,6 +168,8 @@ _Static_assert(_Generic(&mv_process_draw_order, MvResult (*)(MvContext *, MvProc
 int main(void) {
     if (mv_abi_version() != 2) { fputs("incompatible Malvado native ABI revision\n", stderr); return 1; }
     if (strcmp(mv_version_string(), EXPECTED_VERSION)) { fputs("incompatible Malvado native release\n", stderr); return 1; }
+    if (mv_asset_read(NULL, NULL, NULL, NULL) != MV_INVALID_ARGUMENT) return 1;
+    mv_asset_bytes_free(NULL);
     double visual_alpha = 1;
     MvColor visual_tint = {255, 255, 255, 255};
     MvBlend visual_blend = MV_BLEND_ALPHA;
@@ -242,6 +246,7 @@ int main(void) {
     printf("%u ", (unsigned)MV_QUEUE_FULL);
     printf("%u ", (unsigned)MV_QUEUE_EMPTY);
     printf("%u ", (unsigned)MV_BUFFER_TOO_SMALL);
+    printf("%u ", (unsigned)MV_IO_ERROR);
     _Static_assert(sizeof(MvSignal) == sizeof(int), "enum size");
     printf("%u ", (unsigned)MV_SIGNAL_SLEEP);
     printf("%u ", (unsigned)MV_SIGNAL_FREEZE);

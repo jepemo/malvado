@@ -1,5 +1,79 @@
 # Asset sources and content routing
 
+## Read game asset bytes and JSON
+
+Game hosts can read custom files from their configured asset directory without
+loading an image or creating a resource. This is the core byte-reading API;
+format detection and metadata parsing below remain optional asset-library
+features.
+
+```lua
+local bytes = mv.asset_read("levels/forest.json")
+local room = mv.asset_read("levels/forest.json", "json")
+```
+
+`asset_read` is also available as a global after `import_globals()`. Omit the
+second argument or pass `nil` to get one Lua string containing the exact file bytes, including
+embedded zero bytes. Pass the exact string `"json"` to decode JSON instead.
+Only that format value is supported. It returns Lua tables, strings, booleans,
+numbers, or `nil` for a JSON null root. Objects use string keys. Arrays use
+consecutive indices starting at 1. Empty objects and arrays both become empty
+tables. If an object repeats a key, the last value wins. JSON null object
+members are omitted; null array members are errors.
+Integers must fit Lua's signed integer range. Decimal and exponent numbers use
+finite binary64 values and normal floating-point rounding, which can round very
+small values to zero. Values outside the finite range are errors. Objects and arrays can nest up to 64 levels
+and contain at most 4096 members each. JSON input is limited to 4 MiB. Byte reads
+are limited to 64 MiB.
+
+Lua requires a string path and accepts only `nil` or `"json"` as the format. Paths and format
+strings must not contain zero bytes. Missing files, invalid paths, I/O errors,
+oversized files, invalid JSON, and unsupported formats raise Lua errors. Paths
+resolve against the current game asset directory; there is no fallback to the
+process working directory. Supported absolute paths are used directly. This
+read-only API does not write or create files.
+
+In C, include `malvado/malvado.h` and call:
+
+```c
+char *bytes = NULL;
+size_t length = 0;
+MvResult result = mv_asset_read(context, "levels/forest.json", &bytes, &length);
+if (result == MV_OK) {
+    /* Use bytes[0..length); the data is not a JSON-decoded value. */
+    mv_asset_bytes_free(bytes);
+}
+```
+
+The output pointers are required and are changed only on success. A null context,
+path, or output is `MV_INVALID_ARGUMENT`. Missing files return `MV_NOT_FOUND`,
+files over 64 MiB return `MV_OVERFLOW`, allocation failures return
+`MV_OUT_OF_MEMORY`, and other read failures return `MV_IO_ERROR`. The returned
+buffer is owned by the caller and must be released with `mv_asset_bytes_free`.
+The length excludes the extra terminating zero byte; file bytes can contain
+zero bytes. The function reads regular, seekable files.
+
+Rust provides `Game::asset_read(&self, path: impl AsRef<Path>) -> Result<Vec<u8>, Error>`.
+It returns owned bytes, resolves relative paths against the game's asset
+directory, and has the same 64 MiB limit. Missing files return `Error::NotFound`,
+oversized files return `Error::Overflow`, and other filesystem failures return
+`Error::Io`. Invalid native paths return `Error::InvalidArgument`; allocation
+failure returns `Error::OutOfMemory`. Rust does not decode JSON here.
+
+```rust
+let bytes = game.asset_read("levels/forest.json")?;
+let room: serde_json::Value = serde_json::from_slice(&bytes)?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The example's JSON parser is a consumer choice; Malvado returns bytes and does
+not require or select a Rust JSON dependency.
+
+The core byte reader works without Lua or the optional asset metadata library.
+Lua JSON decoding is a convenience on top of those bytes. The native source
+service below detects optional image/library formats; it does not change the
+semantics of `asset_read`.
+
 Use an asset source to read a bounded file before choosing an importer. This
 service is in the optional native assets library. It needs no context, Lua,
 window or graphics backend. Lua `load_asset` uses it when asset support is built.

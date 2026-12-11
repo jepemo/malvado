@@ -14,15 +14,12 @@
  */
 
 #include "malvado/asset.h"
+#include "../core/file_io.h"
 #include "cJSON.h"
 #include <limits.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 struct MvAssetSource {
     char *path, *bytes;
@@ -77,59 +74,30 @@ mv_asset_source_destroy(MvAssetSource *source)
     free(source);
 }
 
-static FILE *
-open_asset_file(const char *path)
-{
-#ifdef _WIN32
-    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
-    if (count <= 0) return NULL;
-    wchar_t *wide = malloc((size_t)count * sizeof(*wide));
-    if (!wide) return NULL;
-    FILE *file = NULL;
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, count) == count)
-        file = _wfopen(wide, L"rb");
-    free(wide);
-    return file;
-#else
-    return fopen(path, "rb");
-#endif
-}
-
 MvAssetSource *
 mv_asset_source_open(const char *path, const char **error)
 {
     const char *message = "invalid asset path";
-    FILE *file = NULL;
     MvAssetSource *source = NULL;
     if (!path || !*path) goto fail;
-    message = "cannot open asset";
-    file = open_asset_file(path);
-    if (!file) goto fail;
-    message = "cannot read asset (maximum 64 MiB)";
-    if (fseek(file, 0, SEEK_END) != 0) goto fail;
-    long size = ftell(file);
-    if (size < 0 || size > 64 * 1024 * 1024 || fseek(file, 0, SEEK_SET) != 0) goto fail;
     message = "out of memory reading asset";
     source = calloc(1, sizeof(*source));
     if (!source) goto fail;
     source->path = malloc(strlen(path) + 1);
-    source->bytes = malloc((size_t)size + 1);
-    if (!source->path || !source->bytes) goto fail;
+    if (!source->path) goto fail;
     strcpy(source->path, path);
-    message = "cannot read asset or source changed";
-    size_t count = fread(source->bytes, 1, (size_t)size, file);
-    int extra = fgetc(file);
-    int failed = ferror(file);
-    int closed = fclose(file);
-    file = NULL;
-    if (count != (size_t)size || extra != EOF || failed || closed != 0) goto fail;
-    source->length = count;
-    source->bytes[count] = '\0';
+    MvFileReadResult read_result = mv_read_file_bytes(path, 64u * 1024u * 1024u, &source->bytes, &source->length);
+    if (read_result != MV_FILE_READ_OK) {
+        message = read_result == MV_FILE_READ_NOT_FOUND ? "cannot open asset" :
+                  read_result == MV_FILE_READ_OUT_OF_MEMORY ? "out of memory reading asset" :
+                  read_result == MV_FILE_READ_TOO_LARGE ? "asset exceeds maximum 64 MiB" :
+                  "cannot read asset";
+        goto fail;
+    }
     classify(source);
     if (error) *error = NULL;
     return source;
 fail:
-    if (file) fclose(file);
     mv_asset_source_destroy(source);
     if (error) *error = message;
     return NULL;

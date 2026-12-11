@@ -13,6 +13,10 @@ functionality. They live in the SDK under `types/`:
 | `types/lib/*.d.lua` | The `malvado` module, its namespaces, constants and all shared option types. |
 | `types/globals/malvado-globals.d.lua` | The global functions installed by `import_globals()`. |
 
+The definitions include `asset_read(path, format?)`. Use the exact optional
+format string `"json"` to decode a JSON asset; the API does not expose a
+standalone JSON encoder or decoder.
+
 ## Generated projects
 
 `malvado new PATH` writes a `.luarc.json` file into the project when the

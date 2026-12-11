@@ -298,6 +298,7 @@ See the [Malvado palette](drawing.md#malvado-palette) for channel values.
 | `debug_stats` | `mv.debug_stats` |
 | `set_debug` | `mv.set_debug` |
 | `debug_config` | `mv.debug_config` |
+| `asset_read` | `mv.asset_read` |
 | `LOG_TRACE` | `mv.LOG_TRACE` |
 | `LOG_DEBUG` | `mv.LOG_DEBUG` |
 | `LOG_INFO` | `mv.LOG_INFO` |

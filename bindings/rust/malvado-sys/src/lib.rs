@@ -199,6 +199,7 @@ pub const MV_PROCESS_ERROR: c_int = 6;
 pub const MV_QUEUE_FULL: c_int = 7;
 pub const MV_QUEUE_EMPTY: c_int = 8;
 pub const MV_BUFFER_TOO_SMALL: c_int = 9;
+pub const MV_IO_ERROR: c_int = 10;
 pub const MV_SIGNAL_SLEEP: c_int = 0;
 pub const MV_SIGNAL_FREEZE: c_int = 1;
 pub const MV_SIGNAL_WAKEUP: c_int = 2;
@@ -387,6 +388,13 @@ unsafe extern "C" {
         capacity: usize,
         required: *mut usize,
     ) -> c_int;
+    pub fn mv_asset_read(
+        ctx: *const MvContext,
+        path: *const c_char,
+        out: *mut *mut c_char,
+        length: *mut usize,
+    ) -> c_int;
+    pub fn mv_asset_bytes_free(bytes: *mut c_char);
     pub fn mv_context_destroy(ctx: *mut MvContext) -> ();
     pub fn mv_context_runtime_id(ctx: *mut MvContext, out: *mut MvRuntimeId) -> c_int;
     pub fn mv_context_advance(ctx: *mut MvContext, elapsed: f64, steps: *mut u32) -> c_int;
@@ -707,6 +715,7 @@ const _: () = {
         MV_QUEUE_FULL as usize,
         MV_QUEUE_EMPTY as usize,
         MV_BUFFER_TOO_SMALL as usize,
+        MV_IO_ERROR as usize,
         MV_SIGNAL_SLEEP as usize,
         MV_SIGNAL_FREEZE as usize,
         MV_SIGNAL_WAKEUP as usize,

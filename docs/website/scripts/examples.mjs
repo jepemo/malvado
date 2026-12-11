@@ -103,6 +103,12 @@ const examples = {
     assets: { 'assets/tile.png': '../features/image/assets/tile.png' },
     credit: 'The red tile is original artwork by the Malvado project.',
   },
+  'reference-asset-read': {
+    directory: 'examples/lua/json-resources/',
+    source: 'main.lua',
+    assets: { 'assets/levels/forest.json': 'assets/levels/forest.json' },
+    credit: 'The room configuration is an original Malvado example.',
+  },
   'reference-atlas': {
     directory: 'examples/lua-reference/',
     source: 'atlas.lua',

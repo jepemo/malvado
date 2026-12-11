@@ -101,6 +101,7 @@ impl Sdk {
         for name in [
             "LICENSE",
             "Lua-readme.html",
+            "yyjson-LICENSE",
             "raylib-LICENSE",
             "raylib-NOTICES.txt",
         ] {

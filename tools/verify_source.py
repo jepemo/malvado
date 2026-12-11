@@ -74,6 +74,7 @@ def verify_builds(source, work):
         'raylib-LICENSE': full / '_deps' / 'raylib-src' / 'LICENSE',
         'raylib-NOTICES.txt': source / 'licenses' / 'raylib-NOTICES.txt',
         'Lua-readme.html': full / '_deps' / 'lua-src' / 'doc' / 'readme.html',
+        'yyjson-LICENSE': full / '_deps' / 'yyjson-src' / 'LICENSE',
     }
     for name, original in originals.items():
         if (notices / name).read_bytes() != original.read_bytes():

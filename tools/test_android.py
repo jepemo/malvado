@@ -178,7 +178,7 @@ def verify_installed_sdk(log, work, config, build, ndk, abi, prefix, remote):
     info = properties(installed / "share/malvado/malvado-sdk-info.txt")
     if info["system"] != "android":
         raise RuntimeError("Installed SDK does not identify its Android target")
-    for name in ("LICENSE", "Lua-readme.html", "cJSON-LICENSE"):
+    for name in ("LICENSE", "Lua-readme.html", "cJSON-LICENSE", "yyjson-LICENSE"):
         if not (installed / "share/licenses/malvado" / name).is_file():
             raise RuntimeError(f"Missing SDK notice: {name}")
     project = build / "external C game"

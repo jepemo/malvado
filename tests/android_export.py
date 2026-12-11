@@ -257,7 +257,7 @@ class ExportTests(unittest.TestCase):
         library.write_bytes(b'runtime')
         notices = runtime / 'share/licenses/malvado'
         notices.mkdir(parents=True)
-        for name in ('LICENSE', 'Lua-readme.html', 'raylib-LICENSE', 'raylib-NOTICES.txt', 'cJSON-LICENSE'):
+        for name in ('LICENSE', 'Lua-readme.html', 'raylib-LICENSE', 'raylib-NOTICES.txt', 'cJSON-LICENSE', 'yyjson-LICENSE'):
             (notices / name).write_text('notice')
         sdk = self.root / 'sdk'
         for name in ('build-tools/34.0.0/aapt', 'build-tools/34.0.0/zipalign', 'build-tools/34.0.0/apksigner', 'build-tools/34.0.0/d8', 'platforms/android-34/android.jar'):

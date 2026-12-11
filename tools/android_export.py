@@ -346,7 +346,7 @@ def export(project, runtime, sdk, output, package, version, *, release=False, ke
     notices = runtime / 'share/licenses/malvado'
     names = ['LICENSE', 'raylib-LICENSE', 'raylib-NOTICES.txt']
     if language == 'lua':
-        names.extend(['Lua-readme.html', 'cJSON-LICENSE'])
+        names.extend(['Lua-readme.html', 'cJSON-LICENSE', 'yyjson-LICENSE'])
     elif (notices / 'cJSON-LICENSE').is_file():
         names.append('cJSON-LICENSE')
     for name in names:
