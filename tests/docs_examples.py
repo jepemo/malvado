@@ -25,6 +25,7 @@ HEADLESS = {
                        r'Music: running', r'Music: killed'),
     'movement-time': (r'60 fps: 12\.00 px after 0\.10 s', r'30 fps: 12\.00 px after 0\.10 s'),
     'mailbox': (r'Score: 10', r'Score: 15', r'Final score: 15'),
+    'reference-asset-read': (r'Loaded room Forest at \(24, 40\)',),
     'reference-cameras': (r'Camera moved to 15, 15', r'Camera followed to 70, 40'),
     'reference-collision': (r'Rectangle tests passed', r'Shape tests passed', r'Process collision found'),
     'reference-diagnostics': (r'Logging threshold:\s+off', r'pcall caught:\s+.*caught Lua error',
