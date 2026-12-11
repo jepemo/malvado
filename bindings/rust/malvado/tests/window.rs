@@ -2,7 +2,7 @@
 //! Bounded owner-thread executable; requires a real or virtual display.
 use malvado::{
     Error,
-    window::{Color, Window},
+    window::{Color, GameResolution, ScaleMode, Window},
 };
 fn main() {
     std::thread::spawn(|| {
@@ -18,9 +18,45 @@ fn main() {
         Err(Error::InvalidArgument)
     ));
     assert!(matches!(
+        Window::open_with_game_resolution(
+            160,
+            120,
+            "invalid game resolution",
+            malvado::window::WindowMode::Windowed,
+            Some(GameResolution {
+                width: 4097,
+                height: 1,
+                scale_mode: ScaleMode::Integer,
+            }),
+        ),
+        Err(Error::InvalidArgument)
+    ));
+    assert!(matches!(
         Window::open(160, 120, "bad\0title"),
         Err(Error::InvalidArgument)
     ));
+    let virtual_window = Window::open_with_game_resolution(
+        160,
+        120,
+        "Malvado Rust virtual window",
+        malvado::window::WindowMode::Windowed,
+        Some(GameResolution {
+            width: 80,
+            height: 60,
+            scale_mode: ScaleMode::Integer,
+        }),
+    )
+    .unwrap();
+    assert_eq!(virtual_window.game_size(), (80, 60));
+    assert_eq!(
+        virtual_window.window_to_game(80.0, 60.0),
+        Some((40.0, 30.0))
+    );
+    if let Some((x, y)) = virtual_window.mouse_game_position() {
+        assert!(x.is_finite() && y.is_finite());
+        assert!((0.0..80.0).contains(&x) && (0.0..60.0).contains(&y));
+    }
+    drop(virtual_window);
     for _ in 0..2 {
         let window = Window::open(160, 120, "Malvado Rust window").unwrap();
         assert_eq!(window.size(), (160, 120));

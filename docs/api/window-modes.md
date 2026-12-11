@@ -42,6 +42,37 @@ Window title and size are also available as `mv.window.set_title(title)`,
 `mv.window.size()`, and `mv.window.set_size(width, height)`. Their established
 flat aliases remain `mv.set_title`, `mv.set_window_size`, and `mv.window_size`.
 
+## Logical game resolution
+
+A game can render at a fixed logical size and scale that image into its window.
+For example, set `game_width = 320`, `game_height = 180`, and optionally
+`scale_mode = "fit"` in Lua startup options. These direct option keys are
+different from the manifest schema, which uses `[game] width`, `height`, and
+`scale_mode`. `"integer"` is the default. Use `mv.game_size()` for the drawing
+size and `mv.window_size()` for the window size in logical pixels.
+
+`mv.window_to_game(x, y)` converts explicit window-relative coordinates into game
+coordinates. It returns two values, or `nil` in the bars or outside the window.
+With no configured game resolution, points inside the window are unchanged.
+For mouse input, sample the pointer directly to keep its fractional position:
+
+```lua
+local pointer_x, pointer_y = mv.mouse_game_position()
+```
+
+`mouse_game_position()` reads and converts the current pointer in one call. It
+returns `nil` when the pointer is in the bars or unavailable. The physical
+`mouse_position()` values remain unchanged. Calculate movement by
+subtracting successive successfully converted positions from the same
+presentation transform; there is no separate scaled mouse-delta API. Scaling is
+available on desktop GLFW only. An explicit request on Android is unsupported.
+HiDPI is enabled only for windows that request this virtual resolution; the
+default window path is unchanged. Wayland does not support window mode
+transitions; use windowed mode there.
+Each axis is at most 4096 and total pixels are at most 4194304. Integer scaling
+uses aspect-fit below 1x; non-limiting dimension is floored with a minimum of
+one pixel, and odd spare pixels go to the right or bottom. See [#153](https://github.com/jepemo/malvado/issues/153).
+
 ## Support and limits
 
 Non-windowed modes require desktop GLFW. Startup in a non-windowed mode is

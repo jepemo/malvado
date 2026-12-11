@@ -47,6 +47,11 @@ fades keep their existing screen-space behavior. Processes retain the existing
 z/creation-order composition; screen space does not imply a separate HUD layer.
 Use a larger z for an overlay above other processes.
 
+With a configured logical game resolution, camera viewports and all screen-space
+content use that virtual canvas. The managed runner draws its HUD there after
+the fade, so the HUD remains above the fade. Window scaling is described in the
+[window guide](window-modes.md#logical-game-resolution) and is tracked in [#153](https://github.com/jepemo/malvado/issues/153).
+
 Camera coordinates must be finite with magnitude at most `FLT_MAX / 64`.
 Invalid moves leave the position unchanged. Local scroll retains its existing
 bounds; an unrepresentable combined transform skips that process's drawing.

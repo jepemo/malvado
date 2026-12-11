@@ -22,6 +22,7 @@
 #include "malvado/platform.h"
 #include "input_internal.h"
 #include "render_internal.h"
+#include "presentation_internal.h"
 #include "log_internal.h"
 #include "../core/camera_internal.h"
 #include "../core/context_internal.h"
@@ -31,6 +32,7 @@
 #ifdef MV_DESKTOP_GLFW
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#include "external/glad.h"
 #ifdef __APPLE__
 #define GLFW_EXPOSE_NATIVE_COCOA
 #include <GLFW/glfw3native.h>
@@ -108,6 +110,10 @@ text_input_clear(void)
 #endif
 }
 static int drawing_active, clip_active, scroll_active;
+static MvGameResolution configured_game;
+static int game_resolution_active, game_target_active, game_target_presented;
+static RenderTexture2D game_target;
+static int game_framebuffer_width, game_framebuffer_height;
 static MvCameraViewport current_clip;
 static float current_scroll_x, current_scroll_y;
 typedef struct {
@@ -696,9 +702,14 @@ mv_music_set_volume(MvMusic *music, float volume)
     return 1;
 }
 
-int mv_window_open_options(const MvWindowOptions *options)
+static int
+window_open_options_internal(const MvWindowOptions *options, const MvGameResolution *game)
 {
     if (!options) return 0;
+    if (game && !mv_game_resolution_valid(game)) return 0;
+#ifndef MV_DESKTOP_GLFW
+    if (game) return 0;
+#endif
     int width = options->width, height = options->height;
     const char *title = options->title;
     MvWindowMode mode = options->mode;
@@ -717,7 +728,9 @@ int mv_window_open_options(const MvWindowOptions *options)
 #endif
     backend_log_configure();
 #ifdef MV_DESKTOP_GLFW
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIDDEN);
+    unsigned flags = FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIDDEN;
+    if (game) flags |= FLAG_WINDOW_HIGHDPI;
+    SetConfigFlags(flags);
 #endif
     backend_startup_begin();
     InitWindow(width, height, title);
@@ -771,12 +784,39 @@ int mv_window_open_options(const MvWindowOptions *options)
         return 0;
     }
 #endif
+    if (game) {
+        configured_game = *game;
+        game_resolution_active = 1;
+        game_target = LoadRenderTexture(game->width, game->height);
+        if (!IsRenderTextureValid(game_target) || !rlFramebufferComplete(game_target.id)) {
+            if (game_target.id) UnloadRenderTexture(game_target);
+            game_target = (RenderTexture2D){0};
+            game_resolution_active = 0;
+            mv_window_close();
+            return 0;
+        }
+        game_target_active = 1;
+        SetTextureFilter(game_target.texture, TEXTURE_FILTER_POINT);
+    }
     return 1;
 }
+
+int
+mv_window_open_options(const MvWindowOptions *options)
+{
+    return window_open_options_internal(options, NULL);
+}
+
 int mv_window_open(int width, int height, const char *title)
 {
     MvWindowOptions options = {width, height, title, MV_WINDOW_MODE_WINDOWED};
     return mv_window_open_options(&options);
+}
+
+int
+mv_window_open_game(const MvWindowOptions *window, const MvGameResolution *game)
+{
+    return window_open_options_internal(window, game);
 }
 
 int
@@ -1099,6 +1139,51 @@ mv_window_size(int *width, int *height)
     return *width > 0 && *height > 0;
 }
 
+int
+mv_game_size(int *width, int *height)
+{
+    if (!width || !height) return 0;
+    if (!IsWindowReady()) {
+        *width = 0;
+        *height = 0;
+        return 0;
+    }
+    if (game_resolution_active) {
+        *width = configured_game.width;
+        *height = configured_game.height;
+        return 1;
+    }
+    return mv_window_size(width, height);
+}
+
+int
+mv_window_to_game(double x, double y, double *game_x, double *game_y)
+{
+    int window_width = 0, window_height = 0;
+    if (!game_x || !game_y || !isfinite(x) || !isfinite(y) ||
+        !mv_window_size(&window_width, &window_height)) return 0;
+    int game_width = window_width, game_height = window_height;
+    if (game_resolution_active) {
+        game_width = configured_game.width;
+        game_height = configured_game.height;
+    }
+    int drawable_width = 0, drawable_height = 0;
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || glfwGetCurrentContext() != owned_window) return 0;
+    glfwGetFramebufferSize(owned_window, &drawable_width, &drawable_height);
+#else
+    drawable_width = GetScreenWidth();
+    drawable_height = GetScreenHeight();
+#endif
+    if (drawable_width <= 0 || drawable_height <= 0) return 0;
+    MvPresentationRect rect;
+    if (!mv_presentation_rect(game_resolution_active ? &configured_game : NULL,
+                              drawable_width, drawable_height, &rect)) return 0;
+    return mv_window_to_game_coordinates(x, y, window_width, window_height,
+                                         drawable_width, drawable_height, &rect,
+                                         game_width, game_height, game_x, game_y);
+}
+
 void mv_window_close(void)
 {
     sdk_window_session = 0;
@@ -1107,6 +1192,15 @@ void mv_window_close(void)
     mv_android_window_detach();
 #endif
     if (IsWindowReady()) {
+        if (game_target_active && drawing_active) {
+            if (scroll_active) (void)mv_window_scroll_end();
+            if (clip_active) (void)mv_window_clip_end();
+            if (!game_target_presented) EndTextureMode();
+        }
+        if (game_target_active) UnloadRenderTexture(game_target);
+        game_target = (RenderTexture2D){0};
+        game_target_active = 0;
+        game_resolution_active = 0;
         if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault())
             UnloadShader(multiply_shader);
 #ifdef MV_DESKTOP_GLFW
@@ -1205,6 +1299,22 @@ mv_mouse_position(int *x, int *y)
     *x = GetMouseX();
     *y = GetMouseY();
     return 1;
+}
+
+int
+mv_mouse_game_position(double *game_x, double *game_y)
+{
+#ifdef MV_DESKTOP_GLFW
+    if (!game_x || !game_y || !owned_window || !IsWindowReady() ||
+        glfwGetCurrentContext() != owned_window) return 0;
+    double x = 0, y = 0;
+    glfwGetCursorPos(owned_window, &x, &y);
+    return mv_window_to_game(x, y, game_x, game_y);
+#else
+    (void)game_x;
+    (void)game_y;
+    return 0;
+#endif
 }
 
 #ifndef __ANDROID__
@@ -1342,14 +1452,23 @@ void mv_window_begin(MvColor c)
 {
     BeginDrawing();
     drawing_active = 1;
+    game_target_presented = 0;
+    if (game_target_active) {
+        game_framebuffer_width = rlGetFramebufferWidth();
+        game_framebuffer_height = rlGetFramebufferHeight();
+        ClearBackground(BLACK);
+        BeginTextureMode(game_target);
+    }
     ClearBackground((Color){c.r, c.g, c.b, c.a});
 }
 int
 mv_window_clip_begin(int x, int y, int width, int height)
 {
     if (!IsWindowReady() || !drawing_active || clip_active || scroll_active || x < 0 || y < 0 ||
-        width <= 0 || height <= 0 || x >= GetScreenWidth() || y >= GetScreenHeight() ||
-        width > GetScreenWidth() - x || height > GetScreenHeight() - y)
+        width <= 0 || height <= 0 || x >= (game_resolution_active ? configured_game.width : GetScreenWidth()) ||
+        y >= (game_resolution_active ? configured_game.height : GetScreenHeight()) ||
+        width > (game_resolution_active ? configured_game.width : GetScreenWidth()) - x ||
+        height > (game_resolution_active ? configured_game.height : GetScreenHeight()) - y)
         return 0;
     BeginScissorMode(x, y, width, height);
     clip_active = 1;
@@ -2046,7 +2165,7 @@ mv_window_draw_world(MvContext *ctx, const MvCollisionWorld *world,
     if (mv_debug_config(ctx, &debug) != MV_OK || !(debug & MV_DEBUG_WORLD))
         return 0;
     int width, height;
-    if (!mv_window_size(&width, &height))
+    if (!mv_game_size(&width, &height))
         return 0;
     WorldOverlay overlay = {0};
     if (projection) {
@@ -2122,7 +2241,7 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
         return 0;
     }
     int width, height;
-    if (!mv_window_size(&width, &height)) { free(items); return 0; }
+    if (!mv_game_size(&width, &height)) { free(items); return 0; }
     int saved_clip = clip_active, saved_scroll = scroll_active;
     MvCameraViewport clip = current_clip;
     float scroll_x = saved_scroll ? current_scroll_x : 0;
@@ -2251,7 +2370,7 @@ mv_window_draw_fade(MvColor color)
     if (!drawing_active || clip_active || scroll_active)
         return 0;
     int width, height;
-    if (!mv_window_size(&width, &height))
+    if (!mv_game_size(&width, &height))
         return 0;
     if (color.a == 0)
         return 1;
@@ -2466,6 +2585,52 @@ mv_image_draw_region(const MvImage *image, MvImageRegion region, MvImageTransfor
     return 1;
 }
 void mv_window_flush(void) { rlDrawRenderBatchActive(); }
+void
+malvado_window_present(void)
+{
+#ifdef MV_DESKTOP_GLFW
+    if (!drawing_active || !game_target_active || game_target_presented ||
+        clip_active || scroll_active) return;
+    {
+        EndTextureMode();
+        int fw = 0, fh = 0;
+        if (owned_window) glfwGetFramebufferSize(owned_window, &fw, &fh);
+        MvPresentationRect rect;
+        if (fw > 0 && fh > 0 &&
+            mv_presentation_rect(&configured_game, fw, fh, &rect)) {
+            GLint viewport[4];
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            Matrix projection = rlGetMatrixProjection();
+            Matrix modelview = rlGetMatrixModelview();
+            rlViewport(0, 0, fw, fh);
+            rlSetFramebufferWidth(fw);
+            rlSetFramebufferHeight(fh);
+            rlMatrixMode(RL_PROJECTION);
+            rlLoadIdentity();
+            rlOrtho(0, fw, fh, 0, 0.0, 1.0);
+            rlMatrixMode(RL_MODELVIEW);
+            rlLoadIdentity();
+            rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);
+            rlSetBlendMode(BLEND_CUSTOM);
+            DrawTexturePro(game_target.texture,
+                           (Rectangle){0, 0, (float)configured_game.width,
+                                       -(float)configured_game.height},
+                           (Rectangle){rect.x, rect.y, rect.width, rect.height},
+                           (Vector2){0, 0}, 0, WHITE);
+            mv_window_flush();
+            rlSetBlendMode(BLEND_ALPHA);
+            rlSetBlendFactors(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD);
+            rlSetMatrixProjection(projection);
+            rlSetMatrixModelview(modelview);
+            rlViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            rlSetFramebufferWidth(game_framebuffer_width);
+            rlSetFramebufferHeight(game_framebuffer_height);
+        }
+        game_target_presented = 1;
+    }
+#endif
+}
+
 void mv_window_end(void)
 {
     if (scroll_active) (void)mv_window_scroll_end();
@@ -2473,6 +2638,7 @@ void mv_window_end(void)
 #ifdef MV_DESKTOP_GLFW
     changed_pad_slots = 0;
 #endif
+    malvado_window_present();
     EndDrawing();
     if (drawing_active) diagnostic_increment(&window_end_calls);
     drawing_active = 0;

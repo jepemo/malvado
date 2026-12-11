@@ -14,6 +14,15 @@ assert(not pcall(mv.start, init, "options"))
 assert(not pcall(mv.start, init, {width = 0}))
 assert(not pcall(mv.start, init, {width = 4294967297}))
 assert(not pcall(mv.start, init, {height = 4294967297}))
+assert(not pcall(mv.start, init, {game_width = 320}))
+assert(not pcall(mv.start, init, {game_height = 200}))
+assert(not pcall(mv.start, init, {game_width = 4097, game_height = 1}))
+assert(not pcall(mv.start, init, {game_width = 4096, game_height = 1025}))
+assert(not pcall(mv.start, init, {scale_mode = "smooth"}))
+assert(not pcall(mv.start, init, {scale_mode = mv.SCALE_FIT}))
+assert(mv.window_to_game(0, 0) == nil)
+assert(mv.mouse_game_position() == nil)
+assert(mv.input.mouse_game_position() == nil)
 assert(not pcall(mv.start, init, {width = "320"}))
 assert(not pcall(mv.start, init, {title = 5}))
 assert(not pcall(mv.start, init, {title = "a\0b"}))
@@ -28,6 +37,7 @@ assert(not pcall(mv.start, init, {debug = "true"}))
 assert(not pcall(mv.start, init, setmetatable({}, {})))
 assert(mv.WINDOW_MODE_WINDOWED == "windowed" and mv.WINDOW_MODE_BORDERLESS == "borderless" and
   mv.WINDOW_MODE_FULLSCREEN == "fullscreen")
+assert(mv.SCALE_INTEGER == "integer" and mv.SCALE_FIT == "fit")
 assert(type(mv.window.set_mode) == "function" and type(mv.window.mode) == "function" and
   type(mv.window.set_title) == "function" and type(mv.window.size) == "function" and
   type(mv.window.set_size) == "function")
@@ -39,6 +49,10 @@ for _, value in ipairs({false, "30", 30.5, -1, 61}) do
 end
 local function expect_size(width, height)
   local w, h = mv.window_size()
+  assert(w == width and h == height)
+end
+local function expect_game_size(width, height)
+  local w, h = mv.game_size()
   assert(w == width and h == height)
 end
 local calls = 0
@@ -75,11 +89,14 @@ mv.start(function()
   mv.set_debug {colliders = true}
   mv.import_globals()
   assert(set_mode == nil and mode == nil and size == nil and set_size == nil)
+  assert(game_size == mv.game_size and window_to_game == mv.window_to_game and
+    mouse_game_position == mv.mouse_game_position)
   assert(set_title == mv.set_title and set_title == mv.window.set_title)
   assert(debug_config().colliders)
   set_debug {colliders = false}
   assert(not debug_config().colliders)
   expect_size(320, 240)
+  expect_game_size(160, 120)
   resize_error("width")
   resize_error("height", 320)
   resize_error("width", nil, 240)
@@ -95,7 +112,8 @@ mv.start(function()
   mv.set_window_size(360, 270)
   expect_size(360, 270)
   Resize()
-end, {width = 320, height = 240, debug = true})
+end, {width = 320, height = 240, game_width = 160, game_height = 120,
+      scale_mode = mv.SCALE_FIT, debug = true})
 assert(calls == 1)
 resize_error("requires a running game", 320, 240)
 expect_size(640, 480)
