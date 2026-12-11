@@ -181,8 +181,12 @@ def main():
     drift = WORK / "drift sdk"
     if drift.exists(): shutil.rmtree(drift)
     shutil.copytree(prefix, drift)
-    header = drift / "include/malvado/graphic.h"
-    header.write_text(header.read_text().replace("unsigned char r, g, b, a;", "unsigned int r, g, b, a;"))
+    header = drift / "include/malvado/malvado.h"
+    original = header.read_text()
+    color = "typedef struct { unsigned char r, g, b, a; } MvColor;"
+    if original.count(color) != 1:
+        raise RuntimeError(f"expected one MvColor declaration in {header}")
+    header.write_text(original.replace(color, color.replace("unsigned char", "unsigned int")))
     rejected(drift, "native ABI layout/value mismatch")
     run("cargo", "fmt", "--manifest-path", MANIFEST, "--all", "--", "--check")
 

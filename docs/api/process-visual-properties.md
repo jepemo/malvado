@@ -121,6 +121,7 @@ fails without publishing a process or taking ownership of `user`.
 
 ```rust
 use malvado::{Blend, SpawnOptions, graphic::Color};
+# let mut game = malvado::Game::new()?;
 
 let actor = game.spawn_with(SpawnOptions {
     alpha: 0.6,
@@ -132,6 +133,10 @@ let actor = game.spawn_with(SpawnOptions {
     process.frame().await;
     Ok(())
 })?;
+# assert_eq!(actor.alpha()?, 0.6);
+# game.tick()?;
+# assert_eq!(actor.alpha()?, 0.5);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Rust spawn validation rejects non-finite or out-of-range alpha before invoking
