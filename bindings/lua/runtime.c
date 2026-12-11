@@ -51,6 +51,7 @@
 #include "malvado/malvado.h"
 #include "malvado/graphic.h"
 #include "runner/runtime.h"
+#include "json.h"
 
 enum { LUA_SIMULATION_HZ = 60, LUA_FADE_MAX_TICKS = 1000000 };
 
@@ -3570,6 +3571,12 @@ get_assets_dir(lua_State *L)
 }
 
 static int
+asset_read(lua_State *L)
+{
+    return malvado_asset_read(L, engine.context);
+}
+
+static int
 sound_gc(lua_State *L)
 {
     LuaSound *sound = luaL_checkudata(L, 1, "malvado.sound");
@@ -6579,6 +6586,7 @@ static const char *const global_names[] = {
     "graph",
     "set_assets_dir",
     "get_assets_dir",
+    "asset_read",
     "load_asset",
     "load_image",
     "image_size",
@@ -7976,6 +7984,7 @@ open_module(lua_State *L)
         {"draw_line", draw_line},
         {"set_assets_dir", set_assets_dir},
         {"get_assets_dir", get_assets_dir},
+        {"asset_read", asset_read},
         {"load_asset", load_asset},
         {"load_image", load_image},
         {"image_size", image_size},

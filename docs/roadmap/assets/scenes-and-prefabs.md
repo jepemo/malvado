@@ -1,5 +1,15 @@
 # Scenes and prefabs
 
+## Issue #156: read custom room JSON
+
+`asset_read(path, "json")` reads and decodes custom JSON data for game logic. It
+does not define a scene schema, instantiate processes, or write files. Scene
+proposal D1 remains independent of this API. D2 may use decoded data for
+structured persistence, but still needs its own schema and path/security
+contract. Storage integration (#140) is deferred pending Abisme #21. The broader
+asset work in #136 remains future work. See the [asset read contract](../../api/asset-sources.md#read-game-asset-bytes-and-json)
+and [external tool integration](../tools/external-tool-integration.md).
+
 ## Blender and glTF authoring
 
 Treat model import and scene authoring as related but distinct features. A

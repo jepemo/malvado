@@ -149,6 +149,8 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_angle_difference`
 - `mv_angle_towards`
 - `mv_approach`
+- `mv_asset_bytes_free`
+- `mv_asset_read`
 - `mv_cadence_step`
 - `mv_clamp`
 - `mv_context_advance`

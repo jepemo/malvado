@@ -63,7 +63,8 @@ typedef enum {
     MV_PROCESS_ERROR,
     MV_QUEUE_FULL,
     MV_QUEUE_EMPTY,
-    MV_BUFFER_TOO_SMALL
+    MV_BUFFER_TOO_SMALL,
+    MV_IO_ERROR
 } MvResult;
 
 typedef uint64_t MvProcessId;
@@ -461,7 +462,18 @@ const char *mv_get_assets_dir(const MvContext *ctx);
  * With a buffer, required is optional. Returns MV_BUFFER_TOO_SMALL if necessary.
  * The two strings and the output buffer must not overlap. */
 MvResult mv_resolve_asset_path(const MvContext *ctx, const char *path, char *out,
-                              size_t capacity, size_t *required);
+                               size_t capacity, size_t *required);
+/** Read a regular asset file resolved against this context's current asset
+ * directory. Files are limited to 64 MiB. On success, *out owns a NUL-terminated
+ * allocation containing length bytes (which may include NUL); free it with
+ * mv_asset_bytes_free. The allocation remains valid after context destruction.
+ * On failure, *out and *length are unchanged. Returns MV_INVALID_ARGUMENT for
+ * invalid arguments/path, MV_NOT_FOUND when the file does not exist,
+ * MV_OUT_OF_MEMORY on allocation failure, MV_OVERFLOW above the size limit,
+ * MV_IO_ERROR for other open/read/close errors, or a path-resolution result. */
+MvResult mv_asset_read(const MvContext *ctx, const char *path, char **out, size_t *length);
+/** Free bytes returned by mv_asset_read. NULL is accepted. */
+void mv_asset_bytes_free(char *bytes);
 /** Destroy from the owner outside process callbacks or destructors. Calls
  * made from those callbacks are ignored; destroy again after the tick. */
 void mv_context_destroy(MvContext *ctx);

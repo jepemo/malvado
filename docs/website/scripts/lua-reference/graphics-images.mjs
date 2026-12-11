@@ -92,6 +92,15 @@ const animationName = 'Required exact, case-sensitive animation name string with
 const loopField = 'Optional boolean. Defaults to true. False holds the last frame after the sequence ends.';
 
 export default {
+  'images/asset_read': {
+    description: 'Read bytes or decode an authored JSON file from the current asset root.',
+    signatures: ['mv.asset_read(path, format?)', 'asset_read(path, format?)'],
+    params: [['path', 'Required relative or absolute file path.'], ['format', 'Use "json" to decode JSON. Omit it or pass nil to read raw bytes.']],
+    returns: 'Without format, one string containing the complete file bytes. With "json", one Lua value. Invalid paths, non-regular files, read errors, files over 64 MiB, and invalid JSON raise a Lua error. JSON decoding is limited to 4 MiB and 64 nested levels.',
+    exampleId: 'reference-asset-read',
+    exampleSetup: 'Run the example with Malvado. No window or optional asset importer is required.',
+    exampleResult: 'The example prints the room name and player start coordinates.',
+  },
   'graphics/rect': {
     description: 'Create a filled rectangle graph. Assign it to a process to keep the rectangle visible between activations.',
     signatures: graphicsSignatures('rect(options)'),

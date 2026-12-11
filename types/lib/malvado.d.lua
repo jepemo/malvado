@@ -261,6 +261,13 @@
 ---@field WINDOW_MODE_FULLSCREEN "fullscreen"
 local malvado = {}
 
+---@overload fun(path: string): string
+---@overload fun(path: string, format: "json"): table|string|number|boolean|nil
+---@param path string
+---@param format "json"
+---@return table|string|number|boolean|nil
+function malvado.asset_read(path, format) end
+
 ---@class MvPoint
 ---@field x number
 ---@field y number

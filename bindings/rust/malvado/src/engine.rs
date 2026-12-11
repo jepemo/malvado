@@ -95,6 +95,7 @@ pub(crate) fn result(code: i32) -> Result<(), Error> {
         sys::MV_QUEUE_FULL => Error::QueueFull,
         sys::MV_QUEUE_EMPTY => Error::QueueEmpty,
         sys::MV_BUFFER_TOO_SMALL => Error::BufferTooSmall,
+        sys::MV_IO_ERROR => Error::Io,
         other => Error::UnexpectedNative(other),
     };
     Err(error)
@@ -166,6 +167,43 @@ pub struct Game {
     pub(crate) audio: Option<Rc<crate::audio::Audio>>,
 }
 impl Game {
+    /// Read a regular file from this game's current asset directory.
+    /// Files are limited to 64 MiB. The returned bytes own their storage and
+    /// remain valid independently of the game. A missing file returns
+    /// [`Error::NotFound`], an oversized file returns [`Error::Overflow`], and
+    /// other file-system failures return [`Error::Io`].
+    pub fn asset_read(&self, path: impl AsRef<Path>) -> Result<Vec<u8>, Error> {
+        struct NativeBytes(*mut c_char);
+        impl Drop for NativeBytes {
+            fn drop(&mut self) {
+                // SAFETY: this pointer is returned by mv_asset_read and is freed once.
+                unsafe { sys::mv_asset_bytes_free(self.0) }
+            }
+        }
+
+        let path = native_path(path.as_ref())?;
+        let mut bytes = ptr::null_mut();
+        let mut length = 0;
+        // SAFETY: the Game-owned context is live on its owner thread; both
+        // outputs are initialized and native writes them only on success.
+        result(unsafe {
+            sys::mv_asset_read(self.runtime.live()?, path.as_ptr(), &mut bytes, &mut length)
+        })?;
+        let bytes = NativeBytes(bytes);
+        if bytes.0.is_null() {
+            return Err(Error::UnexpectedNative(sys::MV_IO_ERROR));
+        }
+        let mut owned = Vec::new();
+        owned
+            .try_reserve_exact(length)
+            .map_err(|_| Error::OutOfMemory)?;
+        // SAFETY: native allocated at least length readable bytes, including
+        // for an empty file; the guard keeps that allocation alive while copying.
+        let native = unsafe { std::slice::from_raw_parts(bytes.0.cast::<u8>(), length) };
+        owned.extend_from_slice(native);
+        Ok(owned)
+    }
+
     /// Return a fresh owned copy of this game's immutable project identity.
     pub fn game_info(&self) -> Result<GameInfo, Error> {
         game_info_snapshot(&self.runtime)

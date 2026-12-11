@@ -226,6 +226,7 @@ level = "off"
                         assert prefix+'assets/malvado.toml' not in archive.namelist()
                         assert archive.read(prefix+'assets/empty assets/.malvado-empty') == b''
                     assert prefix+'assets/licenses/Lua-readme.html' in archive.namelist()
+                    assert prefix+'assets/licenses/yyjson-LICENSE' in archive.namelist()
                     assert prefix+'assets/licenses/raylib-LICENSE' in archive.namelist()
                     notice = args.runtime_sdk/'share/licenses/malvado/raylib-NOTICES.txt'
                     assert archive.read(prefix+'assets/licenses/raylib-NOTICES.txt') == notice.read_bytes()

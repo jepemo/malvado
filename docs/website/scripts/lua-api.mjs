@@ -59,7 +59,7 @@ const groups = [
   {
     id: 'images', label: 'Images and sprites', guide: 'images',
     summary: 'Load image and atlas assets and draw them.',
-    flat: ['set_assets_dir', 'get_assets_dir', 'load_asset', 'load_image', 'image_size', 'draw_image',
+    flat: ['set_assets_dir', 'get_assets_dir', 'asset_read', 'load_asset', 'load_image', 'image_size', 'draw_image',
       'parse_atlas', 'parse_aseprite', 'draw_sprite', 'atlas_sprite_info', 'atlas_sprite_id',
       'atlas_animation_frame', 'atlas_animation_color', 'atlas_animation_repeats', 'atlas_pivot_color'],
   },
@@ -152,6 +152,7 @@ const flatSummaries = {
   set_color: 'Set the color that later drawing calls use.',
   clear_screen: 'Clear the window to a color.',
   set_assets_dir: 'Set the directory for subsequent asset loads.',
+  asset_read: 'Read game asset bytes or decode a JSON asset.',
   get_assets_dir: 'Return the absolute asset directory.',
   load_asset: 'Load an image or atlas asset by path.',
   load_image: 'Load a PNG image.',

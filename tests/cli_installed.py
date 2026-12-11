@@ -999,6 +999,9 @@ def check_desktop_exports(args, cli, work, env):
         )
     project = work / "export race project"
     project.mkdir()
+    (project / "assets").mkdir()
+    (project / "assets" / "payload.bin").write_bytes(b"export\0asset")
+    write(project / "assets" / "payload.json", '{"relocated":true}')
     write(project / "malvado.toml", '''schema_version = 1
 [project]
 language = "lua"
@@ -1011,6 +1014,8 @@ local mv = require("malvado")
 local info = mv.game_info()
 assert(info.name == "Export café 🐈" and info.version == "2 beta" and info.id == "org.example.cafe")
 assert(mv.log_level() == (os.getenv("EXPECTED_LEVEL") or "info"))
+assert(mv.asset_read("assets/payload.bin") == "export\\0asset")
+assert(mv.asset_read("assets/payload.json", "json").relocated)
 mv.log("info", "export-default")
 mv.set_log_level("error")
 assert(mv.log_level() == "error")

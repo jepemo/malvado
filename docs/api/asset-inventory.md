@@ -7,6 +7,7 @@ for inputs, errors, ownership, examples, and limitations.
 
 | Area | C | Lua | Evidence |
 | --- | --- | --- | --- |
+| Game asset bytes | `mv_asset_read`, `mv_asset_bytes_free` | `mv.asset_read`, `asset_read` | `asset_read`, Lua asset JSON integration, Rust game-assets tests |
 | Asset unified library metadata | `mv_asset_metadata_parse`, `mv_asset_metadata_destroy` | Shared `load_asset` metadata dispatch and guarded ownership | `asset_metadata`, Lua loader and installed record/signature checks |
 | Asset source and routing | `mv_asset_source_open`, `mv_asset_source_open_for_game`, `mv_asset_source_destroy`, `mv_asset_source_path`, `mv_asset_source_data`, `mv_asset_source_format`, `mv_asset_source_dimensions`, `mv_asset_source_image_path_size`, `mv_asset_source_image_path` | Native-backed `load_asset` source/routing and image paths | `asset_source`, `lua_asset_loader`, installed signatures |
 | Atlas import and lifetime | `mv_atlas_validate_image`, `mv_atlas_parse`, `mv_atlas_parse_aseprite`, `mv_atlas_destroy`, `mv_resource_adopt_atlas` | `mv.parse_atlas`, `mv.parse_aseprite`; managed atlas | `atlas`, `atlas_allocation`, `visual_image` |
@@ -15,6 +16,8 @@ for inputs, errors, ownership, examples, and limitations.
 | FPG import and metadata | `mv_fpg_parse`, `mv_fpg_destroy`, `mv_fpg_count`, `mv_fpg_at`, `mv_fpg_sprite`, `mv_fpg_point`, `mv_fpg_pivot`, `mv_fpg_palette`, `mv_fpg_gamma` | `mv.fpg.parse` and the `fpg_*` metadata functions | `fpg`, `fpg_allocation`, `lua_fpg` |
 | FPG conversion | `mv_fpg_copy_rgba`, `mv_fpg_png_size`, `mv_fpg_copy_png`, `mv_fpg_json_size`, `mv_fpg_copy_json` | `fpg_rgba`, `fpg_png`, `fpg_json`, and `fpg_image` | `fpg`, `fpg_png`, `visual_fpg_image` |
 | FPG manifest | `mv_fpg_manifest_parse`, `mv_fpg_manifest_destroy`, `mv_fpg_manifest_count`, `mv_fpg_manifest_transparent_zero`, `mv_fpg_manifest_palette`, `mv_fpg_manifest_gamma`, `mv_fpg_manifest_at`, `mv_fpg_manifest_sprite`, `mv_fpg_manifest_point`, `mv_fpg_manifest_pivot` | `mv.fpg.parse_manifest` and the `manifest_*` metadata functions | `fpg`, `fpg_manifest_allocation`, `lua_fpg` |
+
+Rust also exposes `Game::asset_read` for game-relative byte reads.
 
 The C importers work without Lua or a graphics backend when asset support is enabled.
 Low-level Lua atlas creation needs an image; `load_asset` also exposes headless atlas metadata. Image creation needs a graphics runtime. FPG parsing and metadata are

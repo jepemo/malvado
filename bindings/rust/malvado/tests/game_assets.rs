@@ -7,6 +7,28 @@ use malvado::{Error, Game};
 use std::path::Path;
 
 #[test]
+fn asset_read_returns_owned_bytes_and_checked_errors() -> Result<(), Error> {
+    let root = std::env::temp_dir().join(format!("malvado asset read {}", std::process::id()));
+    std::fs::create_dir_all(root.join("configured")).expect("create asset test directory");
+    std::fs::write(root.join("configured/payload.bin"), b"asset\0bytes")
+        .expect("write asset test payload");
+    std::fs::write(root.join("configured/empty.bin"), b"").expect("write empty asset");
+    let game = Game::with_game_dir(&root)?;
+    let mut game = game;
+    game.set_assets_dir("configured")?;
+    let payload = game.asset_read("payload.bin")?;
+    assert_eq!(payload, b"asset\0bytes");
+    assert_eq!(game.asset_read("empty.bin")?, b"");
+    assert_eq!(game.asset_read("missing.bin"), Err(Error::NotFound));
+    assert_eq!(game.asset_read("."), Err(Error::Io));
+    assert_eq!(game.asset_read("bad\0path"), Err(Error::InvalidArgument));
+    drop(game);
+    assert_eq!(payload, b"asset\0bytes");
+    std::fs::remove_dir_all(root).expect("remove asset test directory");
+    Ok(())
+}
+
+#[test]
 fn game_directories_are_independent() -> Result<(), Error> {
     let root = std::env::temp_dir().join("game assets ñ");
     let mut first = Game::with_game_dir(&root)?;

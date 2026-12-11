@@ -230,6 +230,7 @@ pub enum Error {
     QueueFull,
     QueueEmpty,
     BufferTooSmall,
+    Io,
     /// Native rectangle insertion rejected input, allocation, or capacity.
     WorldInsert,
     UnexpectedNative(i32),
