@@ -61,13 +61,15 @@ oversized files return `Error::Overflow`, and other filesystem failures return
 failure returns `Error::OutOfMemory`. Rust does not decode JSON here.
 
 ```rust
-let bytes = game.asset_read("levels/forest.json")?;
-let room: serde_json::Value = serde_json::from_slice(&bytes)?;
+# use malvado::Game;
+# let game = Game::with_game_dir(".")?;
+let bytes: Vec<u8> = game.asset_read("characters.json")?;
+assert_eq!(bytes, std::fs::read("characters.json")?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-The example's JSON parser is a consumer choice; Malvado returns bytes and does
-not require or select a Rust JSON dependency.
+If your game needs to decode JSON, it can use a parser such as `serde_json`.
+Malvado returns the file bytes without decoding them.
 
 The core byte reader works without Lua or the optional asset metadata library.
 Lua JSON decoding is a convenience on top of those bytes. The native source
