@@ -52,6 +52,7 @@ WINDOW_TRACES = {
     'reference-text': (r'Score label: [1-9]\d* × [1-9]\d* pixels',),
     'reference-audio': (r'Sound voice stopped', r'Music stream stopped'),
     'reference-atlas': (r'First sprite: one, \d+x\d+', r'Animation finished'),
+    'reference-game-canvas': (r'320\s+180',),
     'reference-input': (r'Space pressed', r'Space released'),
 }
 # These programs close on their own after showing the result.
@@ -63,7 +64,7 @@ FINITE_WINDOWS = {
 INTERACTIVE_WINDOWS = {
     'aseprite-bounce', 'audio-tone', 'blinking-text', 'camera-follow', 'catch-lua', 'catch-c',
     'catch-rust', 'circle-collision', 'hello', 'input-movement', 'meteors', 'reference-collision_debugger',
-    'reference-input',
+    'reference-game-canvas', 'reference-input',
     'select-sprites', 'shape-coordinates', 'space-asteroids', 'text-labels', 'world-wall',
 }
 WINDOWED = FINITE_WINDOWS | INTERACTIVE_WINDOWS
@@ -75,6 +76,7 @@ EXPECTED_COLORS = {
     **dict.fromkeys(('catch-lua', 'catch-c', 'catch-rust'), (CYAN, ORANGE)),
     'meteors': (ORANGE,),
     'reference-collision_debugger': (bytes((70, 190, 245)), bytes((255, 0, 255))),
+    'reference-game-canvas': (bytes((30, 45, 70)), bytes((255, 255, 255))),
     'reference-shapes': (ORANGE,),
     'shape-coordinates': (ORANGE,),
     'world-wall': (bytes((80, 190, 255)), bytes((255, 165, 70))),
