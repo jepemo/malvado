@@ -22,6 +22,7 @@ and [process particles lesson](../../examples/visual-particles/README.md).
   [resource lifetime](resource-lifetime.md) and [native resource adoption](managed-platform-resources.md).
 - **Graphics:** [drawing](drawing.md), [graphics geometry](graphic-geometry.md),
   [visual order](process-visual-order.md), [process visual properties](process-visual-properties.md), [cameras](cameras.md) and [fades](fades.md).
+- **Color:** [color operations](color.md) and [mutable palettes](palette.md).
 - **Assets:** [images and atlases](images.md), [animation](animations.md),
   [asset sources](asset-sources.md) and [FPG import](fpg.md).
 - **Game services:** [collision and worlds](collision.md), [text](text.md),

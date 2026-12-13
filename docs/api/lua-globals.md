@@ -4,6 +4,8 @@
 
 See the [namespace inventory](lua-namespaces.md) for functions that are also available through `mv` namespaces.
 See [instance methods](lua-instance-methods.md) for optional handle syntax.
+Color constructors/operations and palette operations are exported as globals;
+see [colors](color.md) and [palettes](palette.md) for exact signatures.
 Use one options table with `camera_create(options)` and `region(options)`.
 Use two positional offsets with `scroll(x, y)`. See [cameras](cameras.md)
 and [process drawing](drawing.md#clip-a-lua-process-to-a-region).
@@ -39,6 +41,27 @@ numeric limits, angle units and process-collider behavior.
 
 | Global | Module field |
 | --- | --- |
+| `rgb` | `mv.rgb` |
+| `rgba` | `mv.rgba` |
+| `hsv` | `mv.hsv` |
+| `hsl` | `mv.hsl` |
+| `color_from_hex` | `mv.color_from_hex` |
+| `color_to_hex` | `mv.color_to_hex` |
+| `color_to_hsv` | `mv.color_to_hsv` |
+| `color_to_hsl` | `mv.color_to_hsl` |
+| `color_lerp` | `mv.color_lerp` |
+| `color_lighten` | `mv.color_lighten` |
+| `color_darken` | `mv.color_darken` |
+| `color_grayscale` | `mv.color_grayscale` |
+| `color_with_alpha` | `mv.color_with_alpha` |
+| `palette_create` | `mv.palette_create` |
+| `palette_size` | `mv.palette_size` |
+| `palette_get` | `mv.palette_get` |
+| `palette_set` | `mv.palette_set` |
+| `palette_colors` | `mv.palette_colors` |
+| `palette_clone` | `mv.palette_clone` |
+| `palette_find` | `mv.palette_find` |
+| `palette_rotate` | `mv.palette_rotate` |
 | `camera_follow` | `mv.camera_follow` |
 | `camera_create` | `mv.camera_create` |
 | `camera_set` | `mv.camera_set` |

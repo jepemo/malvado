@@ -908,3 +908,87 @@ TEXT_ALIGN_CENTER = "center"
 TEXT_ALIGN_RIGHT = "right"
 ---@type fun():MvGameInfo
 function game_info() end
+---@param r integer
+---@param g integer
+---@param b integer
+---@return MvColorRGBA
+function rgb(r, g, b) end
+---@param r integer
+---@param g integer
+---@param b integer
+---@param a integer
+---@return MvColorRGBA
+function rgba(r, g, b, a) end
+---@param hue number
+---@param saturation number
+---@param value number
+---@param alpha? integer
+---@return MvColorRGBA
+function hsv(hue, saturation, value, alpha) end
+---@param hue number
+---@param saturation number
+---@param lightness number
+---@param alpha? integer
+---@return MvColorRGBA
+function hsl(hue, saturation, lightness, alpha) end
+---@param text string
+---@return MvColorRGBA
+function color_from_hex(text) end
+---@param color MvColor
+---@return string
+function color_to_hex(color) end
+---@param color MvColor
+---@return number, number, number, integer
+function color_to_hsv(color) end
+---@param color MvColor
+---@return number, number, number, integer
+function color_to_hsl(color) end
+---@param from MvColor
+---@param to MvColor
+---@param amount number
+---@return MvColorRGBA
+function color_lerp(from, to, amount) end
+---@param color MvColor
+---@param amount number
+---@return MvColorRGBA
+function color_lighten(color, amount) end
+---@param color MvColor
+---@param amount number
+---@return MvColorRGBA
+function color_darken(color, amount) end
+---@param color MvColor
+---@return MvColorRGBA
+function color_grayscale(color) end
+---@param color MvColor
+---@param alpha integer
+---@return MvColorRGBA
+function color_with_alpha(color, alpha) end
+---@param colors MvColor[]
+---@return MvPalette
+function palette_create(colors) end
+---@param palette MvPalette
+---@return integer
+function palette_size(palette) end
+---@param palette MvPalette
+---@param index integer
+---@return MvColorRGBA
+function palette_get(palette, index) end
+---@param palette MvPalette
+---@param index integer
+---@param color MvColor
+function palette_set(palette, index, color) end
+---@param palette MvPalette
+---@return MvColorRGBA[]
+function palette_colors(palette) end
+---@param palette MvPalette
+---@return MvPalette
+function palette_clone(palette) end
+---@param palette MvPalette
+---@param color MvColor
+---@return integer
+function palette_find(palette, color) end
+---@param palette MvPalette
+---@param first integer
+---@param last integer
+---@param steps? integer
+function palette_rotate(palette, options) end

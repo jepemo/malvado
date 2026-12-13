@@ -51,7 +51,7 @@ RECEIVERS = {
     "camera": "MvCamera", "world": "MvCollisionWorld", "image": "MvImage",
     "animation": "MvAnimation", "handle": "MvProcess", "sound": "MvSound",
     "voice": "MvVoice", "music": "MvMusic", "atlas": "MvAtlas",
-    "fpg": "MvFpg", "manifest": "MvFpgManifest",
+    "fpg": "MvFpg", "manifest": "MvFpgManifest", "palette": "MvPalette",
 }
 
 

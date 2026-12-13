@@ -82,6 +82,8 @@ These properties describe fundamental object appearance. Avoid duplicate
 Additional candidates are brightness, contrast, outline, wave/distortion, palette
 remapping, dithering, blur and pixelation. Inclusion here is not approval.
 Do not assume one fragment shader or one render pass per effect.
+Palette effects are staged in the [dynamic palettes proposal](../dynamic-palettes.md)
+and must use this effects roadmap rather than a parallel effect system.
 
 A mutable sketch is `local d = fx.dissolve(0); self.effects = {d}; d.amount = 0.5`.
 Resolve the sharing ambiguity before implementation: immutable definitions may

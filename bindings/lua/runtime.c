@@ -51,6 +51,8 @@
 #include "core/schedule.h"
 #include "malvado/malvado.h"
 #include "malvado/graphic.h"
+#include "malvado/color.h"
+#include "malvado/palette.h"
 #include "runner/runtime.h"
 #include "json.h"
 
@@ -407,6 +409,7 @@ typedef struct { MvSound *sound; MvResource *resource; } LuaSound;
 typedef struct { MvSound *alias; int slot; } LuaVoice;
 typedef struct { MvMusic *music; MvResource *resource; } LuaMusic;
 typedef struct { MvFont *font; MvResource *resource; } LuaFont;
+typedef struct { MvPalette *value; } LuaPalette;
 typedef struct { int rows, columns, count, directory; } LuaLegacySheet;
 #ifndef _WIN32
 typedef struct { char **names; size_t count; } LuaDirectoryEntries;
@@ -2108,7 +2111,8 @@ copy_default(lua_State *L, int source, int copies, unsigned depth)
          luaL_testudata(L, source, "malvado.animation") ||
          luaL_testudata(L, source, "malvado.region") ||
          luaL_testudata(L, source, "malvado.scroll") ||
-         luaL_testudata(L, source, "malvado.image") ||
+          luaL_testudata(L, source, "malvado.image") ||
+          luaL_testudata(L, source, "malvado.palette") ||
          luaL_testudata(L, source, "malvado.camera") ||
          luaL_testudata(L, source, "malvado.collision_world")
 #ifdef MALVADO_BUILD_ASSETS
@@ -2775,6 +2779,14 @@ color_channel(lua_State *L, int index)
 static int
 constant_color_index(lua_State *L)
 {
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        lua_getfield(L, LUA_REGISTRYINDEX, "malvado.color_methods");
+        lua_pushvalue(L, 2);
+        lua_rawget(L, -2);
+        lua_remove(L, -2);
+        if (!lua_isnil(L, -1)) return 1;
+        lua_pop(L, 1);
+    }
     const MvColor *color = luaL_checkudata(L, 1, "malvado.color");
     if (lua_rawlen(L, 1) != sizeof(*color))
         return luaL_error(L, "invalid palette color");
@@ -2834,6 +2846,145 @@ push_color(lua_State *L, MvColor color)
         lua_pushinteger(L, channels[i]);
         lua_rawseti(L, -2, i + 1);
     }
+}
+
+enum { COLOR_RGB, COLOR_RGBA, COLOR_HSV, COLOR_HSL, COLOR_FROM_HEX,
+       COLOR_TO_HEX, COLOR_TO_HSV, COLOR_TO_HSL, COLOR_LERP, COLOR_LIGHTEN,
+       COLOR_DARKEN, COLOR_GRAYSCALE, COLOR_WITH_ALPHA };
+
+static lua_Integer
+color_integer(lua_State *L, int index, const char *what)
+{
+    if (lua_type(L, index) != LUA_TNUMBER || !lua_isinteger(L, index))
+        luaL_error(L, "%s must be an integer", what);
+    return lua_tointeger(L, index);
+}
+
+static int
+color_operation(lua_State *L)
+{
+    int op = (int)lua_tointeger(L, lua_upvalueindex(1));
+    MvColor color, out;
+    double values[3];
+    MvResult result = MV_INVALID_ARGUMENT;
+    if (op == COLOR_RGB || op == COLOR_RGBA) {
+        int n = op == COLOR_RGB ? 3 : 4;
+        check_arity(L, n, n, op == COLOR_RGB ? "rgb(r, g, b)" : "rgba(r, g, b, a)");
+        uint32_t c[4] = {0, 0, 0, 255};
+        for (int i = 0; i < n; ++i) {
+            lua_Integer v = color_integer(L, i + 1, "color channel");
+            if (v < 0 || v > 255) return luaL_error(L, "color channels must be integers in 0..255");
+            c[i] = (uint32_t)v;
+        }
+        result = op == COLOR_RGB ? mv_color_rgb(c[0], c[1], c[2], &out) : mv_color_rgba(c[0], c[1], c[2], c[3], &out);
+    } else if (op == COLOR_HSV || op == COLOR_HSL) {
+        check_arity(L, 3, 4, op == COLOR_HSV ? "hsv(hue, saturation, value, alpha?)" : "hsl(hue, saturation, lightness, alpha?)");
+        for (int i = 0; i < 3; ++i) { check_finite_argument(L, i + 1, "color component"); values[i] = lua_tonumber(L, i + 1); }
+        uint32_t alpha = 255;
+        if (lua_gettop(L) == 4 && !lua_isnil(L, 4)) {
+            lua_Integer v = color_integer(L, 4, "alpha");
+            if (v < 0 || v > 255) return luaL_error(L, "alpha must be an integer in 0..255");
+            alpha = (uint32_t)v;
+        }
+        result = op == COLOR_HSV ? mv_color_hsv(values[0], values[1], values[2], alpha, &out) : mv_color_hsl(values[0], values[1], values[2], alpha, &out);
+    } else if (op == COLOR_FROM_HEX) {
+        check_arity(L, 1, 1, "color_from_hex(text)");
+        size_t length; const char *text = check_string(L, 1, &length);
+        result = mv_color_from_hex(text, length, &out);
+    } else if (op == COLOR_TO_HEX) {
+        check_arity(L, 1, 1, "color_to_hex(color)"); color = check_color(L, 1);
+        char text[10]; result = mv_color_to_hex(color, text, sizeof(text));
+        if (result == MV_OK) { lua_pushstring(L, text); return 1; }
+    } else if (op == COLOR_TO_HSV || op == COLOR_TO_HSL) {
+        check_arity(L, 1, 1, "color_to_hsv(color) or color_to_hsl(color)"); color = check_color(L, 1);
+        double hue, saturation, third; unsigned char alpha;
+        result = op == COLOR_TO_HSV ? mv_color_to_hsv(color, &hue, &saturation, &third, &alpha) : mv_color_to_hsl(color, &hue, &saturation, &third, &alpha);
+        if (result == MV_OK) { lua_pushnumber(L, hue); lua_pushnumber(L, saturation); lua_pushnumber(L, third); lua_pushinteger(L, alpha); return 4; }
+    } else if (op == COLOR_LERP) {
+        check_arity(L, 3, 3, "color_lerp(from, to, amount)"); color = check_color(L, 1); MvColor to = check_color(L, 2);
+        check_finite_argument(L, 3, "amount"); result = mv_color_lerp(color, to, lua_tonumber(L, 3), &out);
+    } else {
+        int count = op == COLOR_GRAYSCALE ? 1 : 2;
+        check_arity(L, count, count, "color operation(color, amount?)"); color = check_color(L, 1);
+        if (op == COLOR_GRAYSCALE) { out = mv_color_grayscale(color); push_color(L, out); return 1; }
+        if (op == COLOR_WITH_ALPHA) { lua_Integer a = color_integer(L, 2, "alpha"); if (a < 0 || a > 255) return luaL_error(L, "alpha must be an integer in 0..255"); result = mv_color_with_alpha(color, (uint32_t)a, &out); }
+        else { check_finite_argument(L, 2, "amount"); result = op == COLOR_LIGHTEN ? mv_color_lighten(color, lua_tonumber(L, 2), &out) : mv_color_darken(color, lua_tonumber(L, 2), &out); }
+    }
+    if (result != MV_OK) return luaL_error(L, "invalid color operation (%d)", result);
+    push_color(L, out); return 1;
+}
+
+static int
+palette_gc(lua_State *L)
+{
+    LuaPalette *palette = luaL_checkudata(L, 1, "malvado.palette");
+    if (palette->value) { (void)mv_palette_release(palette->value); palette->value = NULL; }
+    return 0;
+}
+
+static LuaPalette *
+check_palette(lua_State *L, int index)
+{
+    LuaPalette *palette = luaL_checkudata(L, index, "malvado.palette");
+    if (!palette->value) luaL_error(L, "palette is closed");
+    return palette;
+}
+
+static void validate_table_keys(lua_State *L, int index,
+                                const char *const *names, size_t count);
+
+static int
+palette_operation(lua_State *L)
+{
+    int op = (int)lua_tointeger(L, lua_upvalueindex(1));
+    MvResult result = MV_INVALID_ARGUMENT;
+    if (op == 0) {
+        check_arity(L, 1, 1, "palette_create(colors)"); luaL_checktype(L, 1, LUA_TTABLE);
+        if (lua_getmetatable(L, 1)) return luaL_error(L, "palette colors cannot have a metatable");
+        size_t count = lua_rawlen(L, 1);
+        if (!count || count > 256) return luaL_error(L, "palette requires 1..256 colors");
+        MvColor colors[256]; int table = lua_absindex(L, 1);
+        lua_pushnil(L);
+        while (lua_next(L, table)) {
+            if (!lua_isinteger(L, -2)) return luaL_error(L, "palette colors must be a dense sequence");
+            lua_Integer key = lua_tointeger(L, -2);
+            if (key < 1 || key > (lua_Integer)count) return luaL_error(L, "palette colors must be a dense sequence");
+            lua_pop(L, 1);
+        }
+        for (size_t i = 0; i < count; ++i) { lua_rawgeti(L, table, (lua_Integer)i + 1); colors[i] = check_color(L, -1); lua_pop(L, 1); }
+        LuaPalette *handle = lua_newuserdatauv(L, sizeof(*handle), 0); handle->value = NULL;
+        luaL_setmetatable(L, "malvado.palette");
+        result = mv_palette_create(colors, count, &handle->value);
+        if (result != MV_OK) return luaL_error(L, "palette creation failed (%d)", result);
+        return 1;
+    }
+    if (op == 1) {
+        check_arity(L, 1, 1, "palette_size(palette)"); size_t n; result = mv_palette_size(check_palette(L, 1)->value, &n);
+        if (result == MV_OK) { lua_pushinteger(L, (lua_Integer)n); return 1; }
+    } else if (op == 2) {
+        check_arity(L, 2, 2, "palette_get(palette, index)"); LuaPalette *p = check_palette(L, 1); lua_Integer i = color_integer(L, 2, "palette index");
+        size_t size; mv_palette_size(p->value, &size); if (i < 0 || (uint64_t)i >= size) return luaL_error(L, "palette index is out of range"); MvColor c; result = mv_palette_get(p->value, (size_t)i, &c); if (result == MV_OK) { push_color(L, c); return 1; }
+    } else if (op == 3) {
+        check_arity(L, 3, 3, "palette_set(palette, index, color)"); LuaPalette *p = check_palette(L, 1); lua_Integer i = color_integer(L, 2, "palette index"); size_t size; mv_palette_size(p->value, &size); if (i < 0 || (uint64_t)i >= size) return luaL_error(L, "palette index is out of range"); MvColor c = check_color(L, 3); result = mv_palette_set(p->value, (size_t)i, c);
+    } else if (op == 4) {
+        check_arity(L, 1, 1, "palette_colors(palette)"); LuaPalette *p = check_palette(L, 1); size_t n; result = mv_palette_size(p->value, &n); if (result != MV_OK) goto palette_error;
+        MvColor colors[256]; result = mv_palette_copy(p->value, colors, n); if (result == MV_OK) { lua_createtable(L, (int)n, 0); for (size_t i = 0; i < n; ++i) { push_color(L, colors[i]); lua_rawseti(L, -2, (lua_Integer)i + 1); } return 1; }
+    } else if (op == 5) {
+        check_arity(L, 1, 1, "palette_clone(palette)"); LuaPalette *p = check_palette(L, 1); LuaPalette *copy = lua_newuserdatauv(L, sizeof(*copy), 0); copy->value = NULL; luaL_setmetatable(L, "malvado.palette"); result = mv_palette_clone(p->value, &copy->value); if (result == MV_OK) return 1;
+    } else if (op == 6) {
+        check_arity(L, 2, 2, "palette_find(palette, color)"); LuaPalette *p = check_palette(L, 1); MvColor c = check_color(L, 2); size_t index; result = mv_palette_find(p->value, c, &index); if (result == MV_OK) { lua_pushinteger(L, (lua_Integer)index); return 1; } if (result == MV_NOT_FOUND) { lua_pushnil(L); return 1; }
+    } else {
+        check_arity(L, 2, 2, "palette_rotate(palette, options)"); LuaPalette *p = check_palette(L, 1);
+        static const char *const keys[] = {"first", "last", "steps"}; validate_table_keys(L, 2, keys, 3);
+        raw_option(L, 2, "first"); lua_Integer first = color_integer(L, -1, "palette first index"); lua_pop(L, 1);
+        raw_option(L, 2, "last"); lua_Integer last = color_integer(L, -1, "palette last index"); lua_pop(L, 1);
+        lua_Integer steps = 1; raw_option(L, 2, "steps"); if (!lua_isnil(L, -1)) steps = color_integer(L, -1, "rotation steps"); lua_pop(L, 1);
+        size_t size; mv_palette_size(p->value, &size);
+        if (first < 0 || last < 0 || (uint64_t)first >= size || (uint64_t)last >= size) return luaL_error(L, "palette range is out of bounds");
+        result = mv_palette_rotate(p->value, (size_t)first, (size_t)last, (int64_t)steps);
+    }
+    if (result != MV_OK) { palette_error: return luaL_error(L, "palette operation failed (%d)", result); }
+    return 0;
 }
 
 /* Options tables accept only documented keys. Report unknown keys clearly. */
@@ -6625,6 +6776,9 @@ static const struct { const char *name; const char *value; } api_constants[] = {
     X(BROWN, 165, 42, 42, 255)
 
 static const char *const global_names[] = {
+    "rgb", "rgba", "hsv", "hsl", "color_from_hex", "color_to_hex", "color_to_hsv", "color_to_hsl",
+    "color_lerp", "color_lighten", "color_darken", "color_grayscale", "color_with_alpha",
+    "palette_create", "palette_size", "palette_get", "palette_set", "palette_colors", "palette_clone", "palette_find", "palette_rotate",
     "game_args",
     "game_info",
     "set_debug", "debug_config",
@@ -8414,6 +8568,32 @@ open_module(lua_State *L)
     lua_newtable(L);
     lua_setfield(L, LUA_REGISTRYINDEX, "malvado.texts");
     luaL_newlib(L, functions);
+    static const char *const color_names[] = {"rgb", "rgba", "hsv", "hsl", "color_from_hex", "color_to_hex", "color_to_hsv", "color_to_hsl", "color_lerp", "color_lighten", "color_darken", "color_grayscale", "color_with_alpha"};
+    static const char *const color_aliases[] = {"rgb", "rgba", "hsv", "hsl", "from_hex", "to_hex", "to_hsv", "to_hsl", "lerp", "lighten", "darken", "grayscale", "with_alpha"};
+    static const char *const palette_names[] = {"palette_create", "palette_size", "palette_get", "palette_set", "palette_colors", "palette_clone", "palette_find", "palette_rotate"};
+    static const char *const palette_aliases[] = {"create", "size", "get", "set", "colors", "clone", "find", "rotate"};
+    int module = lua_absindex(L, -1);
+    lua_newtable(L);
+    int colors_module = lua_absindex(L, -1);
+    lua_newtable(L);
+    for (int i = 0; i < 13; ++i) { lua_pushinteger(L, i); lua_pushcclosure(L, color_operation, 1); lua_pushvalue(L, -1); lua_setfield(L, module, color_names[i]); lua_setfield(L, colors_module, color_aliases[i]); }
+    lua_pushvalue(L, colors_module); lua_setfield(L, module, "color");
+    lua_newtable(L);
+    for (int i = 5; i < 13; ++i) { lua_pushinteger(L, i); lua_pushcclosure(L, color_operation, 1); lua_setfield(L, -2, color_aliases[i]); }
+    lua_setfield(L, LUA_REGISTRYINDEX, "malvado.color_methods");
+    lua_pop(L, 2);
+    lua_newtable(L);
+    int palette_module = lua_absindex(L, -1);
+    for (int i = 0; i < 8; ++i) { lua_pushinteger(L, i); lua_pushcclosure(L, palette_operation, 1); lua_pushvalue(L, -1); lua_setfield(L, module, palette_names[i]); lua_setfield(L, palette_module, palette_aliases[i]); }
+    lua_pushvalue(L, palette_module); lua_setfield(L, module, "palette");
+    lua_newtable(L);
+    for (int i = 1; i < 8; ++i) { lua_getfield(L, palette_module, palette_aliases[i]); lua_setfield(L, -2, palette_aliases[i]); }
+    luaL_newmetatable(L, "malvado.palette");
+    lua_pushvalue(L, -2); lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, palette_gc); lua_setfield(L, -2, "__gc");
+    lua_pushliteral(L, "malvado palette"); lua_setfield(L, -2, "__metatable");
+    lua_pop(L, 2);
+    lua_pop(L, 1);
     lua_newtable(L);
     lua_pushcfunction(L, game_info);
     lua_setfield(L, -2, "info");

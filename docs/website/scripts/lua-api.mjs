@@ -57,6 +57,19 @@ const groups = [
       'set_color', 'clear_screen'],
   },
   {
+    id: 'color', label: 'Colors', ns: 'color', guide: 'color',
+    summary: 'Create, convert and adjust color values.',
+    flat: ['rgb', 'rgba', 'hsv', 'hsl', 'color_from_hex', 'color_to_hex',
+      'color_to_hsv', 'color_to_hsl', 'color_lerp', 'color_lighten',
+      'color_darken', 'color_grayscale', 'color_with_alpha'],
+  },
+  {
+    id: 'palette', label: 'Palettes', ns: 'palette', guide: 'palette',
+    summary: 'Create and edit mutable color palettes.',
+    flat: ['palette_create', 'palette_size', 'palette_get', 'palette_set',
+      'palette_colors', 'palette_clone', 'palette_find', 'palette_rotate'],
+  },
+  {
     id: 'images', label: 'Images and sprites', guide: 'images',
     summary: 'Load image and atlas assets and draw them.',
     flat: ['set_assets_dir', 'get_assets_dir', 'asset_read', 'load_asset', 'load_image', 'image_size', 'draw_image',
@@ -291,6 +304,8 @@ const familyDetails = {
   input: 'See the [input conventions](../../../concepts/lua-processes/#lua-api-conventions) and the [input inventory](' + repoLink('docs/api/input-inventory.md') + ') for the names and types used by each device.',
   graphics: 'See [process graphics](../../../concepts/drawing/#process-graphics), [clipping regions](../../../concepts/drawing/#clip-a-lua-process-to-a-region), and [scrolling](../../../concepts/drawing/#scroll-a-lua-process).',
   drawing: 'See the [palette values and color channels](../../../concepts/drawing/#lua-colors).',
+  color: 'See [color values and operations](../../../concepts/color/).',
+  palette: 'See [mutable palette handles](../../../concepts/palette/).',
   text: 'See [font descriptors](../../../concepts/text/#lua-fonts-and-styles) and [alignment values](../../../concepts/text/#lua-process-text).',
   audio: 'The family uses sound samples, per-playback voice handles and music stream handles. See [audio instance methods](../../../concepts/lua-instance-methods/#sound-voices-and-music).',
   cameras: 'A managed camera can use the full window or a screen-space viewport. See [camera associations and coordinates](../../../concepts/cameras/).',

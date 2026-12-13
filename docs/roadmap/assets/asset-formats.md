@@ -5,6 +5,8 @@ Status: future proposal.
 Use editable PNG and JSON assets. The current [image contract](../../api/images.md)
 defines the native atlas and Aseprite JSON-array subsets. The [FPG reader](../../api/fpg.md)
 documents the supported 8-bit variant and its conversion to PNG and JSON.
+Indexed PNG, Aseprite palette metadata, GPL/PAL variants, and loss reporting are
+evaluated separately in the [dynamic palettes proposal](../dynamic-palettes.md).
 
 ## Asset pipeline and collections
 

@@ -51,6 +51,10 @@ The full overload lists and conditions remain in the linked inventory.
 | Maps/images/points | MAP_NEW/CLONE/CLEAR/LOAD/SAVE/UNLOAD, MAP_GET_PIXEL/PUT_PIXEL, MAP_PUT/BLOCK_COPY, GRAPHIC_INFO/SET, POINT_GET/SET/GET_TOTAL, GET_REAL_POINT | Mutable versus immutable resources, CPU/GPU copies, trimmed frame coordinates; connect named points to spatial proposals. |
 | Libraries/fonts/formats | FPG_NEW/ADD/DEL/LOAD/SAVE/UNLOAD, FNT_LOAD/NEW/SAVE/UNLOAD, GLYPH_GET/SET, BDF_LOAD | Explicit format/variant and read/write direction; unsupported variants must remain explicit. |
 | Palette/color | RGB/RGBA/RGB_GET/RGBA_GET, PAL_LOAD/SAVE/SET/GET, PALETTE_ROLL, CONVERT_PALETTE, COLOR_FIND | Indexed versus RGBA ownership, shared palettes and shader remapping; not automatic format compatibility. |
+
+Dynamic palette and image-color work has a focused staged proposal in
+[dynamic palettes](../dynamic-palettes.md). The sketches there do not change
+this historical inventory or establish equivalent Malvado APIs.
 | Drawing objects | DRAW_LINE/RECT/BOX/CIRCLE/FCIRCLE/CURVE, MOVE_DRAW, DELETE_DRAW, DRAWING_COLOR/ALPHA/Z, GET_PIXEL/PUT_PIXEL | Useful primitives and persistent IDs beyond delivered command lists; collision stays separate. |
 | Text | WRITE, WRITE_VAR, WRITE_VALUE, WRITE_MOVE, WRITE_DELETE, WRITE_IN_MAP, TEXT_WIDTH/HEIGHT, WRITE_SET_RGBA | Safe updates instead of raw variable pointers, UTF-8, alignment and resource cleanup. Current persistent-text parity stays alpha.7 work. |
 | Input | KEY/KEY_DOWN/KEY_UP, JOY_GETAXIS/GETBUTTON/GETHAT, JOY_IS_ATTACHED, JOY_GETACCEL; touch concepts | Delivered tick snapshots first; distinguish OS repeat, logical edges, controller mapping and mobile input. |

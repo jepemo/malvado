@@ -1,5 +1,8 @@
 # Rust immediate drawing and images
 
+For color constructors, conversions, and palettes, see the [color guide](color.md)
+and [palette guide](palette.md).
+
 For gameplay, use `p.set_graphic(rect(80.0, 16.0).color(CYAN))` for a reusable
 graph or `p.draw_text("Hello", (40, 40), 48, WHITE)` for a drawing command.
 The managed game renders both. See the [primitive geometry guide](graphic-geometry.md)

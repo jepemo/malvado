@@ -6,6 +6,9 @@ Copied resource counts and their scopes are described in the
 These rules apply to the delivered C, Lua and Rust resource APIs. The
 [API reference](README.md) links the language-specific contracts.
 
+Color values and palette ownership are described in the [color guide](color.md)
+and [palette guide](palette.md).
+
 ## Ownership and sharing
 
 A managed resource uses the owner selected by the creation API. Lua selects the

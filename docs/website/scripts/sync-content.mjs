@@ -43,6 +43,8 @@ const conceptNames = new Set([
   'rust-collision',
   'gameplay-math',
   'rust-audio',
+  'color',
+  'palette',
 ]);
 
 function githubLink(path, fragment = '') {
