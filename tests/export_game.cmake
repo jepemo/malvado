@@ -183,9 +183,15 @@ if(NOT chmod_result EQUAL 0)
 endif()
 endif()
 file(MAKE_DIRECTORY "${WORK}/declarative-project")
+file(WRITE "${WORK}/declarative-project/malvado.toml"
+  "[project]\nlanguage='lua'\n[game]\nwidth=160\nheight=90\nscale_mode='fit'\n")
 file(WRITE "${WORK}/declarative-project/main.lua" [=[
 local mv = require("malvado")
-local task = mv.process(function() print("declarative export works") end)
+local task = mv.process(function()
+  local width, height = mv.game_size()
+  assert(width == 160 and height == 90)
+  print("declarative export works")
+end)
 return {title = "Export test", width = 320, height = 240, init = function() task() end}
 ]=])
 execute_process(COMMAND "${CLI}" export "${WORK}/declarative game"

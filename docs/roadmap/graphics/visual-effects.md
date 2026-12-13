@@ -16,6 +16,10 @@ chain or Mode 9 material system. See the [visual properties lesson](../../../exa
 and [process particles lesson](../../../examples/visual-particles/README.md).
 Both lessons have runnable Lua, C, and Rust versions.
 
+The [optional virtual game resolution](../../api/window-modes.md) uses one
+private target for the whole game on desktop GLFW. It does not expose a
+general render target or deliver the camera effects proposed in V4.
+
 ## V1: fundamental visual properties — delivered
 
 - **Goal/gameplay use:** change one actor's opacity, tint, or blend without

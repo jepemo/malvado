@@ -156,6 +156,16 @@ defined regions. Camera follow uses the current size for a camera that follows
 the full window. See the [runtime resize example](../../examples/features/window-resize/README.md).
 
 In C, `mv_window_size(&width, &height)` returns 1 for an open window.
+With a configured logical game size, `game_size()` returns that size and
+`window_to_game(x, y)` maps window-relative coordinates to it. The latter
+returns `nil` for letterbox/pillarbox bars and two coordinates otherwise;
+without a configured size it is an identity conversion. Pass the two results
+from `mouse_position()` directly: `window_to_game(mouse_position())`. Physical
+mouse coordinates remain window-relative. See [window modes and logical game
+resolution](window-modes.md#logical-game-resolution).
+`mouse_game_position()` reads the current pointer and converts it in one call.
+It returns two coordinates, or one `nil` when bars or unavailable pointer/window
+state prevent conversion. Headless Lua always returns `nil`.
 Without a window it returns 0 and writes zeros. A null pointer returns 0
 without writing.
 

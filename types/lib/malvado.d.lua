@@ -128,6 +128,7 @@
 ---@field key_pressed fun(name: MvKey):boolean
 ---@field key_released fun(name: MvKey):boolean
 ---@field mouse_position fun():integer, integer
+---@field mouse_game_position fun():number|nil, number|nil
 ---@field mouse_button fun(button: MvMouseButton):boolean
 ---@field mouse_pressed fun(button: MvMouseButton):boolean
 ---@field mouse_released fun(button: MvMouseButton):boolean
@@ -230,6 +231,7 @@
 ---@field size fun():integer, integer
 ---@field set_size fun(width: integer, height: integer)
 ---@alias MvWindowMode "windowed"|"borderless"|"fullscreen"
+---@alias MvScaleMode "integer"|"fit"
 
 ---The `malvado` module.
 ---@class malvado
@@ -254,6 +256,11 @@
 ---@field collision MvCollisionNamespace
 ---@field fpg MvFpgNamespace Requires asset support.
 ---@field window MvWindowNamespace
+---@field game_size fun():integer, integer
+---@field window_to_game fun(x: number, y: number):number|nil, number|nil
+---@field mouse_game_position fun():number|nil, number|nil
+---@field SCALE_INTEGER "integer"
+---@field SCALE_FIT "fit"
 ---@field set_window_mode fun(mode: MvWindowMode)
 ---@field window_mode fun():MvWindowMode
 ---@field WINDOW_MODE_WINDOWED "windowed"
@@ -989,6 +996,23 @@ function malvado.set_window_size(width, height) end
 ---@return integer width
 ---@return integer height
 function malvado.window_size() end
+
+---Read the configured game canvas size; returns the window size if unconfigured.
+---@return integer width
+---@return integer height
+function malvado.game_size() end
+
+---Convert window-relative logical pixels to game coordinates. Returns nil,nil in bars.
+---@param x number
+---@param y number
+---@return number|nil game_x
+---@return number|nil game_y
+function malvado.window_to_game(x, y) end
+
+---Read the pointer position in game coordinates. Returns nil in bars or when unavailable.
+---@return number|nil game_x
+---@return number|nil game_y
+function malvado.mouse_game_position() end
 
 ---@param mode MvWindowMode
 function malvado.set_window_mode(mode) end

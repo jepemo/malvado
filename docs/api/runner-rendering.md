@@ -16,10 +16,12 @@ existing owner-thread window and engine. Its installed native signature is
 unchanged.
 
 The managed Lua and Rust runners draw the debug HUD after scene graphs,
-commands, text and fade, immediately before presentation. A native C host that
+commands, text, and fade. A native C host that
 wants the same ordering calls `mv_window_draw_process_graphics`, draws its
 other scene content, then calls `mv_window_draw_debug_hud(ctx)` before
-`mv_window_end`. The HUD call is synchronous and retains no context. FPS shows
+`mv_window_end`. Treat the HUD call as the final draw step. If the HUD is
+enabled, it presents the virtual canvas once, then draws in native window
+coordinates. The HUD call is synchronous and retains no context. FPS shows
 the measured interval and its reciprocal only when the interval is valid;
 there is no ticks-per-second sample yet, so the stats line reports cumulative
 ticks instead.
@@ -73,9 +75,10 @@ native `mv_window_draw_world` synchronously inside the same frame. Nothing is
 retained across frames.
 
 The runner draws process graphs/commands, then the managed world debug overlay,
-persistent text, and fade overlay. It draws the screen-space HUD last, before
-presentation, so scene text and fade cannot cover it. Its background and text
-preparation remain language adapters over the native services.
+persistent text, and fade overlay. It draws the FPS and stats HUD last, so
+scene text and fades cannot cover it. The Lua frame hook runs after the
+canvas and HUD draw to the window. Background and text preparation use the
+native services.
 
 Shared graph/command rendering and [audio maintenance](audio-maintenance.md)
 are shared by the bindings. C and Rust call the services in their host

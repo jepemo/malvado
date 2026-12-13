@@ -87,7 +87,7 @@ const examples = {
   },
   ...Object.fromEntries([
     'shapes', 'startup', 'title', 'fades', 'random-seed', 'import-globals',
-    'cameras', 'collision', 'world', 'input', 'process-control', 'graphics',
+    'cameras', 'collision', 'world', 'input', 'process-control', 'graphics', 'game-canvas',
   ].map((name) => [`reference-${name}`, {
     directory: 'examples/lua-reference/', source: `${name}.lua`,
   }])),

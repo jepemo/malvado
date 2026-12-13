@@ -263,6 +263,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_font_retain`
 - `mv_font_text_height`
 - `mv_font_text_width`
+- `mv_game_size`
 - `mv_image_destroy`
 - `mv_image_draw`
 - `mv_image_draw_region`
@@ -282,6 +283,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_monotonic_time`
 - `mv_mouse_button_from_name`
 - `mv_mouse_down`
+- `mv_mouse_game_position`
 - `mv_mouse_position`
 - `mv_mouse_pressed`
 - `mv_mouse_released`
@@ -359,6 +361,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_window_flush`
 - `mv_window_mode`
 - `mv_window_open`
+- `mv_window_open_game`
 - `mv_window_open_options`
 - `mv_window_scroll_begin`
 - `mv_window_scroll_end`
@@ -370,6 +373,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_window_space_down`
 - `mv_window_text_height`
 - `mv_window_text_width`
+- `mv_window_to_game`
 
 ## [process.h](../../src/include/malvado/process.h)
 

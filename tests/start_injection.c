@@ -18,6 +18,7 @@
 #undef NDEBUG
 #endif
 #include <assert.h>
+#include <stdio.h>
 #include "lua.h"
 #include "lauxlib.h"
 #include "lualib.h"
@@ -30,6 +31,7 @@ enum Failure { NONE, CONTEXT, LUA_STATE, BOOTSTRAP, WINDOW };
 static enum Failure failure;
 static int contexts_created, contexts_destroyed, states_created, states_closed;
 static int windows_opened, windows_closed;
+static int game_window_attempts;
 
 MvResult test_process_spawn_prepared(MvContext *ctx, MvProcessId creator, MvProcessId owner,
                                     int64_t priority, MvProcessStep step, MvProcessDestroy destroy,
@@ -92,6 +94,15 @@ int test_window_open_options(const MvWindowOptions *options)
     return opened;
 }
 
+int test_window_open_game(const MvWindowOptions *options, const MvGameResolution *game)
+{
+    game_window_attempts++;
+    if (failure == WINDOW) return 0;
+    int opened = mv_window_open_game(options, game);
+    if (opened) windows_opened++;
+    return opened;
+}
+
 void test_window_close(void)
 {
     windows_closed++;
@@ -119,12 +130,30 @@ int main(int argc, char **argv)
         assert(contexts_created == contexts_destroyed);
         assert(states_created == states_closed);
     }
-    char *caught[] = {"malvado-run", argv[2]};
+    char *caught[] = {"malvado-run", "--project-startup=v1;q=80,60,i", argv[2]};
     failure = WINDOW;
-    assert(malvado_run(2, caught) == 1);
+    game_window_attempts = 0;
+    assert(malvado_run(3, caught) == 1);
+    assert(game_window_attempts == 1);
     assert(contexts_created == contexts_destroyed && states_created == states_closed);
     failure = NONE;
     assert(malvado_run(3, headless) == 0);
     assert(contexts_created == contexts_destroyed && states_created == states_closed);
+
+    static const char *const invalid_resolution_packets[] = {
+        "v1;q=4294967616,200,i", "v1;q=+320,200,i", "v1;q=-320,200,i",
+        "v1;q= 320,200,i", "v1;q=320,200 ,i", "v1;q=320,200,i ",
+        "v1;q=320;200;i", "v1;q=320,200,integer", "v1;q=00000,200,i"
+    };
+    for (size_t i = 0; i < sizeof(invalid_resolution_packets) / sizeof(invalid_resolution_packets[0]); ++i) {
+        char startup[128];
+        char *invalid[] = {"malvado-run", startup, argv[1]};
+        snprintf(startup, sizeof(startup), "--project-startup=%s", invalid_resolution_packets[i]);
+        unsigned contexts_before = contexts_created, states_before = states_created;
+        assert(malvado_run(3, invalid) == 2);
+        assert(contexts_created == contexts_before || contexts_created == contexts_before + 1);
+        assert(contexts_created == contexts_destroyed);
+        assert(states_created == states_before && windows_opened == windows_closed);
+    }
     return 0;
 }

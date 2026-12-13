@@ -18,6 +18,7 @@
 #include "log_internal.h"
 #include "input_internal.h"
 #include "render_internal.h"
+#include "presentation_internal.h"
 #include <time.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -33,6 +34,11 @@ int mv_window_open_options(const MvWindowOptions *options)
     return options && options->width > 0 && options->height > 0 && options->title &&
            options->mode == MV_WINDOW_MODE_WINDOWED ? mv_window_open(options->width,
            options->height, options->title) : 0;
+}
+int mv_window_open_game(const MvWindowOptions *window, const MvGameResolution *game)
+{
+    if (game && !mv_game_resolution_valid(game)) return 0;
+    return game ? 0 : mv_window_open_options(window);
 }
 int mv_window_set_mode(MvWindowMode mode) { (void)mode; return 0; }
 int mv_window_mode(MvWindowMode *mode) { (void)mode; return 0; }
@@ -61,6 +67,23 @@ int mv_window_size(int *width, int *height)
         return 0;
     *width = 0;
     *height = 0;
+    return 0;
+}
+int mv_game_size(int *width, int *height)
+{
+    if (!width || !height) return 0;
+    *width = 0;
+    *height = 0;
+    return 0;
+}
+int mv_window_to_game(double x, double y, double *game_x, double *game_y)
+{
+    (void)x; (void)y; (void)game_x; (void)game_y;
+    return 0;
+}
+int mv_mouse_game_position(double *game_x, double *game_y)
+{
+    (void)game_x; (void)game_y;
     return 0;
 }
 int mv_window_should_close(void) { return 1; }
@@ -228,6 +251,8 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
     (void)user;
     return 0;
 }
+
+void malvado_window_present(void) {}
 
 int
 mv_window_draw_world(MvContext *ctx, const MvCollisionWorld *world,

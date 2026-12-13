@@ -90,9 +90,10 @@ int mv_window_draw_graphic(MvCollisionShape shape, MvCollisionTransform transfor
  * Process blend scopes return to those defaults; raylib has no public getters to
  * preserve arbitrary incoming shader/factor state. */
 int mv_window_draw_process_graphics(MvContext *ctx);
-/* Draw the context's enabled FPS/stats HUD in screen coordinates. Call after
- * all scene content (including text and fades), with clip/scroll scopes closed,
- * and before mv_window_end, so the HUD stays above the scene. Requires an
+/* Draw the enabled FPS/stats HUD in native window coordinates. Call as the
+ * final draw step, after text and fades, with clip/scroll scopes closed.
+ * An enabled HUD presents the virtual canvas before it draws over the window,
+ * including the bars. Call mv_window_end after the HUD. Requires an
  * active frame and owner-thread context. FPS uses the last measured frame
  * interval; no FPS line is drawn until that interval is valid. Stats report
  * tick count, not ticks per second.
@@ -220,6 +221,13 @@ typedef struct {
 /* Checked additive constructor. A zero-initialized options value is windowed.
  * Explicit non-windowed modes require a desktop GLFW backend. */
 int mv_window_open_options(const MvWindowOptions *options);
+typedef enum { MV_SCALE_INTEGER = 0, MV_SCALE_FIT = 1 } MvScaleMode;
+typedef struct { int width, height; MvScaleMode scale_mode; } MvGameResolution;
+/* Open a window with an optional logical game resolution. A NULL game value
+ * has the same behavior as mv_window_open_options. Explicit resolutions must
+ * use positive dimensions no greater than 4096 per axis or 4194304 pixels.
+ * Scaling is available on desktop GLFW only. */
+int mv_window_open_game(const MvWindowOptions *window, const MvGameResolution *game);
 /* Set or read the effective mode. Setter is owner-thread and outside-frame;
  * minimized/maximized windows reject changes. */
 int mv_window_set_mode(MvWindowMode mode);
@@ -234,6 +242,17 @@ int mv_window_set_size(int width, int height);
 /* Write window dimensions in logical pixels. Return 0 and write zeros when
  * no window is open, or return 0 without writing for a NULL output pointer. */
 int mv_window_size(int *width, int *height);
+/* Read configured logical game dimensions, or the window size when no game
+ * resolution was configured. Return 0 and write zeros when unavailable. */
+int mv_game_size(int *width, int *height);
+/* Convert window-relative logical pixels to game coordinates. Coordinates are
+ * half-open. Bars, a zero-sized drawable, or no window return 0 without writing
+ * outputs. Without configured resolution, conversion is identity. */
+int mv_window_to_game(double x, double y, double *game_x, double *game_y);
+/* Write fractional game coordinates for the current mouse position. Bars,
+ * unavailable mouse/window state, or unsupported backends return 0 without
+ * changing outputs. The integer/raw mv_mouse_position API remains unchanged. */
+int mv_mouse_game_position(double *game_x, double *game_y);
 void mv_window_close(void);
 int mv_window_should_close(void);
 int mv_window_escape_down(void);

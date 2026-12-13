@@ -1,5 +1,14 @@
 # Unreleased
 
+## Logical game resolution
+
+- Added optional fixed logical game resolution and integer or aspect-fit scaling
+  for Lua, Rust, and C desktop GLFW hosts. Pointer coordinates can be converted
+  from window space to game space. The FPS and stats HUD draws at window scale
+  so it stays readable on small game canvases. Virtual resolution honors host
+  HiDPI flags and does not enable HiDPI. Android does not support an explicit
+  game size. See [window modes](../api/window-modes.md#logical-game-resolution).
+
 ## Custom JSON assets
 
 - Added read-only `asset_read(path, "json")` support to Lua for custom game

@@ -360,6 +360,15 @@ export default {
     notes: edgeNotes,
     related: ['key', 'key_pressed'],
   },
+  'input/mouse_game_position': {
+    description: 'Read the live mouse position in game coordinates.',
+    signatures: ['mv.mouse_game_position()', 'mouse_game_position()', 'mv.input.mouse_game_position()'],
+    params: [],
+    returns: 'Two numbers, `x` and `y`, which can be fractional. Returns one `nil` in the bars, outside the window, or when the pointer or drawable is unavailable.',
+    ...referenceExample('game-canvas', 'The red marker follows the pointer inside the game canvas. It disappears when the pointer enters a black bar.', true),
+    notes: 'Returns `nil` before startup, in headless mode, and on backends without mouse support. With no fixed game size, valid coordinates remain in window units. Round the coordinates only if the drawing call requires integers.',
+    related: ['mouse_position', 'window_to_game', 'game_size'],
+  },
   'input/mouse_position': {
     description: 'Read the pointer position. Use it to place a cursor or test a screen-space button.',
     signatures: inputSignatures('mouse_position()'),

@@ -64,6 +64,7 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.input.key_pressed` | Check a press in the current tick | [keyboard](keyboard.md) |
 | `mv.input.key_released` | Check a release in the current tick | [keyboard](keyboard.md) |
 | `mv.input.mouse_position` | Read pointer position | [input](input-inventory.md) |
+| `mv.input.mouse_game_position` | Read the pointer in game coordinates | [input](input-inventory.md) |
 | `mv.input.mouse_button` | Check a held mouse button | [input](input-inventory.md) |
 | `mv.input.mouse_pressed` | Check a mouse button press in the current tick | [input](input-inventory.md) |
 | `mv.input.mouse_released` | Check a mouse button release in the current tick | [input](input-inventory.md) |

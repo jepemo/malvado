@@ -19,6 +19,11 @@
 #include <assert.h>
 #include "raylib.h"
 #include "runner/runtime.h"
+#ifdef MV_TEST_VIRTUAL_CAMERA
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+#include "rlgl.h"
+#endif
 
 static Color pixel(Image image, int x, int y)
 {
@@ -83,14 +88,76 @@ static void check_frame(void *user)
     }
 }
 
+#ifdef MV_TEST_VIRTUAL_CAMERA
+static Color
+canvas_pixel(Image image, int x, int y)
+{
+    int canvas_width = image.height * 5 / 4;
+    return GetImageColor(image, (image.width - canvas_width) / 2 + x * canvas_width / 400,
+                         y * image.height / 320);
+}
+
+static void
+check_virtual_frame(void *user)
+{
+    unsigned *checked = user;
+    MalvadoProcessInfo processes[2];
+    size_t total;
+    int64_t tick;
+    assert(malvado_debug_snapshot(processes, 2, &total, &tick) && total == 2);
+    if (tick < 2) return;
+    unsigned stage = tick < 9 ? 0 : tick < 17 ? 1 : 2;
+    if (*checked & (1u << stage)) return;
+    int w, h;
+    glfwGetFramebufferSize(glfwGetCurrentContext(), &w, &h);
+    assert(w > 0 && h > 0 && w < 400 && h < 320 && w * 4 > h * 5);
+    Image image = {rlReadScreenPixels(w, h), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    assert(image.data);
+    Color center = canvas_pixel(image, 200, 160);
+    if (stage < 2) {
+        assert(center.r == 0 && center.g == 255 && center.b == 0);
+        Color inside = canvas_pixel(image, 48, 72);
+        Color clip_left = canvas_pixel(image, 32, 72);
+        Color clip_top = canvas_pixel(image, 48, 55);
+        Color clip_right = canvas_pixel(image, 95, 72);
+        Color scrolled = canvas_pixel(image, 75, 72);
+        assert(inside.r > 200 && clip_left.r == 0 && clip_top.r == 0 && clip_right.r == 0);
+        assert(stage == 0 ? scrolled.r > 200 : scrolled.r == 0);
+    } else {
+        assert(center.r == 12 && center.g == 34 && center.b == 56);
+        int white = 0;
+        for (int y = 4 * h / 120; y < 14 * h / 120; ++y) {
+            for (int x = 55 * w / 160; x < 110 * w / 160; ++x) {
+                Color pixel = GetImageColor(image, x, y);
+                white += pixel.r == 255 && pixel.g == 255 && pixel.b == 255;
+            }
+        }
+        assert(white > 0);
+        for (size_t i = 0; i < total; ++i)
+            assert(malvado_debug_signal(processes[i].id, "kill"));
+    }
+    UnloadImage(image);
+    *checked |= 1u << stage;
+}
+#endif
+
 int main(int argc, char **argv)
 {
-    assert(argc == 2);
     unsigned checked = 0;
     char *args[] = {"malvado-run", argv[1]};
-    malvado_debug_set_frame_hook(check_frame, &checked);
+    unsigned expected = 15;
+#ifdef MV_TEST_VIRTUAL_CAMERA
+    if (argc == 3) {
+        malvado_debug_set_frame_hook(check_virtual_frame, &checked);
+        expected = 7;
+    } else
+#endif
+    {
+        assert(argc == 2);
+        malvado_debug_set_frame_hook(check_frame, &checked);
+    }
     int result = malvado_run(2, args);
     malvado_debug_set_frame_hook(NULL, NULL);
-    assert(result == 0 && checked == 15);
+    assert(result == 0 && checked == expected);
     return 0;
 }

@@ -25,6 +25,9 @@
  * No callback/data is retained. NULL prepares every graph unchanged. */
 typedef int (*MvRenderPrepare)(MvProcessRef process, void *user);
 int malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, void *user);
+/* Composite a configured virtual frame once, after all drawing passes and
+ * before mv_window_end. Safe to call again; the normal window end calls it. */
+void malvado_window_present(void);
 /* Visual-test builds can force a shader link failure and inspect its fallback. */
 void malvado_test_multiply_shader_failure(int enabled);
 unsigned malvado_test_multiply_shader_attempts(void);

@@ -16,11 +16,15 @@
 #include <stdio.h>
 _Static_assert(_Generic(&mv_window_open, int (*)(int, int, const char *): 1, default: 0), "mv_window_open signature");
 _Static_assert(_Generic(&mv_window_open_options, int (*)(const MvWindowOptions *): 1, default: 0), "mv_window_open_options signature");
+_Static_assert(_Generic(&mv_window_open_game, int (*)(const MvWindowOptions *, const MvGameResolution *): 1, default: 0), "mv_window_open_game signature");
 _Static_assert(_Generic(&mv_window_mode, int (*)(MvWindowMode *): 1, default: 0), "mv_window_mode signature");
 _Static_assert(_Generic(&mv_window_set_mode, int (*)(MvWindowMode): 1, default: 0), "mv_window_set_mode signature");
 _Static_assert(_Generic(&mv_window_set_title, int (*)(const char *): 1, default: 0), "mv_window_set_title signature");
 _Static_assert(_Generic(&mv_window_set_size, int (*)(int, int): 1, default: 0), "mv_window_set_size signature");
 _Static_assert(_Generic(&mv_window_size, int (*)(int *, int *): 1, default: 0), "mv_window_size signature");
+_Static_assert(_Generic(&mv_game_size, int (*)(int *, int *): 1, default: 0), "mv_game_size signature");
+_Static_assert(_Generic(&mv_window_to_game, int (*)(double, double, double *, double *): 1, default: 0), "mv_window_to_game signature");
+_Static_assert(_Generic(&mv_mouse_game_position, int (*)(double *, double *): 1, default: 0), "mv_mouse_game_position signature");
 _Static_assert(_Generic(&mv_window_close, void (*)(void): 1, default: 0), "mv_window_close signature");
 _Static_assert(_Generic(&mv_window_should_close, int (*)(void): 1, default: 0), "mv_window_should_close signature");
 _Static_assert(_Generic(&mv_window_begin, void (*)(MvColor): 1, default: 0), "mv_window_begin signature");
@@ -224,6 +228,10 @@ int main(void)
            offsetof(MvWindowOptions, mode));
     printf("%u %u %u ", (unsigned)MV_WINDOW_MODE_WINDOWED,
            (unsigned)MV_WINDOW_MODE_BORDERLESS, (unsigned)MV_WINDOW_MODE_FULLSCREEN);
+    printf("%zu %zu %zu %zu %zu ", sizeof(MvGameResolution), _Alignof(MvGameResolution),
+           offsetof(MvGameResolution, width), offsetof(MvGameResolution, height),
+           offsetof(MvGameResolution, scale_mode));
+    printf("%u %u ", (unsigned)MV_SCALE_INTEGER, (unsigned)MV_SCALE_FIT);
     return 0;
 }
 

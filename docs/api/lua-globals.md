@@ -100,6 +100,11 @@ numeric limits, angle units and process-collider behavior.
 | `set_title` | `mv.set_title` |
 | `set_window_size` | `mv.set_window_size` |
 | `window_size` | `mv.window_size` |
+| `game_size` | `mv.game_size` |
+| `window_to_game` | `mv.window_to_game` |
+| `mouse_game_position` | `mv.mouse_game_position` |
+| `SCALE_INTEGER` | `mv.SCALE_INTEGER` |
+| `SCALE_FIT` | `mv.SCALE_FIT` |
 | `set_window_mode` | `mv.set_window_mode` |
 | `window_mode` | `mv.window_mode` |
 | `WINDOW_MODE_WINDOWED` | `mv.WINDOW_MODE_WINDOWED` |

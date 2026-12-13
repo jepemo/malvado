@@ -6,11 +6,18 @@ unsafe extern "C" {
     pub fn mv_platform_diagnostic_snapshot(out: *mut crate::MvPlatformDiagnosticSnapshot) -> c_int;
     pub fn mv_window_open(width: c_int, height: c_int, title: *const c_char) -> c_int;
     pub fn mv_window_open_options(options: *const MvWindowOptions) -> c_int;
+    pub fn mv_window_open_game(
+        options: *const MvWindowOptions,
+        game: *const MvGameResolution,
+    ) -> c_int;
     pub fn mv_window_set_mode(mode: MvWindowMode) -> c_int;
     pub fn mv_window_mode(mode: *mut MvWindowMode) -> c_int;
     pub fn mv_window_set_title(title: *const c_char) -> c_int;
     pub fn mv_window_set_size(width: c_int, height: c_int) -> c_int;
     pub fn mv_window_size(width: *mut c_int, height: *mut c_int) -> c_int;
+    pub fn mv_game_size(width: *mut c_int, height: *mut c_int) -> c_int;
+    pub fn mv_window_to_game(x: f64, y: f64, game_x: *mut f64, game_y: *mut f64) -> c_int;
+    pub fn mv_mouse_game_position(game_x: *mut f64, game_y: *mut f64) -> c_int;
     pub fn mv_window_close() -> ();
     pub fn mv_window_should_close() -> c_int;
     pub fn mv_window_begin(background: MvColor) -> ();
@@ -27,6 +34,16 @@ pub struct MvWindowOptions {
     pub title: *const c_char,
     pub mode: MvWindowMode,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MvGameResolution {
+    pub width: c_int,
+    pub height: c_int,
+    pub scale_mode: MvScaleMode,
+}
+pub type MvScaleMode = c_int;
+pub const MV_SCALE_INTEGER: MvScaleMode = 0;
+pub const MV_SCALE_FIT: MvScaleMode = 1;
 use std::mem::{align_of, offset_of, size_of};
 const _: () = {
     let native: &[usize] = &include!(concat!(env!("OUT_DIR"), "/graphics-layout.rs"));
@@ -165,6 +182,13 @@ const _: () = {
         MV_WINDOW_MODE_WINDOWED as usize,
         MV_WINDOW_MODE_BORDERLESS as usize,
         MV_WINDOW_MODE_FULLSCREEN as usize,
+        size_of::<MvGameResolution>(),
+        align_of::<MvGameResolution>(),
+        offset_of!(MvGameResolution, width),
+        offset_of!(MvGameResolution, height),
+        offset_of!(MvGameResolution, scale_mode),
+        MV_SCALE_INTEGER as usize,
+        MV_SCALE_FIT as usize,
     ];
     assert!(native.len() == rust.len(), "graphics ABI count mismatch");
     let mut i = 0;

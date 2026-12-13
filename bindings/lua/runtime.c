@@ -15,6 +15,7 @@
 
 #include "malvado/text.h"
 #include "platform/render_internal.h"
+#include "platform/presentation_internal.h"
 #include "platform/log_internal.h"
 #include <stdint.h>
 #include <inttypes.h>
@@ -88,10 +89,10 @@ typedef struct {
     Process *items;
     size_t count, capacity;
     int active, headless, started, failed, window, audio;
-    int game_live;
+    int game_live, virtual_resolution;
     lua_Integer default_fps;
     int in_tick, paused, step_requested;
-    int width, height;
+    int width, height, game_width, game_height;
     lua_State *active_thread;
     lua_Integer active_id;
     lua_Integer closing_id;
@@ -117,6 +118,8 @@ static uint32_t startup_debug_mask, startup_debug_enabled;
 static int startup_debug_override;
 static int startup_width, startup_height, startup_fps;
 static int startup_has_width, startup_has_height, startup_has_fps;
+static MvGameResolution startup_game_resolution;
+static int startup_has_game_resolution;
 static MvWindowMode startup_window_mode = MV_WINDOW_MODE_WINDOWED;
 static int startup_has_window_mode;
 static MvWindowMode startup_cli_window_mode = MV_WINDOW_MODE_WINDOWED;
@@ -133,6 +136,8 @@ clear_startup_manifest(void)
     startup_title = startup_name = startup_assets = NULL;
     startup_width = startup_height = startup_fps = 0;
     startup_has_width = startup_has_height = startup_has_fps = 0;
+    startup_game_resolution = (MvGameResolution){0};
+    startup_has_game_resolution = 0;
     startup_window_mode = MV_WINDOW_MODE_WINDOWED;
     startup_has_window_mode = 0;
     startup_cli_window_mode = MV_WINDOW_MODE_WINDOWED;
@@ -3094,6 +3099,10 @@ refresh_window_size(void)
         return 0;
     engine.width = width;
     engine.height = height;
+    if (!engine.virtual_resolution) {
+        engine.game_width = width;
+        engine.game_height = height;
+    }
     return 1;
 }
 
@@ -3114,6 +3123,36 @@ window_size(lua_State *L)
 {
     check_arity(L, 0, 0, "window_size()");
     return push_window_size(L);
+}
+
+static int
+game_size(lua_State *L)
+{
+    check_arity(L, 0, 0, "game_size()");
+    if (!engine.started) return luaL_error(L, "game size is not available before start");
+    int width = engine.game_width, height = engine.game_height;
+    if (!engine.headless && (!engine.window || !mv_game_size(&width, &height)))
+        return luaL_error(L, "game size is not available");
+    lua_pushinteger(L, width);
+    lua_pushinteger(L, height);
+    return 2;
+}
+
+static int
+window_to_game(lua_State *L)
+{
+    check_arity(L, 2, 2, "window_to_game(x, y)");
+    if (!engine.window || engine.headless) { lua_pushnil(L); return 1; }
+    if (lua_type(L, 1) != LUA_TNUMBER || lua_type(L, 2) != LUA_TNUMBER)
+        return luaL_error(L, "window_to_game coordinates must be numbers");
+    double game_x, game_y;
+    if (!mv_window_to_game(lua_tonumber(L, 1), lua_tonumber(L, 2), &game_x, &game_y)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, game_x);
+    lua_pushnumber(L, game_y);
+    return 2;
 }
 
 static int
@@ -3175,6 +3214,10 @@ set_window_size(lua_State *L)
     if (engine.headless) {
         engine.width = width;
         engine.height = height;
+        if (!engine.virtual_resolution) {
+            engine.game_width = width;
+            engine.game_height = height;
+        }
     } else if (!engine.window || !mv_window_set_size(width, height) || !refresh_window_size()) {
         return luaL_error(L, "could not resize window");
     }
@@ -3254,6 +3297,20 @@ mouse_position(lua_State *L)
         (void)mv_mouse_position(&x, &y);
     lua_pushinteger(L, x);
     lua_pushinteger(L, y);
+    return 2;
+}
+
+static int
+mouse_game_position(lua_State *L)
+{
+    check_arity(L, 0, 0, "mouse_game_position()");
+    double x, y;
+    if (engine.headless || !engine.window || !mv_mouse_game_position(&x, &y)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, x);
+    lua_pushnumber(L, y);
     return 2;
 }
 
@@ -5962,7 +6019,7 @@ update_camera(lua_State *L, LuaCamera *camera)
     }
     MvCamera next = camera->value;
     if (mv_camera_follow_step(&next, engine.context, &camera->target,
-                              engine.width, engine.height) != MV_OK)
+                              engine.game_width, engine.game_height) != MV_OK)
         return;
     if (!camera->target.id) {
         camera_stop_following(L, camera);
@@ -6143,6 +6200,7 @@ render(void)
     (void)mv_window_draw_fade(engine.fade.fade.current);
     (void)mv_window_draw_debug_hud(engine.context);
     if (debug_frame_hook) {
+        malvado_window_present();
         mv_window_flush();
         debug_frame_hook(debug_frame_user);
     }
@@ -6152,6 +6210,7 @@ render(void)
 static void
 validate_start_options(lua_State *L, int index, int allow_init)
 {
+    int has_game_width = 0, has_game_height = 0;
     if (lua_getmetatable(L, index))
         luaL_error(L, "game table must not have a metatable");
     lua_pushnil(L);
@@ -6174,6 +6233,18 @@ validate_start_options(lua_State *L, int index, int allow_init)
                 luaL_error(L, "game title contains a zero byte");
         } else if (strcmp(key, "window_mode") == 0) {
             (void)check_window_mode(L, -1);
+        } else if (strcmp(key, "game_width") == 0 || strcmp(key, "game_height") == 0) {
+            if (strcmp(key, "game_width") == 0) has_game_width = 1;
+            else has_game_height = 1;
+            if (!lua_isinteger(L, -1) || lua_tointeger(L, -1) < 1 ||
+                lua_tointeger(L, -1) > MV_GAME_RESOLUTION_MAX_AXIS)
+                luaL_error(L, "invalid game resolution dimension: %s", key);
+        } else if (strcmp(key, "scale_mode") == 0) {
+            size_t length = 0;
+            const char *scale = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &length) : NULL;
+            if (!scale || !((length == 7 && memcmp(scale, "integer", 7) == 0) ||
+                            (length == 3 && memcmp(scale, "fit", 3) == 0)))
+                luaL_error(L, "scale_mode must be 'integer' or 'fit'");
         } else if (strcmp(key, "fps") == 0) {
             if (!valid_process_fps(L, -1))
                 luaL_error(L, "game fps must be an integer in 0..60");
@@ -6192,6 +6263,8 @@ validate_start_options(lua_State *L, int index, int allow_init)
         }
         lua_pop(L, 1);
     }
+    if (has_game_width != has_game_height)
+        luaL_error(L, "game_width and game_height must be provided together");
 }
 
 static int
@@ -6209,16 +6282,11 @@ start(lua_State *L)
     lua_Integer h = startup_has_height ? startup_height : 600;
     lua_Integer fps = startup_has_fps ? startup_fps : 0;
     MvWindowMode mode = startup_has_window_mode ? startup_window_mode : MV_WINDOW_MODE_WINDOWED;
+    MvGameResolution game = startup_game_resolution;
+    int has_game = startup_has_game_resolution;
+    int scale_override = 0;
     const char *title = startup_title ? startup_title : startup_name ? startup_name : "Malvado";
     if (lua_istable(L, 2)) {
-        lua_getfield(L, 2, "debug");
-        if (!lua_isnil(L, -1)) {
-            uint32_t mask, enabled;
-            debug_value(L, -1, &mask, &enabled);
-            MvResult result = mv_debug_set(engine.context, mask, enabled);
-            if (result != MV_OK) return luaL_error(L, "startup debug config failed (%d)", result);
-        }
-        lua_pop(L, 1);
         lua_getfield(L, 2, "fps");
         if (!lua_isnil(L, -1)) fps = lua_tointeger(L, -1);
         lua_pop(L, 1);
@@ -6234,24 +6302,61 @@ start(lua_State *L)
         lua_getfield(L, 2, "window_mode");
         if (!lua_isnil(L, -1)) mode = check_window_mode(L, -1);
         lua_pop(L, 1);
+        lua_getfield(L, 2, "game_width");
+        if (!lua_isnil(L, -1)) { game.width = (int)lua_tointeger(L, -1); has_game = 1; }
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "game_height");
+        if (!lua_isnil(L, -1)) { game.height = (int)lua_tointeger(L, -1); has_game = 1; }
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "scale_mode");
+        if (!lua_isnil(L, -1)) {
+            scale_override = 1;
+            game.scale_mode = strcmp(lua_tostring(L, -1), "fit") == 0 ? MV_SCALE_FIT : MV_SCALE_INTEGER;
+        }
+        lua_pop(L, 1);
     }
     if (startup_has_cli_window_mode) mode = startup_cli_window_mode;
+    if (w <= 0 || h <= 0 || w > INT_MAX || h > INT_MAX)
+        return luaL_error(L, "window dimensions must be positive integers in range");
+    if (has_game && (!game.width || !game.height))
+        return luaL_error(L, "game_width and game_height must be provided together");
+    if (scale_override && !has_game)
+        return luaL_error(L, "scale_mode requires game_width and game_height");
+    if (has_game && !mv_game_resolution_valid(&game))
+        return luaL_error(L, "invalid game resolution");
+#ifdef __ANDROID__
+    if (has_game)
+        return luaL_error(L, "virtual game resolution is not supported on Android");
+#endif
+    if (engine.headless && mode != MV_WINDOW_MODE_WINDOWED)
+        return luaL_error(L, "non-windowed modes require a graphical backend");
+    if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "debug");
+        if (!lua_isnil(L, -1)) {
+            uint32_t mask, enabled;
+            debug_value(L, -1, &mask, &enabled);
+            MvResult result = mv_debug_set(engine.context, mask, enabled);
+            if (result != MV_OK) return luaL_error(L, "startup debug config failed (%d)", result);
+        }
+        lua_pop(L, 1);
+    }
     if (engine.debug_override) {
         MvResult result = mv_debug_set(engine.context, engine.debug_override_mask,
                                        engine.debug_override_enabled);
         engine.debug_override = 0;
         if (result != MV_OK) return luaL_error(L, "startup debug override failed (%d)", result);
     }
-    if (w <= 0 || h <= 0 || w > INT_MAX || h > INT_MAX)
-        return luaL_error(L, "window dimensions must be positive integers in range");
-    if (engine.headless && mode != MV_WINDOW_MODE_WINDOWED)
-        return luaL_error(L, "non-windowed modes require a graphical backend");
     engine.started = 1;
     engine.width = w;
     engine.height = h;
+    engine.game_width = has_game ? game.width : w;
+    engine.game_height = has_game ? game.height : h;
+    engine.virtual_resolution = has_game;
     if (!engine.headless) {
         MvWindowOptions options = {(int)w, (int)h, title, mode};
-        if (!mv_window_open_options(&options)) {
+        int opened = has_game ? mv_window_open_game(&options, &game) :
+                                mv_window_open_options(&options);
+        if (!opened) {
             engine.failed = 1;
             return luaL_error(L, "could not open window");
         }
@@ -6343,9 +6448,16 @@ start_declared_game(lua_State *L)
         lua_pushcfunction(L, empty_initializer);
     }
     lua_newtable(L);
-    const char *options[] = {"width", "height", "title", "fps", "debug", "window_mode"};
+    const char *options[] = {"width", "height", "title", "fps", "debug", "window_mode",
+                             "game_width", "game_height", "scale_mode"};
     if (startup_has_width) { lua_pushinteger(L, startup_width); lua_setfield(L, -2, "width"); }
     if (startup_has_height) { lua_pushinteger(L, startup_height); lua_setfield(L, -2, "height"); }
+    if (startup_has_game_resolution) {
+        lua_pushinteger(L, startup_game_resolution.width); lua_setfield(L, -2, "game_width");
+        lua_pushinteger(L, startup_game_resolution.height); lua_setfield(L, -2, "game_height");
+        lua_pushstring(L, startup_game_resolution.scale_mode == MV_SCALE_FIT ? "fit" : "integer");
+        lua_setfield(L, -2, "scale_mode");
+    }
     if (startup_has_fps) { lua_pushinteger(L, startup_fps); lua_setfield(L, -2, "fps"); }
     if (startup_title || startup_name) { lua_pushstring(L, startup_title ? startup_title : startup_name); lua_setfield(L, -2, "title"); }
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
@@ -6489,6 +6601,8 @@ static const struct { const char *name; const char *value; } api_constants[] = {
     {"TEXT_ALIGN_LEFT", "left"},
     {"TEXT_ALIGN_CENTER", "center"},
     {"TEXT_ALIGN_RIGHT", "right"},
+    {"SCALE_INTEGER", "integer"},
+    {"SCALE_FIT", "fit"},
 };
 
 /* Each entry defines a Lua palette member and a global export. */
@@ -6546,6 +6660,9 @@ static const char *const global_names[] = {
     "set_title",
     "set_window_size",
     "window_size",
+    "game_size",
+    "window_to_game",
+    "SCALE_INTEGER", "SCALE_FIT",
     "set_window_mode", "window_mode",
     "WINDOW_MODE_WINDOWED", "WINDOW_MODE_BORDERLESS", "WINDOW_MODE_FULLSCREEN",
     "set_color",
@@ -6558,6 +6675,7 @@ static const char *const global_names[] = {
     "key_pressed",
     "key_released",
     "mouse_position",
+    "mouse_game_position",
     "mouse_button",
     "mouse_pressed",
     "mouse_released",
@@ -7947,6 +8065,8 @@ open_module(lua_State *L)
         {"set_title", set_title},
         {"set_window_size", set_window_size},
         {"window_size", window_size},
+        {"game_size", game_size},
+        {"window_to_game", window_to_game},
         {"set_window_mode", set_window_mode}, {"window_mode", window_mode},
         {"set_color", set_color},
         {"fade_to", fade_to},
@@ -7958,6 +8078,7 @@ open_module(lua_State *L)
         {"key_pressed", key_pressed},
         {"key_released", key_released},
         {"mouse_position", mouse_position},
+        {"mouse_game_position", mouse_game_position},
         {"mouse_button", mouse_button},
         {"mouse_pressed", mouse_pressed},
         {"mouse_released", mouse_released},
@@ -8408,7 +8529,7 @@ open_module(lua_State *L)
     lua_setfield(L, -2, "math");
     lua_newtable(L);
     static const char *const input_functions[] = {
-        "key", "key_pressed", "key_released", "mouse_position", "mouse_button",
+        "key", "key_pressed", "key_released", "mouse_position", "mouse_game_position", "mouse_button",
         "mouse_pressed", "mouse_released", "pad_connected", "pad_button",
         "pad_pressed", "pad_released", "pad_axis", "text_input_next", "text_input_set_keyboard"
     };
@@ -8715,6 +8836,25 @@ fail:
 }
 
 static int
+startup_packet_dimension(const char **cursor, unsigned *out)
+{
+    const char *p = *cursor;
+    if (*p < '0' || *p > '9') return 0;
+    unsigned value = 0;
+    unsigned digits = 0;
+    do {
+        if (++digits > 4) return 0;
+        unsigned digit = (unsigned)(*p - '0');
+        if (value > (MV_GAME_RESOLUTION_MAX_AXIS - digit) / 10u) return 0;
+        value = value * 10u + digit;
+        p++;
+    } while (*p >= '0' && *p <= '9');
+    *cursor = p;
+    *out = value;
+    return 1;
+}
+
+static int
 parse_startup_packet(const char *packet, MvContext *context)
 {
     char *copy = copy_startup_fields(packet);
@@ -8734,8 +8874,9 @@ parse_startup_packet(const char *packet, MvContext *context)
             strcmp(field, "t") == 0 ? 2 : strcmp(field, "n") == 0 ? 3 :
             strcmp(field, "v") == 0 ? 4 : strcmp(field, "i") == 0 ? 5 :
             strcmp(field, "m") == 0 ? 6 : strcmp(field, "f") == 0 ? 7 :
-            strcmp(field, "a") == 0 ? 8 : strcmp(field, "d") == 0 ? 9 : 10;
-        if (bit == 10 || (seen & (1u << bit))) { free(copy); return 0; }
+            strcmp(field, "a") == 0 ? 8 : strcmp(field, "d") == 0 ? 9 :
+            strcmp(field, "q") == 0 ? 10 : 11;
+        if (bit == 11 || (seen & (1u << bit))) { free(copy); return 0; }
         seen |= 1u << bit;
         char *end = NULL;
         unsigned long parsed = strtoul(value, &end, 10);
@@ -8769,6 +8910,20 @@ parse_startup_packet(const char *packet, MvContext *context)
             if (startup_has_window_mode) { free(copy); return 0; }
             startup_window_mode = mode;
             startup_has_window_mode = 1;
+        } else if (strcmp(field, "q") == 0) {
+            unsigned width, height;
+            const char *cursor = value;
+            if (!startup_packet_dimension(&cursor, &width) || *cursor++ != ',' ||
+                !startup_packet_dimension(&cursor, &height) || *cursor++ != ',' ||
+                (cursor[0] != 'i' && cursor[0] != 'f') || cursor[1] != '\0') {
+                free(copy);
+                return 0;
+            }
+            char scale = *cursor;
+            startup_game_resolution = (MvGameResolution){(int)width, (int)height,
+                scale == 'f' ? MV_SCALE_FIT : MV_SCALE_INTEGER};
+            if (!mv_game_resolution_valid(&startup_game_resolution)) { free(copy); return 0; }
+            startup_has_game_resolution = 1;
         } else if (strcmp(field, "d") == 0) {
             unsigned preset, mask, enabled;
             char extra;
