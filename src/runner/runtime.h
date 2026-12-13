@@ -33,7 +33,7 @@ typedef void (*MalvadoDebugHook)(void *user);
 
 /* Call on the runner thread only, from the hook between simulation ticks. */
 void malvado_debug_set_hook(MalvadoDebugHook hook, void *user);
-/* Called on the runner thread after drawing and before presenting a frame. */
+/* Runs on the runner thread after the canvas and HUD draw, before buffer swap. */
 void malvado_debug_set_frame_hook(MalvadoDebugHook hook, void *user);
 int malvado_debug_snapshot(MalvadoProcessInfo *out, size_t capacity,
                            size_t *total, int64_t *tick);

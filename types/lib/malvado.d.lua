@@ -128,6 +128,7 @@
 ---@field key_pressed fun(name: MvKey):boolean
 ---@field key_released fun(name: MvKey):boolean
 ---@field mouse_position fun():integer, integer
+---@field mouse_game_position fun():number|nil, number|nil
 ---@field mouse_button fun(button: MvMouseButton):boolean
 ---@field mouse_pressed fun(button: MvMouseButton):boolean
 ---@field mouse_released fun(button: MvMouseButton):boolean
@@ -229,9 +230,6 @@
 ---@field set_title fun(title: string)
 ---@field size fun():integer, integer
 ---@field set_size fun(width: integer, height: integer)
----@field game_size fun():integer, integer
----@field window_to_game fun(x: number, y: number):number|nil, number|nil
----@field mouse_game_position fun():number|nil, number|nil
 ---@alias MvWindowMode "windowed"|"borderless"|"fullscreen"
 ---@alias MvScaleMode "integer"|"fit"
 

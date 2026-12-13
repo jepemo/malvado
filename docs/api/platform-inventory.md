@@ -56,9 +56,8 @@ Lua parity, or behavior. See the individual maps for those checks and limits.
 
 Window modes are documented in the [window modes guide](window-modes.md). The
 mode startup setting and runtime setter are supported by desktop GLFW except
-Wayland. Non-windowed modes on other backends are not supported. Enabling a
-logical game resolution also requests HiDPI on desktop GLFW; the default window
-path retains its existing configuration.
+Wayland. Other backends do not support non-windowed modes. A fixed game size
+does not change the host's HiDPI flags.
 
 ## Android Back behavior
 

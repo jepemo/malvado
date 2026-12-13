@@ -35,7 +35,7 @@ const groups = [
   {
     id: 'input', label: 'Input', ns: 'input', guide: 'keyboard',
     summary: 'Read the keyboard, mouse, controllers and typed text.',
-    flat: ['key', 'key_pressed', 'key_released', 'mouse_position', 'mouse_button',
+    flat: ['key', 'key_pressed', 'key_released', 'mouse_position', 'mouse_game_position', 'mouse_button',
       'mouse_pressed', 'mouse_released', 'pad_connected', 'pad_button', 'pad_pressed',
       'pad_released', 'pad_axis', 'text_input_next', 'text_input_set_keyboard'],
     constants: ['KEY_A to KEY_Z', 'KEY_0 to KEY_9', 'KEY_ESCAPE', 'KEY_SPACE',
@@ -107,8 +107,9 @@ const groups = [
   {
     id: 'platform', label: 'Platform', guide: 'runner-timing',
     summary: 'Start the game, change the window and read the clock.',
-    flat: ['start', 'set_fps', 'set_title', 'set_window_size', 'window_size', 'set_window_mode', 'window_mode', 'time_seconds', 'fade_to', 'fade_off',
+    flat: ['start', 'set_fps', 'set_title', 'set_window_size', 'window_size', 'game_size', 'window_to_game', 'set_window_mode', 'window_mode', 'time_seconds', 'fade_to', 'fade_off',
       'fade_on', 'fade_active', 'fade_color', 'rand', 'rand_seed'],
+    constants: ['SCALE_INTEGER', 'SCALE_FIT'],
   },
   {
     id: 'window', label: 'Window', ns: 'window', guide: 'window-modes',

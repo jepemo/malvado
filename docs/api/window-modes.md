@@ -66,12 +66,17 @@ returns `nil` when the pointer is in the bars or unavailable. The physical
 subtracting successive successfully converted positions from the same
 presentation transform; there is no separate scaled mouse-delta API. Scaling is
 available on desktop GLFW only. An explicit request on Android is unsupported.
-HiDPI is enabled only for windows that request this virtual resolution; the
-default window path is unchanged. Wayland does not support window mode
-transitions; use windowed mode there.
-Each axis is at most 4096 and total pixels are at most 4194304. Integer scaling
-uses aspect-fit below 1x; non-limiting dimension is floored with a minimum of
-one pixel, and odd spare pixels go to the right or bottom. See [#153](https://github.com/jepemo/malvado/issues/153).
+Malvado does not enable HiDPI when it opens a virtual canvas. It honors HiDPI
+flags that a native host sets in raylib before it opens the window.
+Wayland does not support window mode transitions. Use windowed mode there.
+Each axis is at most 4096 and the canvas has at most 4194304 pixels. Integer
+scaling uses aspect-fit below 1×. Aspect-fit rounds down the dimension that
+does not reach the drawable edge, with a minimum of one pixel. An odd spare
+pixel goes to the right or bottom.
+
+World graphics, game UI, and fades draw on the canvas. The FPS and stats HUD
+draws over the presented canvas in native window coordinates. The bars stay
+black except where the HUD covers them.
 
 ## Support and limits
 

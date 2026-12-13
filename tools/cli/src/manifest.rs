@@ -283,15 +283,14 @@ impl Loaded {
             if game.width.is_some() != game.height.is_some() {
                 return Err(error("game", "width and height must be provided together"));
             }
-            if let (Some(width), Some(height)) = (game.width, game.height) {
-                if width == 0
+            if let (Some(width), Some(height)) = (game.width, game.height)
+                && (width == 0
                     || height == 0
                     || width > 4096
                     || height > 4096
-                    || u64::from(width) * u64::from(height) > 4_194_304
-                {
-                    return Err(error("game", "dimensions exceed the supported resolution"));
-                }
+                    || u64::from(width) * u64::from(height) > 4_194_304)
+            {
+                return Err(error("game", "dimensions exceed the supported resolution"));
             }
             if game
                 .scale_mode
@@ -514,15 +513,15 @@ impl Loaded {
         if let Some(value) = m.game.as_ref().and_then(|g| g.process_fps) {
             fields.push(format!("f={value}"));
         }
-        if let Some(game) = &m.game {
-            if let (Some(width), Some(height)) = (game.width, game.height) {
-                let mode = if game.scale_mode.as_deref() == Some("fit") {
-                    "f"
-                } else {
-                    "i"
-                };
-                fields.push(format!("q={width},{height},{mode}"));
-            }
+        if let Some(game) = &m.game
+            && let (Some(width), Some(height)) = (game.width, game.height)
+        {
+            let mode = if game.scale_mode.as_deref() == Some("fit") {
+                "f"
+            } else {
+                "i"
+            };
+            fields.push(format!("q={width},{height},{mode}"));
         }
         if let Some(value) = m.assets.as_ref().and_then(|a| a.directory.as_ref()) {
             fields.push(format!("a={}", hex(value)));

@@ -48,8 +48,8 @@ z/creation-order composition; screen space does not imply a separate HUD layer.
 Use a larger z for an overlay above other processes.
 
 With a configured logical game resolution, camera viewports and all screen-space
-content use that virtual canvas. The managed runner draws its HUD there after
-the fade, so the HUD remains above the fade. Window scaling is described in the
+content use that virtual canvas. The managed runner draws the FPS and stats HUD
+in native window coordinates after it presents the canvas. See the
 [window guide](window-modes.md#logical-game-resolution) and is tracked in [#153](https://github.com/jepemo/malvado/issues/153).
 
 Camera coordinates must be finite with magnitude at most `FLT_MAX / 64`.

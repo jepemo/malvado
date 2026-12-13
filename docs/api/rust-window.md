@@ -16,8 +16,9 @@ Use `Window::open_with_game_resolution` to select a logical rendering size.
 `Window::mouse_game_position()` returns the current mapped pointer as
 `Option<(f64, f64)>`.
 The conversion uses the same desktop GLFW-only presentation rules documented
-in the [window guide](window-modes.md#logical-game-resolution); Rust has no
-automatic touch or delta conversion. See [#153](https://github.com/jepemo/malvado/issues/153).
+in the [window guide](window-modes.md#logical-game-resolution). Rust has no
+automatic touch or delta conversion. The managed runner draws its FPS and stats
+HUD in native window coordinates after it presents the canvas.
 
 `Game::windowed(width, height, title)` opens a window on the application main
 thread. `run()` consumes the game and manages input, native ticks, rendering and

@@ -728,9 +728,7 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
 #endif
     backend_log_configure();
 #ifdef MV_DESKTOP_GLFW
-    unsigned flags = FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIDDEN;
-    if (game) flags |= FLAG_WINDOW_HIGHDPI;
-    SetConfigFlags(flags);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIDDEN);
 #endif
     backend_startup_begin();
     InitWindow(width, height, title);
@@ -2353,8 +2351,10 @@ mv_window_draw_debug_hud(MvContext *ctx)
     uint32_t debug = 0;
     if (mv_debug_config(ctx, &debug) != MV_OK)
         return 0;
-    if (debug & (MV_DEBUG_FPS | MV_DEBUG_STATS))
+    if (debug & (MV_DEBUG_FPS | MV_DEBUG_STATS)) {
+        malvado_window_present();
         draw_debug_hud(ctx, debug);
+    }
     return 1;
 }
 

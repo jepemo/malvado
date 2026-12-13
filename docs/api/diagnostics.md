@@ -35,11 +35,12 @@ layer. Use named Lua keys or other native `MV_DEBUG_*` flags to select
 individual layers.
 
 Windowed Lua and Rust runners draw process geometry through the shared process
-renderer, then draw the screen-space FPS/stats HUD last, after scene text and
-fade and before presentation. Geometry uses each process's camera, scroll and
-clip. The standalone C API can draw the HUD at the same point with
-`mv_window_draw_debug_hud(ctx)`. Headless runs store the settings but draw
-nothing.
+renderer. World diagnostics use the same camera, scroll, and clip as the
+process geometry. The runners draw the FPS and stats HUD last, after scene
+text and fades. With a virtual canvas, the HUD draws on the window after the
+canvas blit and can cover the black bars. C hosts can use the same final draw
+step with `mv_window_draw_debug_hud(ctx)`. Headless runs store the settings
+but draw nothing.
 
 ### World obstacles
 

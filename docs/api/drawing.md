@@ -1,9 +1,9 @@
 # Draw 2D shapes
 
-All drawing uses the configured logical canvas when game resolution is enabled;
-the platform composes it to the window with nearest-neighbor sampling and black
-bars. This render target is not a general user-created render-target API.
-Future general render targets remain a separate proposal; see [#153](https://github.com/jepemo/malvado/issues/153).
+World graphics, game UI, and fades use the configured game canvas. The platform
+presents it with nearest-neighbor sampling and black bars. The FPS and stats
+HUD draws on the window after the canvas. Games cannot create or access this
+render target directly.
 
 Process graphs and retained commands also support native process-level
 [alpha, tint, and blend properties](process-visual-properties.md).

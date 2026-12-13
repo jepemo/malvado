@@ -90,9 +90,10 @@ int mv_window_draw_graphic(MvCollisionShape shape, MvCollisionTransform transfor
  * Process blend scopes return to those defaults; raylib has no public getters to
  * preserve arbitrary incoming shader/factor state. */
 int mv_window_draw_process_graphics(MvContext *ctx);
-/* Draw the context's enabled FPS/stats HUD in screen coordinates. Call after
- * all scene content (including text and fades), with clip/scroll scopes closed,
- * and before mv_window_end, so the HUD stays above the scene. Requires an
+/* Draw the enabled FPS/stats HUD in native window coordinates. Call as the
+ * final draw step, after text and fades, with clip/scroll scopes closed.
+ * An enabled HUD presents the virtual canvas before it draws over the window,
+ * including the bars. Call mv_window_end after the HUD. Requires an
  * active frame and owner-thread context. FPS uses the last measured frame
  * interval; no FPS line is drawn until that interval is valid. Stats report
  * tick count, not ticks per second.
@@ -248,9 +249,6 @@ int mv_game_size(int *width, int *height);
  * half-open. Bars, a zero-sized drawable, or no window return 0 without writing
  * outputs. Without configured resolution, conversion is identity. */
 int mv_window_to_game(double x, double y, double *game_x, double *game_y);
-/* Convert the live pointer position to game coordinates. Bars, unavailable
- * pointer/window state, or an unsupported backend return 0 without writing. */
-int mv_mouse_game_position(double *game_x, double *game_y);
 /* Write fractional game coordinates for the current mouse position. Bars,
  * unavailable mouse/window state, or unsupported backends return 0 without
  * changing outputs. The integer/raw mv_mouse_position API remains unchanged. */
