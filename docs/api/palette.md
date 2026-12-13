@@ -72,9 +72,10 @@ mv_palette_release(palette);
 `malvado::Palette::new(&[malvado::graphic::Color])` copies 1..=256 entries. The palette owns
 native storage and releases it on drop. It is local to its creating thread and
 cannot be sent or shared across threads. `try_clone()` creates independent
-storage; `colors()` returns an owned snapshot. Indexes are zero-based,
-`find()` returns the first matching index and ignores alpha, and `rotate(first, last,
-steps)` uses an inclusive range.
+storage; `colors()` returns an owned snapshot. Indexes are zero-based.
+`find()` returns the nearest RGB entry and ignores alpha. It compares squared
+RGB distance and resolves equal distances to the lowest index. `rotate(first,
+last, steps)` uses an inclusive range.
 
 ```rust
 use malvado::{Palette, graphic::Color};

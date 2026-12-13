@@ -1,12 +1,13 @@
 const colorExample = {
-  exampleId: 'reference-shapes',
-  exampleSetup: 'With the Malvado SDK installed and a desktop display, run `malvado run examples/lua-reference/shapes.lua` from the repository root.',
-  exampleResult: 'The program draws filled and outlined shapes. Its color values can also be created and adjusted with the color operations.',
+  exampleId: 'reference-color-playground',
+  exampleSetup: 'Download the program, then run `malvado run main.lua` with the Malvado SDK and a desktop display.',
+  exampleResult: 'Press Left or Right to change the hue and compare the HSV, HSL, and adjusted colors.',
 };
 
 const paletteExample = {
-  ...colorExample,
-  exampleResult: 'The program draws colored shapes. A palette can store and update the same color values before they are used for drawing.',
+  exampleId: 'reference-palette-editor',
+  exampleSetup: 'Download the program, then run `malvado run main.lua` with the Malvado SDK and a desktop display.',
+  exampleResult: 'Use Left and Right to select an entry. Press G to change it to green. The clone stays unchanged, and the program shows the nearest entry to orange.',
 };
 
 const colorParams = {
@@ -106,7 +107,11 @@ const paletteOperations = {
 
 const paletteEntries = Object.fromEntries(Object.entries(paletteOperations).map(([name, detail]) => [
   `palette/${name}`,
-  { ...detail, ...paletteExample },
+  { ...detail, ...(name === 'palette_rotate' ? {
+    exampleId: 'reference-palette-cycling',
+    exampleSetup: 'Download the program, then run `malvado run main.lua` with the Malvado SDK and a desktop display.',
+    exampleResult: 'Press Left or Right to cycle the selected range backward or forward. Colors outside the range stay unchanged.',
+  } : paletteExample) },
 ]));
 
 export default { ...colorEntries, ...paletteEntries };

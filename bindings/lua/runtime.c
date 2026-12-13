@@ -2779,14 +2779,6 @@ color_channel(lua_State *L, int index)
 static int
 constant_color_index(lua_State *L)
 {
-    if (lua_type(L, 2) == LUA_TSTRING) {
-        lua_getfield(L, LUA_REGISTRYINDEX, "malvado.color_methods");
-        lua_pushvalue(L, 2);
-        lua_rawget(L, -2);
-        lua_remove(L, -2);
-        if (!lua_isnil(L, -1)) return 1;
-        lua_pop(L, 1);
-    }
     const MvColor *color = luaL_checkudata(L, 1, "malvado.color");
     if (lua_rawlen(L, 1) != sizeof(*color))
         return luaL_error(L, "invalid palette color");
@@ -2851,6 +2843,38 @@ push_color(lua_State *L, MvColor color)
 enum { COLOR_RGB, COLOR_RGBA, COLOR_HSV, COLOR_HSL, COLOR_FROM_HEX,
        COLOR_TO_HEX, COLOR_TO_HSV, COLOR_TO_HSL, COLOR_LERP, COLOR_LIGHTEN,
        COLOR_DARKEN, COLOR_GRAYSCALE, COLOR_WITH_ALPHA };
+
+enum { PALETTE_CREATE, PALETTE_SIZE, PALETTE_GET, PALETTE_SET,
+       PALETTE_COLORS, PALETTE_CLONE, PALETTE_FIND, PALETTE_ROTATE };
+
+typedef struct {
+    const char *name;
+    const char *alias;
+    int operation;
+    int palette;
+} LuaColorOperation;
+
+static const LuaColorOperation color_operations[] = {
+    {"rgb", "rgb", COLOR_RGB, 0}, {"rgba", "rgba", COLOR_RGBA, 0},
+    {"hsv", "hsv", COLOR_HSV, 0}, {"hsl", "hsl", COLOR_HSL, 0},
+    {"color_from_hex", "from_hex", COLOR_FROM_HEX, 0},
+    {"color_to_hex", "to_hex", COLOR_TO_HEX, 0},
+    {"color_to_hsv", "to_hsv", COLOR_TO_HSV, 0},
+    {"color_to_hsl", "to_hsl", COLOR_TO_HSL, 0},
+    {"color_lerp", "lerp", COLOR_LERP, 0},
+    {"color_lighten", "lighten", COLOR_LIGHTEN, 0},
+    {"color_darken", "darken", COLOR_DARKEN, 0},
+    {"color_grayscale", "grayscale", COLOR_GRAYSCALE, 0},
+    {"color_with_alpha", "with_alpha", COLOR_WITH_ALPHA, 0},
+    {"palette_create", "create", PALETTE_CREATE, 1},
+    {"palette_size", "size", PALETTE_SIZE, 1},
+    {"palette_get", "get", PALETTE_GET, 1},
+    {"palette_set", "set", PALETTE_SET, 1},
+    {"palette_colors", "colors", PALETTE_COLORS, 1},
+    {"palette_clone", "clone", PALETTE_CLONE, 1},
+    {"palette_find", "find", PALETTE_FIND, 1},
+    {"palette_rotate", "rotate", PALETTE_ROTATE, 1},
+};
 
 static lua_Integer
 color_integer(lua_State *L, int index, const char *what)
@@ -2938,7 +2962,7 @@ palette_operation(lua_State *L)
 {
     int op = (int)lua_tointeger(L, lua_upvalueindex(1));
     MvResult result = MV_INVALID_ARGUMENT;
-    if (op == 0) {
+    if (op == PALETTE_CREATE) {
         check_arity(L, 1, 1, "palette_create(colors)"); luaL_checktype(L, 1, LUA_TTABLE);
         if (lua_getmetatable(L, 1)) return luaL_error(L, "palette colors cannot have a metatable");
         size_t count = lua_rawlen(L, 1);
@@ -2958,20 +2982,20 @@ palette_operation(lua_State *L)
         if (result != MV_OK) return luaL_error(L, "palette creation failed (%d)", result);
         return 1;
     }
-    if (op == 1) {
+    if (op == PALETTE_SIZE) {
         check_arity(L, 1, 1, "palette_size(palette)"); size_t n; result = mv_palette_size(check_palette(L, 1)->value, &n);
         if (result == MV_OK) { lua_pushinteger(L, (lua_Integer)n); return 1; }
-    } else if (op == 2) {
+    } else if (op == PALETTE_GET) {
         check_arity(L, 2, 2, "palette_get(palette, index)"); LuaPalette *p = check_palette(L, 1); lua_Integer i = color_integer(L, 2, "palette index");
         size_t size; mv_palette_size(p->value, &size); if (i < 0 || (uint64_t)i >= size) return luaL_error(L, "palette index is out of range"); MvColor c; result = mv_palette_get(p->value, (size_t)i, &c); if (result == MV_OK) { push_color(L, c); return 1; }
-    } else if (op == 3) {
+    } else if (op == PALETTE_SET) {
         check_arity(L, 3, 3, "palette_set(palette, index, color)"); LuaPalette *p = check_palette(L, 1); lua_Integer i = color_integer(L, 2, "palette index"); size_t size; mv_palette_size(p->value, &size); if (i < 0 || (uint64_t)i >= size) return luaL_error(L, "palette index is out of range"); MvColor c = check_color(L, 3); result = mv_palette_set(p->value, (size_t)i, c);
-    } else if (op == 4) {
+    } else if (op == PALETTE_COLORS) {
         check_arity(L, 1, 1, "palette_colors(palette)"); LuaPalette *p = check_palette(L, 1); size_t n; result = mv_palette_size(p->value, &n); if (result != MV_OK) goto palette_error;
         MvColor colors[256]; result = mv_palette_copy(p->value, colors, n); if (result == MV_OK) { lua_createtable(L, (int)n, 0); for (size_t i = 0; i < n; ++i) { push_color(L, colors[i]); lua_rawseti(L, -2, (lua_Integer)i + 1); } return 1; }
-    } else if (op == 5) {
+    } else if (op == PALETTE_CLONE) {
         check_arity(L, 1, 1, "palette_clone(palette)"); LuaPalette *p = check_palette(L, 1); LuaPalette *copy = lua_newuserdatauv(L, sizeof(*copy), 0); copy->value = NULL; luaL_setmetatable(L, "malvado.palette"); result = mv_palette_clone(p->value, &copy->value); if (result == MV_OK) return 1;
-    } else if (op == 6) {
+    } else if (op == PALETTE_FIND) {
         check_arity(L, 2, 2, "palette_find(palette, color)"); LuaPalette *p = check_palette(L, 1); MvColor c = check_color(L, 2); size_t index; result = mv_palette_find(p->value, c, &index); if (result == MV_OK) { lua_pushinteger(L, (lua_Integer)index); return 1; } if (result == MV_NOT_FOUND) { lua_pushnil(L); return 1; }
     } else {
         check_arity(L, 2, 2, "palette_rotate(palette, options)"); LuaPalette *p = check_palette(L, 1);
@@ -8568,28 +8592,44 @@ open_module(lua_State *L)
     lua_newtable(L);
     lua_setfield(L, LUA_REGISTRYINDEX, "malvado.texts");
     luaL_newlib(L, functions);
-    static const char *const color_names[] = {"rgb", "rgba", "hsv", "hsl", "color_from_hex", "color_to_hex", "color_to_hsv", "color_to_hsl", "color_lerp", "color_lighten", "color_darken", "color_grayscale", "color_with_alpha"};
-    static const char *const color_aliases[] = {"rgb", "rgba", "hsv", "hsl", "from_hex", "to_hex", "to_hsv", "to_hsl", "lerp", "lighten", "darken", "grayscale", "with_alpha"};
-    static const char *const palette_names[] = {"palette_create", "palette_size", "palette_get", "palette_set", "palette_colors", "palette_clone", "palette_find", "palette_rotate"};
-    static const char *const palette_aliases[] = {"create", "size", "get", "set", "colors", "clone", "find", "rotate"};
     int module = lua_absindex(L, -1);
     lua_newtable(L);
     int colors_module = lua_absindex(L, -1);
-    lua_newtable(L);
-    for (int i = 0; i < 13; ++i) { lua_pushinteger(L, i); lua_pushcclosure(L, color_operation, 1); lua_pushvalue(L, -1); lua_setfield(L, module, color_names[i]); lua_setfield(L, colors_module, color_aliases[i]); }
-    lua_pushvalue(L, colors_module); lua_setfield(L, module, "color");
-    lua_newtable(L);
-    for (int i = 5; i < 13; ++i) { lua_pushinteger(L, i); lua_pushcclosure(L, color_operation, 1); lua_setfield(L, -2, color_aliases[i]); }
-    lua_setfield(L, LUA_REGISTRYINDEX, "malvado.color_methods");
-    lua_pop(L, 2);
+    for (size_t i = 0; i < sizeof(color_operations) / sizeof(color_operations[0]); ++i) {
+        const LuaColorOperation *operation = &color_operations[i];
+        if (operation->palette) continue;
+        lua_pushinteger(L, operation->operation);
+        lua_pushcclosure(L, color_operation, 1);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, module, operation->name);
+        lua_setfield(L, colors_module, operation->alias);
+    }
+    lua_pushvalue(L, colors_module);
+    lua_setfield(L, module, "color");
+    lua_pop(L, 1);
     lua_newtable(L);
     int palette_module = lua_absindex(L, -1);
-    for (int i = 0; i < 8; ++i) { lua_pushinteger(L, i); lua_pushcclosure(L, palette_operation, 1); lua_pushvalue(L, -1); lua_setfield(L, module, palette_names[i]); lua_setfield(L, palette_module, palette_aliases[i]); }
-    lua_pushvalue(L, palette_module); lua_setfield(L, module, "palette");
     lua_newtable(L);
-    for (int i = 1; i < 8; ++i) { lua_getfield(L, palette_module, palette_aliases[i]); lua_setfield(L, -2, palette_aliases[i]); }
+    int palette_methods = lua_absindex(L, -1);
+    for (size_t i = 0; i < sizeof(color_operations) / sizeof(color_operations[0]); ++i) {
+        const LuaColorOperation *operation = &color_operations[i];
+        if (!operation->palette) continue;
+        lua_pushinteger(L, operation->operation);
+        lua_pushcclosure(L, palette_operation, 1);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, module, operation->name);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, palette_module, operation->alias);
+        if (operation->operation != PALETTE_CREATE) {
+            lua_pushvalue(L, -1);
+            lua_setfield(L, palette_methods, operation->alias);
+        }
+        lua_pop(L, 1);
+    }
+    lua_pushvalue(L, palette_module);
+    lua_setfield(L, module, "palette");
     luaL_newmetatable(L, "malvado.palette");
-    lua_pushvalue(L, -2); lua_setfield(L, -2, "__index");
+    lua_pushvalue(L, palette_methods); lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, palette_gc); lua_setfield(L, -2, "__gc");
     lua_pushliteral(L, "malvado palette"); lua_setfield(L, -2, "__metatable");
     lua_pop(L, 2);

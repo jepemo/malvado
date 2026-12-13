@@ -27,14 +27,19 @@
 ---Alpha defaults to 255. Use either positional channels or named fields.
 ---@alias MvColor MvColorRGB|MvColorRGBA|MvNamedColor|MvPaletteColor
 
+---@class MvPaletteRotateOptions
+---@field first integer Inclusive, zero-based first index.
+---@field last integer Inclusive, zero-based last index.
+---@field steps? integer Signed rotation; defaults to 1.
+
 ---@class MvPalette
 ---@field size fun(self: MvPalette):integer
 ---@field get fun(self: MvPalette, index: integer):MvPaletteColor Zero-based index.
 ---@field set fun(self: MvPalette, index: integer, color: MvColor)
 ---@field colors fun(self: MvPalette):MvPaletteColor[] Copied array; Lua array slots are one-based.
 ---@field clone fun(self: MvPalette):MvPalette Independent deep copy.
----@field find fun(self: MvPalette, color: MvColor):integer|nil Zero-based first RGB-nearest index; alpha ignored.
----@field rotate fun(self: MvPalette, first: integer, last: integer, steps?: integer) Inclusive zero-based range.
+---@field find fun(self: MvPalette, color: MvColor):integer Zero-based nearest RGB index; alpha ignored; ties choose the lowest index.
+---@field rotate fun(self: MvPalette, options: MvPaletteRotateOptions) Inclusive zero-based range.
 
 ---@class MvColorNamespace
 ---@field rgb fun(r: integer, g: integer, b: integer): MvColorRGBA
@@ -59,7 +64,7 @@
 ---@field colors fun(palette: MvPalette): MvPaletteColor[]
 ---@field clone fun(palette: MvPalette): MvPalette
 ---@field find fun(palette: MvPalette, color: MvColor): integer
----@field rotate fun(palette: MvPalette, first: integer, last: integer, steps?: integer)
+---@field rotate fun(palette: MvPalette, options: MvPaletteRotateOptions)
 
 ---@param r integer
 ---@param g integer
@@ -147,9 +152,7 @@ function palette_clone(palette) end
 ---@return integer Zero-based nearest RGB match.
 function palette_find(palette, color) end
 ---@param palette MvPalette
----@param first integer Inclusive, zero-based.
----@param last integer Inclusive, zero-based.
----@param steps? integer Defaults to 1.
+---@param options MvPaletteRotateOptions Inclusive range and optional signed rotation.
 function palette_rotate(palette, options) end
 
 ---@class MvColorPalette

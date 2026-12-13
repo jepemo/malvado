@@ -403,7 +403,7 @@ See the [${guideLabel(group.guide)}](${guideLink(group.guide, 4)}) guide for arg
         runnable.snippet, '', detail.exampleResult, '');
     } else {
       parts.push('## Run the example', '',
-        `This example was added after this SDK snapshot. See the [current reference](https://malvado.dev/${route}/#run-the-example) for the runnable program.`, '');
+        'This example was added after this SDK snapshot. The runnable program is not available in this version.', '');
     }
     if (detail.notes)
       parts.push('## Things to know', '', detail.notes, '');

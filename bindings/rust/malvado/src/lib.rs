@@ -219,6 +219,7 @@ pub mod prelude {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Abi(&'static str),
+    Color(ColorError),
     /// Static diagnostic from the native asset parser.
     Asset(&'static str),
     /// Failure from an initialized or requested platform service.
@@ -245,6 +246,11 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
+impl From<ColorError> for Error {
+    fn from(error: ColorError) -> Self {
+        Self::Color(error)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {

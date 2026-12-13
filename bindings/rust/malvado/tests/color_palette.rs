@@ -31,3 +31,27 @@ fn palette_owns_storage_and_returns_owned_copies() {
     assert!(Palette::new(&[]).is_err());
     snapshot.clear();
 }
+
+#[test]
+fn palette_nearest_ties_choose_lowest_index() {
+    let palette = Palette::new(&[Color::rgb(0, 0, 0), Color::rgb(2, 0, 0)]).unwrap();
+    assert_eq!(palette.find(Color::rgb(1, 0, 0)).unwrap(), 0);
+}
+
+#[test]
+fn color_errors_are_standard_errors_and_convert_losslessly() {
+    let color_error = Color::hsv(0.0, 2.0, 1.0).unwrap_err();
+    let engine_error: malvado::Error = color_error.into();
+    assert_eq!(engine_error, malvado::Error::Color(color_error));
+    assert!(!color_error.to_string().is_empty());
+    let _: &dyn std::error::Error = &color_error;
+}
+
+#[test]
+fn color_and_palette_documented_result_example_compiles() -> Result<(), malvado::Error> {
+    let orange = Color::hsv(30.0, 1.0, 1.0)?;
+    let pale = orange.lighten(0.4)?;
+    let palette = Palette::new(&[orange, pale])?;
+    assert_eq!(palette.find(orange)?, 0);
+    Ok(())
+}

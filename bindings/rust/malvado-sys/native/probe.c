@@ -19,6 +19,8 @@
 #include "malvado/animation.h"
 #include "malvado/graphic.h"
 #include "malvado/text.h"
+#include "malvado/color.h"
+#include "malvado/palette.h"
 #include <stdio.h>
 #include <string.h>
 _Static_assert(_Generic(&mv_abi_version, uint32_t (*)(void): 1, default: 0), "mv_abi_version signature");
@@ -168,6 +170,37 @@ _Static_assert(_Generic(&mv_process_draw_order, MvResult (*)(MvContext *, MvProc
 int main(void) {
     if (mv_abi_version() != 2) { fputs("incompatible Malvado native ABI revision\n", stderr); return 1; }
     if (strcmp(mv_version_string(), EXPECTED_VERSION)) { fputs("incompatible Malvado native release\n", stderr); return 1; }
+    MvColor color = {0}, other = {0};
+    double hue, saturation, component;
+    unsigned char alpha;
+    char hex[10];
+    if (mv_color_rgb(1, 2, 3, &color) != MV_OK ||
+        mv_color_rgba(4, 5, 6, 7, &other) != MV_OK ||
+        mv_color_hsv(30, 1, 1, 255, &color) != MV_OK ||
+        mv_color_hsl(30, 1, 0.5, 255, &color) != MV_OK ||
+        mv_color_to_hsv(color, &hue, &saturation, &component, &alpha) != MV_OK ||
+        mv_color_to_hsl(color, &hue, &saturation, &component, &alpha) != MV_OK ||
+        mv_color_from_hex("#010203", 7, &color) != MV_OK ||
+        mv_color_to_hex(color, hex, sizeof(hex)) != MV_OK ||
+        mv_color_lerp(color, other, 0.5, &color) != MV_OK ||
+        mv_color_lighten(color, 0.5, &color) != MV_OK ||
+        mv_color_darken(color, 0.5, &color) != MV_OK ||
+        mv_color_with_alpha(color, 128, &color) != MV_OK) return 1;
+    color = mv_color_grayscale(color);
+    MvPalette *palette = NULL, *copy = NULL;
+    size_t palette_size = 0, palette_index = 0;
+    MvColor palette_colors[2];
+    if (mv_palette_create(&color, 1, &palette) != MV_OK ||
+        mv_palette_retain(palette) != MV_OK ||
+        mv_palette_size(palette, &palette_size) != MV_OK || palette_size != 1 ||
+        mv_palette_get(palette, 0, &other) != MV_OK ||
+        mv_palette_set(palette, 0, other) != MV_OK ||
+        mv_palette_copy(palette, palette_colors, 2) != MV_OK ||
+        mv_palette_clone(palette, &copy) != MV_OK ||
+        mv_palette_find(palette, other, &palette_index) != MV_OK || palette_index != 0 ||
+        mv_palette_rotate(palette, 0, 0, INT64_MIN) != MV_OK ||
+        mv_palette_release(copy) != MV_OK || mv_palette_release(palette) != MV_OK ||
+        mv_palette_release(palette) != MV_OK) return 1;
     if (mv_asset_read(NULL, NULL, NULL, NULL) != MV_INVALID_ARGUMENT) return 1;
     mv_asset_bytes_free(NULL);
     double visual_alpha = 1;
@@ -345,3 +378,27 @@ _Static_assert(_Generic(&mv_text_entry_update, MvResult (*)(MvContext *, uint64_
 _Static_assert(_Generic(&mv_text_entry_read, MvResult (*)(MvContext *, uint64_t, const char **, int *, int *, int *): 1, default: 0), "mv_text_entry_read signature");
 _Static_assert(_Generic(&mv_text_entry_remove, MvResult (*)(MvContext *, uint64_t): 1, default: 0), "mv_text_entry_remove signature");
 _Static_assert(_Generic(&mv_text_entries, MvResult (*)(MvContext *, uint64_t *, size_t, size_t *): 1, default: 0), "mv_text_entries signature");
+
+_Static_assert(_Generic(&mv_color_rgb, MvResult (*)(uint32_t, uint32_t, uint32_t, MvColor *): 1, default: 0), "mv_color_rgb signature");
+_Static_assert(_Generic(&mv_color_rgba, MvResult (*)(uint32_t, uint32_t, uint32_t, uint32_t, MvColor *): 1, default: 0), "mv_color_rgba signature");
+_Static_assert(_Generic(&mv_color_hsv, MvResult (*)(double, double, double, uint32_t, MvColor *): 1, default: 0), "mv_color_hsv signature");
+_Static_assert(_Generic(&mv_color_hsl, MvResult (*)(double, double, double, uint32_t, MvColor *): 1, default: 0), "mv_color_hsl signature");
+_Static_assert(_Generic(&mv_color_to_hsv, MvResult (*)(MvColor, double *, double *, double *, unsigned char *): 1, default: 0), "mv_color_to_hsv signature");
+_Static_assert(_Generic(&mv_color_to_hsl, MvResult (*)(MvColor, double *, double *, double *, unsigned char *): 1, default: 0), "mv_color_to_hsl signature");
+_Static_assert(_Generic(&mv_color_from_hex, MvResult (*)(const char *, size_t, MvColor *): 1, default: 0), "mv_color_from_hex signature");
+_Static_assert(_Generic(&mv_color_to_hex, MvResult (*)(MvColor, char *, size_t): 1, default: 0), "mv_color_to_hex signature");
+_Static_assert(_Generic(&mv_color_lerp, MvResult (*)(MvColor, MvColor, double, MvColor *): 1, default: 0), "mv_color_lerp signature");
+_Static_assert(_Generic(&mv_color_lighten, MvResult (*)(MvColor, double, MvColor *): 1, default: 0), "mv_color_lighten signature");
+_Static_assert(_Generic(&mv_color_darken, MvResult (*)(MvColor, double, MvColor *): 1, default: 0), "mv_color_darken signature");
+_Static_assert(_Generic(&mv_color_grayscale, MvColor (*)(MvColor): 1, default: 0), "mv_color_grayscale signature");
+_Static_assert(_Generic(&mv_color_with_alpha, MvResult (*)(MvColor, uint32_t, MvColor *): 1, default: 0), "mv_color_with_alpha signature");
+_Static_assert(_Generic(&mv_palette_create, MvResult (*)(const MvColor *, size_t, MvPalette **): 1, default: 0), "mv_palette_create signature");
+_Static_assert(_Generic(&mv_palette_retain, MvResult (*)(MvPalette *): 1, default: 0), "mv_palette_retain signature");
+_Static_assert(_Generic(&mv_palette_release, MvResult (*)(MvPalette *): 1, default: 0), "mv_palette_release signature");
+_Static_assert(_Generic(&mv_palette_size, MvResult (*)(const MvPalette *, size_t *): 1, default: 0), "mv_palette_size signature");
+_Static_assert(_Generic(&mv_palette_get, MvResult (*)(const MvPalette *, size_t, MvColor *): 1, default: 0), "mv_palette_get signature");
+_Static_assert(_Generic(&mv_palette_set, MvResult (*)(MvPalette *, size_t, MvColor): 1, default: 0), "mv_palette_set signature");
+_Static_assert(_Generic(&mv_palette_copy, MvResult (*)(const MvPalette *, MvColor *, size_t): 1, default: 0), "mv_palette_copy signature");
+_Static_assert(_Generic(&mv_palette_clone, MvResult (*)(const MvPalette *, MvPalette **): 1, default: 0), "mv_palette_clone signature");
+_Static_assert(_Generic(&mv_palette_find, MvResult (*)(const MvPalette *, MvColor, size_t *): 1, default: 0), "mv_palette_find signature");
+_Static_assert(_Generic(&mv_palette_rotate, MvResult (*)(MvPalette *, size_t, size_t, int64_t): 1, default: 0), "mv_palette_rotate signature");

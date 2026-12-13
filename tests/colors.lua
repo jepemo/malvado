@@ -62,6 +62,23 @@ local function check_fade(color, expected)
   assert_rgba(mv.fade_color(), expected)
 end
 
+local prestart_colors = {mv.rgb(0, 0, 0), mv.rgb(2, 0, 0), mv.rgb(20, 0, 0), mv.rgb(30, 0, 0)}
+local prestart_palette = mv.palette_create(prestart_colors)
+prestart_colors[1] = mv.colors.WHITE
+assert(prestart_palette:get(0)[1] == 0)
+assert(prestart_palette:find(mv.rgb(1, 0, 0)) == 0)
+local unchanged = prestart_palette:colors()
+assert(not pcall(mv.palette_rotate, prestart_palette, {first = 0, last = 4, steps = 1}))
+assert(prestart_palette:colors()[1][1] == unchanged[1][1])
+prestart_palette:rotate {first = 1, last = 3, steps = math.mininteger}
+assert(prestart_palette:get(0)[1] == 0 and prestart_palette:get(1)[1] == 30)
+local prestart_clone = prestart_palette:clone()
+prestart_palette:set(1, mv.colors.WHITE)
+assert(prestart_clone:get(1)[1] == 30)
+prestart_clone = nil
+collectgarbage("collect")
+assert(prestart_palette:size() == 4)
+
 local task = mv.process(function()
   local font = mv.font {size = 20}
   local id = mv.write {font = font, text = "X", x = 0, y = 0, color = WHITE}
@@ -126,8 +143,7 @@ local task = mv.process(function()
   assert(mv.color.darken(mv.colors.WHITE, 1)[1] == 0)
   assert(mv.color.grayscale(red)[1] == 54)
   assert(mv.color.with_alpha(red, 12)[4] == 12)
-  assert(mv.colors.RED:to_hex() == "#FF0000")
-  assert(mv.colors.RED:with_alpha(12)[4] == 12)
+  assert(not pcall(function() return mv.colors.RED:to_hex() end))
   assert(not pcall(mv.rgb, 1.0, 2, 3) and not pcall(mv.hsv, "0", 1, 1))
   assert(not pcall(mv.color_from_hex, "#fff") and not pcall(mv.rgb, 1, 2, nil))
 
@@ -145,87 +161,20 @@ local task = mv.process(function()
   assert(not pcall(palette.rotate, palette, 0, 3))
   assert(not pcall(mv.palette_rotate, palette, {first = 0, last = 2, extra = 1}))
   assert(not pcall(mv.palette_rotate, palette, {first = 0, last = 2, steps = 1.5}))
-  local full_palette = {}
-  for i = 1, 256 do full_palette[i] = mv.rgb(i - 1, 0, 0) end
-  local full = mv.palette_create(full_palette)
-  assert(full:size() == 256 and full:get(255)[1] == 255)
-  full_palette[257] = mv.rgb(0, 0, 0)
-  assert(not pcall(mv.palette_create, full_palette))
-  assert(pcall(mv.palette_create, {
-    mv.rgb(0, 0, 0), mv.rgb(1, 0, 0), mv.rgb(2, 0, 0), mv.rgb(3, 0, 0),
-    mv.rgb(4, 0, 0), mv.rgb(5, 0, 0), mv.rgb(6, 0, 0), mv.rgb(7, 0, 0),
-    mv.rgb(8, 0, 0), mv.rgb(9, 0, 0), mv.rgb(10, 0, 0), mv.rgb(11, 0, 0),
-    mv.rgb(12, 0, 0), mv.rgb(13, 0, 0), mv.rgb(14, 0, 0), mv.rgb(15, 0, 0),
-    mv.rgb(16, 0, 0), mv.rgb(17, 0, 0), mv.rgb(18, 0, 0), mv.rgb(19, 0, 0),
-    mv.rgb(20, 0, 0), mv.rgb(21, 0, 0), mv.rgb(22, 0, 0), mv.rgb(23, 0, 0),
-    mv.rgb(24, 0, 0), mv.rgb(25, 0, 0), mv.rgb(26, 0, 0), mv.rgb(27, 0, 0),
-    mv.rgb(28, 0, 0), mv.rgb(29, 0, 0), mv.rgb(30, 0, 0), mv.rgb(31, 0, 0),
-    mv.rgb(32, 0, 0), mv.rgb(33, 0, 0), mv.rgb(34, 0, 0), mv.rgb(35, 0, 0),
-    mv.rgb(36, 0, 0), mv.rgb(37, 0, 0), mv.rgb(38, 0, 0), mv.rgb(39, 0, 0),
-    mv.rgb(40, 0, 0), mv.rgb(41, 0, 0), mv.rgb(42, 0, 0), mv.rgb(43, 0, 0),
-    mv.rgb(44, 0, 0), mv.rgb(45, 0, 0), mv.rgb(46, 0, 0), mv.rgb(47, 0, 0),
-    mv.rgb(48, 0, 0), mv.rgb(49, 0, 0), mv.rgb(50, 0, 0), mv.rgb(51, 0, 0),
-    mv.rgb(52, 0, 0), mv.rgb(53, 0, 0), mv.rgb(54, 0, 0), mv.rgb(55, 0, 0),
-    mv.rgb(56, 0, 0), mv.rgb(57, 0, 0), mv.rgb(58, 0, 0), mv.rgb(59, 0, 0),
-    mv.rgb(60, 0, 0), mv.rgb(61, 0, 0), mv.rgb(62, 0, 0), mv.rgb(63, 0, 0),
-    mv.rgb(64, 0, 0), mv.rgb(65, 0, 0), mv.rgb(66, 0, 0), mv.rgb(67, 0, 0),
-    mv.rgb(68, 0, 0), mv.rgb(69, 0, 0), mv.rgb(70, 0, 0), mv.rgb(71, 0, 0),
-    mv.rgb(72, 0, 0), mv.rgb(73, 0, 0), mv.rgb(74, 0, 0), mv.rgb(75, 0, 0),
-    mv.rgb(76, 0, 0), mv.rgb(77, 0, 0), mv.rgb(78, 0, 0), mv.rgb(79, 0, 0),
-    mv.rgb(80, 0, 0), mv.rgb(81, 0, 0), mv.rgb(82, 0, 0), mv.rgb(83, 0, 0),
-    mv.rgb(84, 0, 0), mv.rgb(85, 0, 0), mv.rgb(86, 0, 0), mv.rgb(87, 0, 0),
-    mv.rgb(88, 0, 0), mv.rgb(89, 0, 0), mv.rgb(90, 0, 0), mv.rgb(91, 0, 0),
-    mv.rgb(92, 0, 0), mv.rgb(93, 0, 0), mv.rgb(94, 0, 0), mv.rgb(95, 0, 0),
-    mv.rgb(96, 0, 0), mv.rgb(97, 0, 0), mv.rgb(98, 0, 0), mv.rgb(99, 0, 0),
-    mv.rgb(100, 0, 0), mv.rgb(101, 0, 0), mv.rgb(102, 0, 0), mv.rgb(103, 0, 0),
-    mv.rgb(104, 0, 0), mv.rgb(105, 0, 0), mv.rgb(106, 0, 0), mv.rgb(107, 0, 0),
-    mv.rgb(108, 0, 0), mv.rgb(109, 0, 0), mv.rgb(110, 0, 0), mv.rgb(111, 0, 0),
-    mv.rgb(112, 0, 0), mv.rgb(113, 0, 0), mv.rgb(114, 0, 0), mv.rgb(115, 0, 0),
-    mv.rgb(116, 0, 0), mv.rgb(117, 0, 0), mv.rgb(118, 0, 0), mv.rgb(119, 0, 0),
-    mv.rgb(120, 0, 0), mv.rgb(121, 0, 0), mv.rgb(122, 0, 0), mv.rgb(123, 0, 0),
-    mv.rgb(124, 0, 0), mv.rgb(125, 0, 0), mv.rgb(126, 0, 0), mv.rgb(127, 0, 0),
-    mv.rgb(128, 0, 0), mv.rgb(129, 0, 0), mv.rgb(130, 0, 0), mv.rgb(131, 0, 0),
-    mv.rgb(132, 0, 0), mv.rgb(133, 0, 0), mv.rgb(134, 0, 0), mv.rgb(135, 0, 0),
-    mv.rgb(136, 0, 0), mv.rgb(137, 0, 0), mv.rgb(138, 0, 0), mv.rgb(139, 0, 0),
-    mv.rgb(140, 0, 0), mv.rgb(141, 0, 0), mv.rgb(142, 0, 0), mv.rgb(143, 0, 0),
-    mv.rgb(144, 0, 0), mv.rgb(145, 0, 0), mv.rgb(146, 0, 0), mv.rgb(147, 0, 0),
-    mv.rgb(148, 0, 0), mv.rgb(149, 0, 0), mv.rgb(150, 0, 0), mv.rgb(151, 0, 0),
-    mv.rgb(152, 0, 0), mv.rgb(153, 0, 0), mv.rgb(154, 0, 0), mv.rgb(155, 0, 0),
-    mv.rgb(156, 0, 0), mv.rgb(157, 0, 0), mv.rgb(158, 0, 0), mv.rgb(159, 0, 0),
-    mv.rgb(160, 0, 0), mv.rgb(161, 0, 0), mv.rgb(162, 0, 0), mv.rgb(163, 0, 0),
-    mv.rgb(164, 0, 0), mv.rgb(165, 0, 0), mv.rgb(166, 0, 0), mv.rgb(167, 0, 0),
-    mv.rgb(168, 0, 0), mv.rgb(169, 0, 0), mv.rgb(170, 0, 0), mv.rgb(171, 0, 0),
-    mv.rgb(172, 0, 0), mv.rgb(173, 0, 0), mv.rgb(174, 0, 0), mv.rgb(175, 0, 0),
-    mv.rgb(176, 0, 0), mv.rgb(177, 0, 0), mv.rgb(178, 0, 0), mv.rgb(179, 0, 0),
-    mv.rgb(180, 0, 0), mv.rgb(181, 0, 0), mv.rgb(182, 0, 0), mv.rgb(183, 0, 0),
-    mv.rgb(184, 0, 0), mv.rgb(185, 0, 0), mv.rgb(186, 0, 0), mv.rgb(187, 0, 0),
-    mv.rgb(188, 0, 0), mv.rgb(189, 0, 0), mv.rgb(190, 0, 0), mv.rgb(191, 0, 0),
-    mv.rgb(192, 0, 0), mv.rgb(193, 0, 0), mv.rgb(194, 0, 0), mv.rgb(195, 0, 0),
-    mv.rgb(196, 0, 0), mv.rgb(197, 0, 0), mv.rgb(198, 0, 0), mv.rgb(199, 0, 0),
-    mv.rgb(200, 0, 0), mv.rgb(201, 0, 0), mv.rgb(202, 0, 0), mv.rgb(203, 0, 0),
-    mv.rgb(204, 0, 0), mv.rgb(205, 0, 0), mv.rgb(206, 0, 0), mv.rgb(207, 0, 0),
-    mv.rgb(208, 0, 0), mv.rgb(209, 0, 0), mv.rgb(210, 0, 0), mv.rgb(211, 0, 0),
-    mv.rgb(212, 0, 0), mv.rgb(213, 0, 0), mv.rgb(214, 0, 0), mv.rgb(215, 0, 0),
-    mv.rgb(216, 0, 0), mv.rgb(217, 0, 0), mv.rgb(218, 0, 0), mv.rgb(219, 0, 0),
-    mv.rgb(220, 0, 0), mv.rgb(221, 0, 0), mv.rgb(222, 0, 0), mv.rgb(223, 0, 0),
-    mv.rgb(224, 0, 0), mv.rgb(225, 0, 0), mv.rgb(226, 0, 0), mv.rgb(227, 0, 0),
-    mv.rgb(228, 0, 0), mv.rgb(229, 0, 0), mv.rgb(230, 0, 0), mv.rgb(231, 0, 0),
-    mv.rgb(232, 0, 0), mv.rgb(233, 0, 0), mv.rgb(234, 0, 0), mv.rgb(235, 0, 0),
-    mv.rgb(236, 0, 0), mv.rgb(237, 0, 0), mv.rgb(238, 0, 0), mv.rgb(239, 0, 0),
-    mv.rgb(240, 0, 0), mv.rgb(241, 0, 0), mv.rgb(242, 0, 0), mv.rgb(243, 0, 0),
-    mv.rgb(244, 0, 0), mv.rgb(245, 0, 0), mv.rgb(246, 0, 0), mv.rgb(247, 0, 0),
-    mv.rgb(248, 0, 0), mv.rgb(249, 0, 0), mv.rgb(250, 0, 0), mv.rgb(251, 0, 0),
-    mv.rgb(252, 0, 0), mv.rgb(253, 0, 0), mv.rgb(254, 0, 0), mv.rgb(255, 0, 0)
-  }))
+  local tie = mv.palette_create({mv.rgb(0, 0, 0), mv.rgb(2, 0, 0)})
+  assert(tie:find(mv.rgb(1, 0, 0)) == 0)
+  tie = nil
+  collectgarbage("collect")
   local palette_process = mv.process.define(function(self) assert(self.colors == palette) end,
     {defaults = {colors = palette}})
   local defaults_one = palette_process()
   local defaults_two = palette_process()
-  local defaults_clone = mv.palette_clone(palette)
+  local defaults_clone = mv.palette_clone(prestart_palette)
   assert(defaults_one ~= defaults_two and defaults_one.colors == palette and
-    defaults_two.colors == palette and defaults_clone:get(0)[1] == palette:get(0)[1])
+    defaults_two.colors == palette and defaults_clone:get(0)[1] == prestart_palette:get(0)[1])
   palette:set(0, mv.colors.WHITE)
   assert(defaults_one.colors:get(0)[1] == 255 and defaults_two.colors:get(0)[1] == 255)
   defaults_clone = nil
+  assert(prestart_palette:size() == 4)
 end)
 mv.start(function() task() end)

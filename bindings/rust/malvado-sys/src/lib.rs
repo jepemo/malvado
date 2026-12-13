@@ -561,6 +561,12 @@ pub enum ColorError {
     BufferTooSmall,
     UnexpectedNative(c_int),
 }
+impl std::fmt::Display for ColorError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{self:?}")
+    }
+}
+impl std::error::Error for ColorError {}
 fn color_result<T>(result: c_int, value: T) -> Result<T, ColorError> {
     match result {
         MV_OK => Ok(value),

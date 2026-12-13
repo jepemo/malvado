@@ -27,5 +27,5 @@ macOS arm64, Linux x86_64, or Windows x64. See
 - [Learn how processes work](./learn/process-model/) or [try runnable examples](./examples/).
 - [Choose an API reference](./reference/) for Lua, C, or experimental Rust.
 - [Inspect runtime logs and copied diagnostic counters](./concepts/diagnostics/).
-See [colors](concepts/colors.md) and [color palettes](concepts/palettes.md) for
+See [colors](./concepts/color/) and [color palettes](./concepts/palette/) for
 the Lua color and palette APIs.

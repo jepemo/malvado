@@ -7,6 +7,7 @@ local function clamp(v, low, high) return math.max(low, math.min(high, v)) end
 
 local Scene = mv.process(function()
     while not mv.key(mv.KEY_ESCAPE) do
+        local previous_hex = mv.color_to_hex(selected)
         if mv.key(mv.KEY_LEFT) then hue = (hue - 1) % 360 end
         if mv.key(mv.KEY_RIGHT) then hue = (hue + 1) % 360 end
         if mv.key(mv.KEY_UP) then saturation = clamp(saturation + 0.01, 0, 1) end
@@ -15,6 +16,9 @@ local Scene = mv.process(function()
         if mv.key(mv.KEY_Z) then value = clamp(value - 0.01, 0, 1) end
         selected = mv.hsv(hue, saturation, value, 220)
         local hex = mv.color_to_hex(selected)
+        if hex ~= previous_hex and (mv.key_pressed(mv.KEY_LEFT) or mv.key_pressed(mv.KEY_RIGHT)) then
+            print("Hue changed the swatch: " .. hex)
+        end
         local roundtrip = mv.color_from_hex(hex)
         local hsl_h, hsl_s, hsl_l = mv.color_to_hsl(selected)
         local hsl_color = mv.hsl(hsl_h, hsl_s, hsl_l, 220)

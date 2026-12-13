@@ -75,7 +75,8 @@ impl Palette {
         })
     }
 
-    /// Find the first color with matching RGB channels. Alpha is ignored.
+    /// Find the color with the nearest RGB channels. Alpha is ignored. Equal
+    /// distances resolve to the lowest palette index.
     pub fn find(&self, color: Color) -> Result<usize, Error> {
         let mut index = 0;
         // SAFETY: self is live and output is initialized.

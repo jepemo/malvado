@@ -16,6 +16,10 @@ local Editor = mv.process(function()
         mv.palette_set(palette, selected, original)
         local copy = mv.palette_colors(palette)
         local nearest = mv.palette_find(palette, mv.colors.ORANGE)
+        if mv.key_pressed(mv.KEY_G) then
+            print(string.format("Edited %d: %s; clone: %s; nearest orange: %d", selected,
+                mv.color_to_hex(palette:get(selected)), mv.color_to_hex(clone:get(selected)), nearest))
+        end
         mv.clear_screen(mv.colors.DARK_GRAY)
         for i, color in ipairs(copy) do
             local x = 20 + (i - 1) * 80
