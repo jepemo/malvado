@@ -74,13 +74,11 @@ graphics resources and may be used in headless code. See the
 use malvado::graphic::Color;
 use malvado::Palette;
 
-fn color_example() -> Result<(), malvado::Error> {
-    let orange = Color::hsv(30.0, 1.0, 1.0)?;
-    let pale = orange.lighten(0.4)?;
-    let palette = Palette::new(&[orange, pale])?;
-    assert_eq!(palette.find(orange)?, 0);
-    Ok(())
-}
+let orange = Color::hsv(30.0, 1.0, 1.0)?;
+let pale = orange.lighten(0.4)?;
+let palette = Palette::new(&[orange, pale])?;
+assert_eq!(palette.find(orange)?, 0);
+# Ok::<(), malvado::Error>(())
 ```
 
 Try the interactive [Color Playground](../../examples/color-playground/README.md).
