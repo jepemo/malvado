@@ -1768,7 +1768,8 @@ set_tests_properties(lua_contextual_world lua_contextual_world_start PROPERTIES
 add_test(NAME lua_world_process COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/world_process.lua)
 add_test(NAME lua_collision COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/collision.lua)
 add_test(NAME lua_declarative_start COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/declarative_start.lua)
-set_tests_properties(lua_declarative_start PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PASS_REGULAR_EXPRESSION "declarative tick")
+set_tests_properties(lua_declarative_start PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+  PASS_REGULAR_EXPRESSION "declarative tick" ENVIRONMENT "MALVADO_TEST_ANDROID=$<BOOL:${ANDROID}>")
 add_test(NAME lua_declarative_mixed COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/declarative_mixed.lua)
 set_tests_properties(lua_declarative_mixed PROPERTIES TIMEOUT 15 WILL_FAIL TRUE)
 add_test(NAME lua_declarative_invalid COMMAND ${CMAKE_COMMAND}

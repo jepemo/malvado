@@ -76,6 +76,10 @@ check_hud(MvContext *ctx)
 {
     assert(mv_window_set_size(320, 240));
     wait_for_window_size(320, 240, "HUD");
+    /* Swap once after resize before sampling the back buffer. Under Xvfb,
+     * the first read after resizing a newly opened HiDPI window was black. */
+    mv_window_begin((MvColor){0, 0, 0, 255});
+    mv_window_end();
     assert(mv_debug_set(ctx, MV_DEBUG_STATS, MV_DEBUG_STATS) == MV_OK);
     const MvColor fade = {12, 34, 56, 255};
     mv_window_begin((MvColor){0, 100, 0, 255});

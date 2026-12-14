@@ -15,26 +15,24 @@ local task = mv.process(function(self)
   print("declarative tick")
 end)
 
-local game = {
-  width = 320,
-  height = 240,
-  game_width = 160,
-  game_height = 90,
-  scale_mode = mv.SCALE_FIT,
-}
+local android = os.getenv("MALVADO_TEST_ANDROID") == "1"
+local game = {width = 320, height = 240}
+if not android then
+  game.game_width, game.game_height, game.scale_mode = 160, 90, mv.SCALE_FIT
+end
 function game.init(...)
   assert(select("#", ...) == 0)
   assert(#events == 0)
   local width, height = mv.window_size()
   assert(width == 320 and height == 240)
   width, height = mv.game_size()
-  assert(width == 160 and height == 90)
+  assert(width == (android and 320 or 160) and height == (android and 240 or 90))
   game.width, game.height = 1, 1
   width, height = window_size()
   assert(width == 320 and height == 240)
   set_window_size(480, 270)
   width, height = mv.game_size()
-  assert(width == 160 and height == 90)
+  assert(width == (android and 480 or 160) and height == (android and 270 or 90))
   events[1] = "init"
   task()
   assert(not pcall(mv.start, function() end))

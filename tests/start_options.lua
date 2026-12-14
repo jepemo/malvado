@@ -42,22 +42,14 @@ assert(type(mv.window.set_mode) == "function" and type(mv.window.mode) == "funct
   type(mv.window.set_title) == "function" and type(mv.window.size) == "function" and
   type(mv.window.set_size) == "function")
 assert(not pcall(mv.start, init, {window_mode = mv.WINDOW_MODE_BORDERLESS}))
-if os.getenv("MALVADO_TEST_ANDROID") == "1" then
-  local ok, message = pcall(mv.start, init, {
+local android = os.getenv("MALVADO_TEST_ANDROID") == "1"
+local function unexpected_init() error("unexpected initializer") end
+if android then
+  local ok, message = pcall(mv.start, unexpected_init, {
     width = 320, height = 240, game_width = 160, game_height = 120,
   })
   assert(not ok and message:find("virtual game resolution is not supported on Android", 1, true), message)
-  mv.start(function()
-    local width, height = mv.window_size()
-    assert(width == 320 and height == 240)
-    width, height = mv.game_size()
-    assert(width == 320 and height == 240)
-  end, {width = 320, height = 240})
-  expect_size(320, 240)
-  expect_game_size(320, 240)
-  return
 end
-local function unexpected_init() error("unexpected initializer") end
 for _, value in ipairs({false, "30", 30.5, -1, 61}) do
   local ok, err = pcall(mv.start, unexpected_init, {fps = value})
   assert(not ok and err:find("game fps must be an integer", 1, true))
@@ -72,11 +64,16 @@ local function expect_game_size(width, height)
 end
 local calls = 0
 local standard_debug = debug
+local options = {width = 320, height = 240, debug = true}
+if not android then
+  options.game_width, options.game_height, options.scale_mode = 160, 120, mv.SCALE_FIT
+end
 local Resize = mv.process(function()
   expect_size(360, 270)
   mv.set_window_size(640, 480)
   mv.frame()
   expect_size(640, 480)
+  expect_game_size(android and 640 or 160, android and 480 or 120)
   calls = calls + 1
 end)
 mv.start(function()
@@ -111,7 +108,7 @@ mv.start(function()
   set_debug {colliders = false}
   assert(not debug_config().colliders)
   expect_size(320, 240)
-  expect_game_size(160, 120)
+  expect_game_size(android and 320 or 160, android and 240 or 120)
   resize_error("width")
   resize_error("height", 320)
   resize_error("width", nil, 240)
@@ -127,8 +124,7 @@ mv.start(function()
   mv.set_window_size(360, 270)
   expect_size(360, 270)
   Resize()
-end, {width = 320, height = 240, game_width = 160, game_height = 120,
-      scale_mode = mv.SCALE_FIT, debug = true})
+end, options)
 assert(calls == 1)
 resize_error("requires a running game", 320, 240)
 expect_size(640, 480)
