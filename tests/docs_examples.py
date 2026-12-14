@@ -54,6 +54,10 @@ WINDOW_TRACES = {
     'reference-atlas': (r'First sprite: one, \d+x\d+', r'Animation finished'),
     'reference-game-canvas': (r'320\s+180',),
     'reference-input': (r'Space pressed', r'Space released'),
+    'reference-color-playground': (r'Hue changed the swatch: #[0-9A-F]{8}',),
+    'reference-palette-editor': (r'Edited 0: #00FF00; clone: #FF0000; nearest orange: 0',),
+    'reference-palette-cycling': (r'Palette rotated backward; outside slots unchanged',
+                                  r'Palette rotated forward; outside slots unchanged'),
 }
 # These programs close on their own after showing the result.
 FINITE_WINDOWS = {
@@ -64,7 +68,8 @@ FINITE_WINDOWS = {
 INTERACTIVE_WINDOWS = {
     'aseprite-bounce', 'audio-tone', 'blinking-text', 'camera-follow', 'catch-lua', 'catch-c',
     'catch-rust', 'circle-collision', 'hello', 'input-movement', 'meteors', 'reference-collision_debugger',
-    'reference-game-canvas', 'reference-input',
+    'reference-game-canvas', 'reference-input', 'reference-color-playground',
+    'reference-palette-editor', 'reference-palette-cycling',
     'select-sprites', 'shape-coordinates', 'space-asteroids', 'text-labels', 'world-wall',
 }
 WINDOWED = FINITE_WINDOWS | INTERACTIVE_WINDOWS
@@ -171,6 +176,13 @@ def verify_window(command, directory, lesson):
                 if lesson == 'reference-input':
                     run(['xdotool', 'windowfocus', '--sync', window, 'keydown', 'space',
                          'sleep', '0.2', 'keyup', 'space', 'sleep', '0.2'], directory)
+                if lesson in ('reference-color-playground', 'reference-palette-cycling'):
+                    run(['xdotool', 'windowfocus', '--sync', window, 'keydown', 'Left', 'sleep', '0.2',
+                         'keyup', 'Left', 'sleep', '0.2', 'keydown', 'Right', 'sleep', '0.2',
+                         'keyup', 'Right', 'sleep', '0.2'], directory)
+                if lesson == 'reference-palette-editor':
+                    run(['xdotool', 'windowfocus', '--sync', window, 'keydown', 'g', 'sleep', '0.2',
+                         'keyup', 'g', 'sleep', '0.2'], directory)
                 if lesson in INTERACTIVE_WINDOWS:
                     run(['wmctrl', '-ic', f'{int(window):#x}'], directory)
             if game.wait(timeout=12):

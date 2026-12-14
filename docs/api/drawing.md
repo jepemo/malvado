@@ -1,5 +1,8 @@
 # Draw 2D shapes
 
+See the [color guide](color.md) for color constructors and conversion
+operations, and the [palette guide](palette.md) for palette search and cycling.
+
 World graphics, game UI, and fades use the configured game canvas. The platform
 presents it with nearest-neighbor sampling and black bars. The FPS and stats
 HUD draws on the window after the canvas. Games cannot create or access this

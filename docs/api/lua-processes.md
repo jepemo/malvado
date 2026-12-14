@@ -93,8 +93,9 @@ drawing color. Use a command's `color` option to make its color independent
 of other processes' calls to `set_color`. The RNG is shared with `math.random`
 in the same Lua state. Process properties, mailboxes, and animation clocks
 belong to individual processes. A graphic, animation definition, or sound
-can be shared. Each sound play has its own voice and volume, while a music
-handle controls its own stream.
+can be shared. A palette handle refers to shared mutable colors; clone it when
+processes need independent edits. Each sound play has its own voice and volume,
+while a music handle controls its own stream.
 
 Predicates return booleans. An ordinary query can return `nil` for a documented
 miss. Collection queries return a table, including an empty table for no

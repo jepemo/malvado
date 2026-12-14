@@ -266,7 +266,113 @@
 ---@field WINDOW_MODE_WINDOWED "windowed"
 ---@field WINDOW_MODE_BORDERLESS "borderless"
 ---@field WINDOW_MODE_FULLSCREEN "fullscreen"
+---@field rgb fun(r: integer, g: integer, b: integer): MvColorRGBA
+---@field rgba fun(r: integer, g: integer, b: integer, a: integer): MvColorRGBA
+---@field hsv fun(hue: number, saturation: number, value: number, alpha?: integer): MvColorRGBA
+---@field hsl fun(hue: number, saturation: number, lightness: number, alpha?: integer): MvColorRGBA
+---@field color_from_hex fun(text: string): MvColorRGBA
+---@field color_to_hex fun(color: MvColor): string
+---@field color_to_hsv fun(color: MvColor): number, number, number, integer
+---@field color_to_hsl fun(color: MvColor): number, number, number, integer
+---@field color_lerp fun(from: MvColor, to: MvColor, amount: number): MvColorRGBA
+---@field color_lighten fun(color: MvColor, amount: number): MvColorRGBA
+---@field color_darken fun(color: MvColor, amount: number): MvColorRGBA
+---@field color_grayscale fun(color: MvColor): MvColorRGBA
+---@field color_with_alpha fun(color: MvColor, alpha: integer): MvColorRGBA
+---@field palette_create fun(colors: MvColor[]): MvPalette
+---@field palette_size fun(palette: MvPalette): integer
+---@field palette_get fun(palette: MvPalette, index: integer): MvColorRGBA
+---@field palette_set fun(palette: MvPalette, index: integer, color: MvColor)
+---@field palette_colors fun(palette: MvPalette): MvColorRGBA[]
+---@field palette_clone fun(palette: MvPalette): MvPalette
+---@field palette_find fun(palette: MvPalette, color: MvColor): integer
+---@field palette_rotate fun(palette: MvPalette, options: MvPaletteRotateOptions)
+---@field color MvColorNamespace
+---@field palette MvPaletteNamespace
 local malvado = {}
+
+---@param r integer
+---@param g integer
+---@param b integer
+---@return MvColorRGBA
+function malvado.rgb(r, g, b) end
+---@param r integer
+---@param g integer
+---@param b integer
+---@param a integer
+---@return MvColorRGBA
+function malvado.rgba(r, g, b, a) end
+---@param hue number
+---@param saturation number
+---@param value number
+---@param alpha? integer
+---@return MvColorRGBA
+function malvado.hsv(hue, saturation, value, alpha) end
+---@param hue number
+---@param saturation number
+---@param lightness number
+---@param alpha? integer
+---@return MvColorRGBA
+function malvado.hsl(hue, saturation, lightness, alpha) end
+---@param text string
+---@return MvColorRGBA
+function malvado.color_from_hex(text) end
+---@param color MvColor
+---@return string
+function malvado.color_to_hex(color) end
+---@param color MvColor
+---@return number, number, number, integer
+function malvado.color_to_hsv(color) end
+---@param color MvColor
+---@return number, number, number, integer
+function malvado.color_to_hsl(color) end
+---@param from MvColor
+---@param to MvColor
+---@param amount number
+---@return MvColorRGBA
+function malvado.color_lerp(from, to, amount) end
+---@param color MvColor
+---@param amount number
+---@return MvColorRGBA
+function malvado.color_lighten(color, amount) end
+---@param color MvColor
+---@param amount number
+---@return MvColorRGBA
+function malvado.color_darken(color, amount) end
+---@param color MvColor
+---@return MvColorRGBA
+function malvado.color_grayscale(color) end
+---@param color MvColor
+---@param alpha integer
+---@return MvColorRGBA
+function malvado.color_with_alpha(color, alpha) end
+---@param colors MvColor[]
+---@return MvPalette
+function malvado.palette_create(colors) end
+---@param palette MvPalette
+---@return integer
+function malvado.palette_size(palette) end
+---@param palette MvPalette
+---@param index integer
+---@return MvColorRGBA
+function malvado.palette_get(palette, index) end
+---@param palette MvPalette
+---@param index integer
+---@param color MvColor
+function malvado.palette_set(palette, index, color) end
+---@param palette MvPalette
+---@return MvColorRGBA[]
+function malvado.palette_colors(palette) end
+---@param palette MvPalette
+---@return MvPalette
+function malvado.palette_clone(palette) end
+---@param palette MvPalette
+---@param color MvColor
+---@return integer
+function malvado.palette_find(palette, color) end
+---@param palette MvPalette
+---@param options MvPaletteRotateOptions
+function malvado.palette_rotate(palette, options) end
 
 ---@overload fun(path: string, format?: nil): string
 ---@overload fun(path: string, format: "json"): table|string|number|boolean|nil

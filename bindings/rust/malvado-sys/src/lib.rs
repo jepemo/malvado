@@ -554,6 +554,52 @@ pub struct MvColor {
     pub b: u8,
     pub a: u8,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorError {
+    Abi(&'static str),
+    InvalidArgument,
+    BufferTooSmall,
+    UnexpectedNative(c_int),
+}
+impl std::fmt::Display for ColorError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{self:?}")
+    }
+}
+impl std::error::Error for ColorError {}
+fn color_result<T>(result: c_int, value: T) -> Result<T, ColorError> {
+    match result {
+        MV_OK => Ok(value),
+        MV_INVALID_ARGUMENT => Err(ColorError::InvalidArgument),
+        MV_BUFFER_TOO_SMALL => Err(ColorError::BufferTooSmall),
+        other => Err(ColorError::UnexpectedNative(other)),
+    }
+}
+#[repr(C)]
+pub struct MvPalette {
+    _private: [u8; 0],
+}
+unsafe extern "C" {
+    pub fn mv_palette_create(
+        colors: *const MvColor,
+        count: usize,
+        out: *mut *mut MvPalette,
+    ) -> c_int;
+    pub fn mv_palette_retain(palette: *mut MvPalette) -> c_int;
+    pub fn mv_palette_release(palette: *mut MvPalette) -> c_int;
+    pub fn mv_palette_size(palette: *const MvPalette, out: *mut usize) -> c_int;
+    pub fn mv_palette_get(palette: *const MvPalette, index: usize, out: *mut MvColor) -> c_int;
+    pub fn mv_palette_set(palette: *mut MvPalette, index: usize, color: MvColor) -> c_int;
+    pub fn mv_palette_copy(palette: *const MvPalette, out: *mut MvColor, capacity: usize) -> c_int;
+    pub fn mv_palette_clone(palette: *const MvPalette, out: *mut *mut MvPalette) -> c_int;
+    pub fn mv_palette_find(palette: *const MvPalette, color: MvColor, out: *mut usize) -> c_int;
+    pub fn mv_palette_rotate(
+        palette: *mut MvPalette,
+        first: usize,
+        last: usize,
+        steps: i64,
+    ) -> c_int;
+}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MvProcessVisual {
@@ -569,6 +615,106 @@ impl MvColor {
     pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
         Self { r, g, b, a }
     }
+
+    pub fn hsv(hue: f64, saturation: f64, value: f64) -> Result<Self, ColorError> {
+        Self::hsva(hue, saturation, value, 255)
+    }
+    pub fn hsva(hue: f64, saturation: f64, value: f64, alpha: u8) -> Result<Self, ColorError> {
+        check_abi().map_err(ColorError::Abi)?;
+        let mut out = Self::default();
+        // SAFETY: native writes one initialized output and retains no pointers.
+        let result = unsafe { mv_color_hsv(hue, saturation, value, alpha as u32, &mut out) };
+        color_result(result, out)
+    }
+    pub fn hsl(hue: f64, saturation: f64, lightness: f64) -> Result<Self, ColorError> {
+        Self::hsla(hue, saturation, lightness, 255)
+    }
+    pub fn hsla(hue: f64, saturation: f64, lightness: f64, alpha: u8) -> Result<Self, ColorError> {
+        check_abi().map_err(ColorError::Abi)?;
+        let mut out = Self::default();
+        // SAFETY: native writes one initialized output and retains no pointers.
+        let result = unsafe { mv_color_hsl(hue, saturation, lightness, alpha as u32, &mut out) };
+        color_result(result, out)
+    }
+    pub fn to_hsv(self) -> Result<(f64, f64, f64, u8), ColorError> {
+        self.convert(false)
+    }
+    pub fn to_hsl(self) -> Result<(f64, f64, f64, u8), ColorError> {
+        self.convert(true)
+    }
+    fn convert(self, hsl: bool) -> Result<(f64, f64, f64, u8), ColorError> {
+        check_abi().map_err(ColorError::Abi)?;
+        let (mut h, mut s, mut v, mut a) = (0.0, 0.0, 0.0, 0);
+        // SAFETY: outputs are distinct and initialized.
+        let result = unsafe {
+            if hsl {
+                mv_color_to_hsl(self, &mut h, &mut s, &mut v, &mut a)
+            } else {
+                mv_color_to_hsv(self, &mut h, &mut s, &mut v, &mut a)
+            }
+        };
+        color_result(result, (h, s, v, a))
+    }
+    pub fn from_hex(text: &str) -> Result<Self, ColorError> {
+        check_abi().map_err(ColorError::Abi)?;
+        let mut out = Self::default();
+        // SAFETY: Rust string bytes remain valid for this call.
+        let result = unsafe { mv_color_from_hex(text.as_ptr().cast(), text.len(), &mut out) };
+        color_result(result, out)
+    }
+    pub fn to_hex(self) -> Result<String, ColorError> {
+        check_abi().map_err(ColorError::Abi)?;
+        let mut out = [0 as c_char; 10];
+        // SAFETY: output has room for the longest supported hex value and NUL.
+        let result = unsafe { mv_color_to_hex(self, out.as_mut_ptr(), out.len()) };
+        if result == MV_OK {
+            Ok(unsafe { CStr::from_ptr(out.as_ptr()) }
+                .to_string_lossy()
+                .into_owned())
+        } else {
+            color_result(result, String::new())
+        }
+    }
+    pub fn lerp(self, to: Self, amount: f64) -> Result<Self, ColorError> {
+        color_unary(self, |out| unsafe { mv_color_lerp(self, to, amount, out) })
+    }
+    pub fn lighten(self, amount: f64) -> Result<Self, ColorError> {
+        color_unary(self, |out| unsafe { mv_color_lighten(self, amount, out) })
+    }
+    pub fn darken(self, amount: f64) -> Result<Self, ColorError> {
+        color_unary(self, |out| unsafe { mv_color_darken(self, amount, out) })
+    }
+    pub fn grayscale(self) -> Result<Self, ColorError> {
+        check_abi().map_err(ColorError::Abi)?;
+        Ok(unsafe { mv_color_grayscale(self) })
+    }
+    pub fn with_alpha(self, alpha: u8) -> Result<Self, ColorError> {
+        color_unary(self, |out| unsafe {
+            mv_color_with_alpha(self, alpha as u32, out)
+        })
+    }
+}
+fn color_unary(
+    color: MvColor,
+    call: impl FnOnce(*mut MvColor) -> c_int,
+) -> Result<MvColor, ColorError> {
+    check_abi().map_err(ColorError::Abi)?;
+    let mut out = color;
+    let result = call(&mut out);
+    color_result(result, out)
+}
+unsafe extern "C" {
+    fn mv_color_hsv(h: f64, s: f64, v: f64, a: u32, out: *mut MvColor) -> c_int;
+    fn mv_color_hsl(h: f64, s: f64, l: f64, a: u32, out: *mut MvColor) -> c_int;
+    fn mv_color_to_hsv(c: MvColor, h: *mut f64, s: *mut f64, v: *mut f64, a: *mut u8) -> c_int;
+    fn mv_color_to_hsl(c: MvColor, h: *mut f64, s: *mut f64, l: *mut f64, a: *mut u8) -> c_int;
+    fn mv_color_from_hex(text: *const c_char, length: usize, out: *mut MvColor) -> c_int;
+    fn mv_color_to_hex(color: MvColor, out: *mut c_char, capacity: usize) -> c_int;
+    fn mv_color_lerp(from: MvColor, to: MvColor, amount: f64, out: *mut MvColor) -> c_int;
+    fn mv_color_lighten(color: MvColor, amount: f64, out: *mut MvColor) -> c_int;
+    fn mv_color_darken(color: MvColor, amount: f64, out: *mut MvColor) -> c_int;
+    fn mv_color_grayscale(color: MvColor) -> MvColor;
+    fn mv_color_with_alpha(color: MvColor, alpha: u32, out: *mut MvColor) -> c_int;
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]

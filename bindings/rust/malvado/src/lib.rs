@@ -68,6 +68,7 @@ pub mod graphic;
 #[cfg(feature = "graphics")]
 pub mod image;
 pub mod math;
+pub mod palette;
 mod resource;
 #[cfg(feature = "graphics")]
 mod runner;
@@ -79,6 +80,8 @@ pub use engine::{
     Blend, Game, GameInfo, Handle, LineageEntry, PointTarget, ProcessContext, Relation, Snapshot,
     SpawnOptions,
 };
+pub use malvado_sys::ColorError;
+pub use palette::Palette;
 pub use resource::Resource;
 pub use task::Frame;
 
@@ -205,7 +208,8 @@ pub mod prelude {
     #[cfg(feature = "graphics")]
     pub use crate::window::{Key, MouseButton, PadAxis, PadButton};
     pub use crate::{
-        Blend, DebugConfig, DebugPatch, Error, Game, Handle, ProcessContext, Signal, SpawnOptions,
+        Blend, ColorError, DebugConfig, DebugPatch, Error, Game, Handle, Palette, ProcessContext,
+        Signal, SpawnOptions,
         graphic::{BLACK, BLUE, CYAN, Color, GREEN, ORANGE, RED, WHITE, circle, rect},
     };
 }
@@ -215,6 +219,7 @@ pub mod prelude {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Abi(&'static str),
+    Color(ColorError),
     /// Static diagnostic from the native asset parser.
     Asset(&'static str),
     /// Failure from an initialized or requested platform service.
@@ -241,6 +246,11 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
+impl From<ColorError> for Error {
+    fn from(error: ColorError) -> Self {
+        Self::Color(error)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {

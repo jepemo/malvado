@@ -98,6 +98,22 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_rect_contains`
 - `mv_rect_overlaps`
 
+## [color.h](../../src/include/malvado/color.h)
+
+- `mv_color_darken`
+- `mv_color_from_hex`
+- `mv_color_grayscale`
+- `mv_color_hsl`
+- `mv_color_hsv`
+- `mv_color_lerp`
+- `mv_color_lighten`
+- `mv_color_rgb`
+- `mv_color_rgba`
+- `mv_color_to_hex`
+- `mv_color_to_hsl`
+- `mv_color_to_hsv`
+- `mv_color_with_alpha`
+
 ## [fpg.h](../../src/include/malvado/fpg.h)
 
 - `mv_fpg_at`
@@ -239,6 +255,19 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_set_assets_dir`
 - `mv_version_string`
 - `mv_wrap`
+
+## [palette.h](../../src/include/malvado/palette.h)
+
+- `mv_palette_clone`
+- `mv_palette_copy`
+- `mv_palette_create`
+- `mv_palette_find`
+- `mv_palette_get`
+- `mv_palette_release`
+- `mv_palette_retain`
+- `mv_palette_rotate`
+- `mv_palette_set`
+- `mv_palette_size`
 
 ## [platform.h](../../src/include/malvado/platform.h)
 

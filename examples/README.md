@@ -11,6 +11,11 @@ process scheduling, image loading, and window resizing.
 Visual lessons: [process visual properties](visual-properties/README.md) and
 [process-owned particle effects](visual-particles/README.md).
 
+Color lessons: [Color Playground](color-playground/README.md),
+[Palette Editor](palette-editor/README.md), and
+[Palette Cycling](palette-cycling/README.md). These Lua examples are standalone
+lessons and are not yet part of the selected aligned C/Lua/Rust catalog.
+
 The directory migration is planned, not complete. Current entry points include:
 
 - [C processes and its Lua counterpart](c/processes/README.md).

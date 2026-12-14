@@ -8,7 +8,19 @@ const optionality = (args) => args.map((arg) => arg.endsWith('?')).join(',');
 function signature(line, key) {
   const call = typeof line === 'string' && callPattern.exec(line);
   if (!call) throw new Error(`Invalid Lua signature for ${key}: ${line}`);
-  return [call[1], call[2] ? call[2].split(',').map((part) => part.trim()) : []];
+  const args = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < call[2].length; index++) {
+    if (call[2][index] === '{') depth++;
+    else if (call[2][index] === '}') depth--;
+    else if (call[2][index] === ',' && depth === 0) {
+      args.push(call[2].slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  if (call[2].trim()) args.push(call[2].slice(start).trim());
+  return [call[1], args];
 }
 
 export function checkLuaReference(entries, content, publicForms, methods) {

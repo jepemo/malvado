@@ -91,6 +91,9 @@ const examples = {
   ].map((name) => [`reference-${name}`, {
     directory: 'examples/lua-reference/', source: `${name}.lua`,
   }])),
+  ...Object.fromEntries(['color-playground', 'palette-editor', 'palette-cycling'].map((name) => [
+    `reference-${name}`, { directory: `examples/${name}/`, source: 'main.lua' },
+  ])),
   ...Object.fromEntries(['fpg-metadata', 'fpg-image'].map((name) => [`reference-${name}`, {
     directory: 'examples/lua-reference/',
     source: `${name}.lua`,

@@ -4,6 +4,7 @@ import textAudio from './lua-reference/text-audio.mjs';
 import spatial from './lua-reference/spatial.mjs';
 import fpg from './lua-reference/fpg.mjs';
 import platformModule from './lua-reference/platform-module.mjs';
+import colors from './lua-reference/colors.mjs';
 
 // Entry keys use the stable <family>/<function> routes. See the
 // function reference in docs/development/documentation-templates.md.
@@ -14,4 +15,5 @@ export default {
   ...spatial,
   ...fpg,
   ...platformModule,
+  ...colors,
 };

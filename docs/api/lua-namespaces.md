@@ -14,6 +14,32 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 
 | Function | Purpose | Contract and examples |
 | --- | --- | --- |
+| `mv.color.rgb` | Construct an RGB color | [color API](color.md) |
+| `mv.color.rgba` | Construct an RGBA color | [color API](color.md) |
+| `mv.color.hsv` | Construct an HSV color | [color API](color.md) |
+| `mv.color.hsl` | Construct an HSL color | [color API](color.md) |
+| `mv.color.from_hex` | Parse a hexadecimal color | [color API](color.md) |
+| `mv.color.to_hex` | Format a hexadecimal color | [color API](color.md) |
+| `mv.color.to_hsv` | Convert a color to HSV | [color API](color.md) |
+| `mv.color.to_hsl` | Convert a color to HSL | [color API](color.md) |
+| `mv.color.lerp` | Interpolate colors | [color API](color.md) |
+| `mv.color.lighten` | Lighten a color | [color API](color.md) |
+| `mv.color.darken` | Darken a color | [color API](color.md) |
+| `mv.color.grayscale` | Convert a color to grayscale | [color API](color.md) |
+| `mv.color.with_alpha` | Replace alpha | [color API](color.md) |
+| `mv.palette.create` | Create a palette | [palette API](palette.md) |
+| `mv.palette.size` | Read palette size | [palette API](palette.md) |
+| `mv.palette.get` | Read a palette entry | [palette API](palette.md) |
+| `mv.palette.set` | Replace a palette entry | [palette API](palette.md) |
+| `mv.palette.colors` | Copy palette entries | [palette API](palette.md) |
+| `mv.palette.clone` | Clone a palette | [palette API](palette.md) |
+| `mv.palette.find` | Find a palette entry | [palette API](palette.md) |
+| `mv.palette.rotate` | Rotate palette entries | [palette API](palette.md) |
+| `mv.rgb`, `mv.rgba`, `mv.hsv`, `mv.hsl` | Construct colors | [color API](color.md) |
+| `mv.color_from_hex`, `mv.color_to_hex` | Parse and format hex | [color API](color.md) |
+| `mv.color_to_hsv`, `mv.color_to_hsl` | Convert colors | [color API](color.md) |
+| `mv.color_lerp`, `mv.color_lighten`, `mv.color_darken`, `mv.color_grayscale`, `mv.color_with_alpha` | Adjust colors | [color API](color.md) |
+| `mv.palette_create`, `mv.palette_size`, `mv.palette_get`, `mv.palette_set`, `mv.palette_colors`, `mv.palette_clone`, `mv.palette_find`, `mv.palette_rotate` | Manage color palettes | [palette API](palette.md) |
 | `mv.process.define` | Define a process | [processes](lua-processes.md) and [collision](collision.md) |
 | `mv.process.spawn` | Start a process | [processes](lua-processes.md) and [collision](collision.md) |
 | `mv.process.find` | Find processes by type | [processes](lua-processes.md) and [collision](collision.md) |

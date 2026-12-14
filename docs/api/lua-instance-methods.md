@@ -159,6 +159,20 @@ requirements.
 
 ## Other operations
 
+Palette handles provide method syntax for each operation on an existing
+palette. Constructors remain procedural. Palette indexes are zero-based;
+`palette_colors` returns a separate table.
+
+| Instance method | Explicit procedural call |
+| --- | --- |
+| `palette:size()` | `palette_size(palette)` |
+| `palette:get(index)` | `palette_get(palette, index)` |
+| `palette:set(index, color)` | `palette_set(palette, index, color)` |
+| `palette:colors()` | `palette_colors(palette)` |
+| `palette:clone()` | `palette_clone(palette)` |
+| `palette:find(color)` | `palette_find(palette, color)` |
+| `palette:rotate({first = integer, last = integer, steps = integer?})` | `palette_rotate(palette, {first = integer, last = integer, steps = integer?})` |
+
 Use `mv.collision.overlap(a, b, options)` to test geometric shapes. That form
 keeps the two operands and their named `a` and `b` transforms together. Use
 `get_priority(handle)` and `status(handle)` for procedural process reads, or

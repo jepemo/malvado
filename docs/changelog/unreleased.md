@@ -28,3 +28,9 @@
   handle accesses. The `effects` name remains available for custom data.
   In exhaustive Rust `SpawnOptions` literals, set the three new fields or add
   `..SpawnOptions::default()`.
+# Color palettes
+
+- Added color conversion and adjustment operations, plus owned mutable palettes
+  with copy, search, clone, and inclusive rotation support in the native, Lua,
+  and Rust APIs. See the [color](../api/color.md) and
+  [palette](../api/palette.md) references.

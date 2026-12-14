@@ -349,3 +349,7 @@ All promoted work needs C/Lua/Rust behavior where applicable, lifecycle/resource
 checks and relevant supported-platform automation. Later effects, shader reload
 and spatial attachment inspectors consume these foundations; they do not block
 basic process editing or flat scenes.
+
+Palette asset reload and indexed-image editing are future consumers, not current
+E2 behavior. See the [dynamic palettes proposal](../dynamic-palettes.md) for
+format validation, last-good replacement, and palette sharing questions.
