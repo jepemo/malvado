@@ -27,6 +27,18 @@
 #include <assert.h>
 #include <stdlib.h>
 
+static int sample_canvas;
+
+static Image read_style_pixels(void)
+{
+    mv_window_flush();
+    if (!sample_canvas) return LoadImageFromScreen();
+    /* Read the bound game framebuffer without ending the frame. Some checks
+     * draw again after a sample to verify caller clip and scroll state. */
+    assert(rlGetActiveFramebuffer() != 0);
+    return (Image){rlReadScreenPixels(64, 64), 64, 64, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+}
+
 static MvStepResult step(MvContext *ctx, MvProcessId id, void *user)
 {
     (void)ctx;
@@ -45,11 +57,10 @@ static void pixel(int x, int y, int r, int g)
 }
 static Color pixel_color(int x, int y)
 {
-    mv_window_flush();
-    Image image = LoadImageFromScreen();
+    Image image = read_style_pixels();
     assert(image.data);
-    Color color = GetImageColor(image, x * image.width / GetScreenWidth(),
-                                y * image.height / GetScreenHeight());
+    Color color = GetImageColor(image, sample_canvas ? x : x * image.width / GetScreenWidth(),
+                                sample_canvas ? y : y * image.height / GetScreenHeight());
     UnloadImage(image);
     return color;
 }
@@ -61,10 +72,10 @@ static void assert_rgb(Color actual, int r, int g, int b)
 }
 static void assert_red_text(int x, int y, int width, int height)
 {
-    mv_window_flush();
-    Image image = LoadImageFromScreen();
+    Image image = read_style_pixels();
     assert(image.data);
-    int sx = image.width / GetScreenWidth(), sy = image.height / GetScreenHeight();
+    int sx = sample_canvas ? 1 : image.width / GetScreenWidth();
+    int sy = sample_canvas ? 1 : image.height / GetScreenHeight();
     int found = 0;
     for (int py = y * sy; py < (y + height) * sy; ++py) {
         for (int px = x * sx; px < (x + width) * sx; ++px) {
@@ -393,7 +404,13 @@ static void process_visual_draw_checks(void)
             mv_window_end();
             mv_window_close();
             malvado_test_multiply_shader_failure(0);
-            assert(mv_window_open(64, 64, "Multiply shader recovery"));
+            if (sample_canvas) {
+                const MvWindowOptions window = {128, 128, "Canvas shader recovery", MV_WINDOW_MODE_WINDOWED};
+                const MvGameResolution game = {64, 64, MV_SCALE_INTEGER};
+                assert(mv_window_open_game(&window, &game));
+            } else {
+                assert(mv_window_open(64, 64, "Multiply shader recovery"));
+            }
             mv_window_begin((MvColor){40, 80, 120, 255});
             assert(mv_window_draw_process_graphics(ctx));
             assert(malvado_test_multiply_shader_attempts() == 1);
@@ -631,5 +648,13 @@ int main(void)
     debug_overlay_checks();
     process_visual_draw_checks();
     mv_window_close();
+#ifdef MALVADO_TEST_VIRTUAL_RESOLUTION
+    const MvWindowOptions window = {128, 128, "Native process graphics on a canvas", MV_WINDOW_MODE_WINDOWED};
+    const MvGameResolution game = {64, 64, MV_SCALE_INTEGER};
+    assert(mv_window_open_game(&window, &game));
+    sample_canvas = 1;
+    process_visual_draw_checks();
+    mv_window_close();
+#endif
     return 0;
 }

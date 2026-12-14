@@ -42,6 +42,21 @@ assert(type(mv.window.set_mode) == "function" and type(mv.window.mode) == "funct
   type(mv.window.set_title) == "function" and type(mv.window.size) == "function" and
   type(mv.window.set_size) == "function")
 assert(not pcall(mv.start, init, {window_mode = mv.WINDOW_MODE_BORDERLESS}))
+if os.getenv("MALVADO_TEST_ANDROID") == "1" then
+  local ok, message = pcall(mv.start, init, {
+    width = 320, height = 240, game_width = 160, game_height = 120,
+  })
+  assert(not ok and message:find("virtual game resolution is not supported on Android", 1, true), message)
+  mv.start(function()
+    local width, height = mv.window_size()
+    assert(width == 320 and height == 240)
+    width, height = mv.game_size()
+    assert(width == 320 and height == 240)
+  end, {width = 320, height = 240})
+  expect_size(320, 240)
+  expect_game_size(320, 240)
+  return
+end
 local function unexpected_init() error("unexpected initializer") end
 for _, value in ipairs({false, "30", 30.5, -1, 61}) do
   local ok, err = pcall(mv.start, unexpected_init, {fps = value})

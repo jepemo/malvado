@@ -1069,7 +1069,8 @@ endif()
 add_test(NAME lua_colors COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/colors.lua)
 set_tests_properties(lua_colors PROPERTIES TIMEOUT 15)
 add_test(NAME lua_start_options COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/start_options.lua)
-set_tests_properties(lua_start_options PROPERTIES TIMEOUT 15)
+set_tests_properties(lua_start_options PROPERTIES TIMEOUT 15
+  ENVIRONMENT "MALVADO_TEST_ANDROID=$<BOOL:${ANDROID}>")
 add_test(NAME lua_startup_debug_declared COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_debug_declared.lua)
 set_tests_properties(lua_startup_debug_declared PROPERTIES TIMEOUT 15)
 add_test(NAME lua_controllers COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/controllers.lua)
@@ -1184,6 +1185,9 @@ add_test(NAME lua_namespace_inventory COMMAND malvado-run --headless ${CMAKE_CUR
 set_tests_properties(lua_namespace_inventory PROPERTIES TIMEOUT 15
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
   ENVIRONMENT "MALVADO_INVENTORY_ASSETS=$<BOOL:${MALVADO_BUILD_ASSETS}>")
+add_test(NAME lua_platform_aliases COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_platform_aliases.lua)
+set_tests_properties(lua_platform_aliases PROPERTIES TIMEOUT 15
+  ENVIRONMENT "MALVADO_TEST_ANDROID=$<BOOL:${ANDROID}>")
 add_test(NAME lua_module_inventory COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_module_inventory.lua)
 set_tests_properties(lua_module_inventory PROPERTIES TIMEOUT 15
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
@@ -1557,6 +1561,9 @@ if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
   set_tests_properties(visual_native_lua_commands PROPERTIES TIMEOUT 15 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
   add_executable(process-graphics-draw-test tests/process_graphics_draw.c)
   target_link_libraries(process-graphics-draw-test PRIVATE malvado_core malvado_platform_raylib)
+  if(MALVADO_DESKTOP_GLFW)
+    target_compile_definitions(process-graphics-draw-test PRIVATE MALVADO_TEST_VIRTUAL_RESOLUTION)
+  endif()
   add_test(NAME visual_process_graphics_draw COMMAND process-graphics-draw-test)
   set_tests_properties(visual_process_graphics_draw PROPERTIES TIMEOUT 15)
   if(MALVADO_BUILD_ASSETS)

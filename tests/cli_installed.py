@@ -1423,21 +1423,44 @@ def check_graphical_cli_modes(cli, work, env):
     marker = work / "graphical mode events"
     heartbeat = work / "graphical mode heartbeat"
     output = work / "graphical mode watch.log"
+    room = project / "room.json"
     mode_env = dict(env, WINDOW_MODE_EVENTS=str(marker), WINDOW_MODE_HEARTBEAT=str(heartbeat))
+    write(room, '{"name":"Forest","x":24,"y":40}')
 
-    write(manifest, '''\
+    def settings(width):
+        return f'''\
 schema_version = 1
 [project]
 language = "lua"
 entry = "main.lua"
 [window]
 mode = "fullscreen"
-width = 320
-''')
+width = {width}
+[game]
+width = 80
+height = 60
+'''
+
+    room_process = '''\
+local mv = require("malvado")
+local room = assert(mv.asset_read("room.json", "json"))
+assert(room.name == "Forest" and room.y == 40)
+local palette = mv.palette.create({mv.color.rgb(128, 64, 32)})
+local actor = mv.process(function(self)
+    assert(self.alpha == 0.5 and self.tint[1] == 128)
+    mv.set_color(palette:get(0))
+    mv.draw_rect {x = room.x, y = room.y, width = 4, height = 4}
+    mv.frame()
+end)
+local function draw_room()
+    local w, h = mv.game.size()
+    assert(w == 80 and h == 60)
+    actor {alpha = 0.5, tint = palette:get(0), blend = "add"}
+end
+'''
 
     def script(label, width):
-        return f'''\
-local mv = require("malvado")
+        return room_process + f'''\
 local game = mv.process(function()
     while true do
         local pulse = assert(io.open(os.getenv("WINDOW_MODE_HEARTBEAT"), "a"))
@@ -1449,13 +1472,25 @@ end)
 mv.start(function()
     assert(mv.window_mode() == mv.WINDOW_MODE_WINDOWED)
     assert(mv.window_size() == {width})
+    draw_room()
     local file = assert(io.open(os.getenv("WINDOW_MODE_EVENTS"), "a"))
-    file:write("{label}\\n")
+    file:write("{label}:" .. room.x .. "\\n")
     file:close()
     game()
 end)
 '''
 
+    write(manifest, settings(320))
+    write(entry, room_process + '''\
+return { init = function()
+    assert(mv.window_mode() == mv.WINDOW_MODE_WINDOWED)
+    draw_room()
+    print("room-ready:" .. room.x)
+end }
+''')
+    ordinary = run(cli, "run", "--windowed", project, cwd=work, env=env)
+    if "room-ready:24" not in ordinary.stdout:
+        raise RuntimeError(f"Ordinary launch did not read the room: {ordinary.stdout}")
     write(entry, script("watch-started", 320))
     with output.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
@@ -1474,25 +1509,20 @@ end)
         raise RuntimeError(f"Timed out waiting for {text!r}: {output.read_text(errors='replace')}")
 
     try:
-        wait_text(marker, "watch-started\n")
+        wait_text(marker, "watch-started:24\n")
         # A malformed manifest must leave the current graphical generation alive.
         write(manifest, "schema_version = [")
         wait_text(output, "Keeping current game")
         previous = heartbeat.stat().st_size
         wait_text(heartbeat, "." * (previous + 2))
-        if marker.read_text(encoding="utf-8") != "watch-started\n":
+        if marker.read_text(encoding="utf-8") != "watch-started:24\n":
             raise RuntimeError("Invalid manifest restarted the graphical game")
-        write(manifest, '''\
-schema_version = 1
-[project]
-language = "lua"
-entry = "main.lua"
-[window]
-mode = "fullscreen"
-width = 480
-''')
+        write(manifest, settings(480))
         write(entry, script("watch-recovered", 480))
-        wait_text(marker, "watch-recovered\n")
+        wait_text(marker, "watch-recovered:24\n")
+        # A JSON room edit is an asset-only change and must restart the game.
+        write(room, '{"name":"Forest","x":32,"y":40,"revision":2}')
+        wait_text(marker, "watch-recovered:32\n")
     finally:
         if process.poll() is None:
             process.send_signal(signal.SIGINT)
@@ -1504,20 +1534,21 @@ width = 480
 
     # Export embeds authored mode. Relocation must not depend on the authoring
     # manifest or an authoring CLI override.
-    write(entry, '''\
-local mv = require("malvado")
+    write(entry, room_process + '''\
 return { init = function()
     assert(mv.window_mode() == mv.WINDOW_MODE_FULLSCREEN)
-    print("authored-fullscreen")
+    draw_room()
+    print("authored-fullscreen:" .. room.x)
 end }
 ''')
     export = work / "graphical mode export"
     run(cli, "export", export, cwd=project, env=env)
     startup = (export / ".malvado-runtime").read_text(encoding="utf-8")
-    if startup.splitlines()[-1] != "v1;w=480;m=fullscreen":
+    if startup.splitlines()[-1] != "v1;w=480;m=fullscreen;q=80,60,i":
         raise RuntimeError(f"Desktop export did not embed authored fullscreen mode: {startup!r}")
     relocated = work / "relocated graphical mode export"
     export.rename(relocated)
+    shutil.rmtree(project)
     if (relocated / "malvado.toml").exists():
         raise RuntimeError("Desktop export included the authoring manifest")
     player = relocated / ("game.exe" if os.name == "nt" else "game")
@@ -1529,7 +1560,7 @@ end }
             child.kill()
             child.communicate()
             raise RuntimeError("Relocated graphical export did not exit")
-    if child.returncode != 0 or "authored-fullscreen" not in stdout:
+    if child.returncode != 0 or "authored-fullscreen:32" not in stdout:
         raise RuntimeError(f"Relocated export did not use authored fullscreen mode: {stdout}{stderr}")
 
 

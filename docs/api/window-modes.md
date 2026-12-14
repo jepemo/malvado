@@ -48,16 +48,20 @@ A game can render at a fixed logical size and scale that image into its window.
 For example, set `game_width = 320`, `game_height = 180`, and optionally
 `scale_mode = "fit"` in Lua startup options. These direct option keys are
 different from the manifest schema, which uses `[game] width`, `height`, and
-`scale_mode`. `"integer"` is the default. Use `mv.game_size()` for the drawing
-size and `mv.window_size()` for the window size in logical pixels.
+`scale_mode`. `"integer"` is the default. Use `mv.game_size()` or
+`mv.game.size()` for the drawing size. Use `mv.window.size()` or
+`mv.window_size()` for the window size in logical units. The drawable
+framebuffer is measured separately in physical pixels and can be larger on a
+HiDPI display. Scaling and bars are computed in drawable pixels.
 
-`mv.window_to_game(x, y)` converts explicit window-relative coordinates into game
-coordinates. It returns two values, or `nil` in the bars or outside the window.
+`mv.window_to_game(x, y)` and `mv.window.to_game(x, y)` convert explicit
+window-relative coordinates into game coordinates. They are the same function.
+Each returns two values, or `nil` in the bars or outside the window.
 With no configured game resolution, points inside the window are unchanged.
 For mouse input, sample the pointer directly to keep its fractional position:
 
 ```lua
-local pointer_x, pointer_y = mv.mouse_game_position()
+local pointer_x, pointer_y = mv.input.mouse_game_position()
 ```
 
 `mouse_game_position()` reads and converts the current pointer in one call. It
@@ -65,7 +69,8 @@ returns `nil` when the pointer is in the bars or unavailable. The physical
 `mouse_position()` values remain unchanged. Calculate movement by
 subtracting successive successfully converted positions from the same
 presentation transform; there is no separate scaled mouse-delta API. Scaling is
-available on desktop GLFW only. An explicit request on Android is unsupported.
+available on desktop GLFW only. Android rejects an explicit game resolution,
+including in headless mode.
 Malvado does not enable HiDPI when it opens a virtual canvas. It honors HiDPI
 flags that a native host sets in raylib before it opens the window.
 Wayland does not support window mode transitions. Use windowed mode there.

@@ -85,6 +85,7 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.debug.stats` | Copy runtime and platform metrics | [runtime diagnostics](process-inventory.md), [platform diagnostics](platform-inventory.md) |
 | `mv.game.info` | Copy project identity before startup | [project identity](lua-processes.md#project-identity) |
 | `mv.game.args` | Copy command-line arguments passed to this game | [game arguments](lua-processes.md#read-game-arguments) |
+| `mv.game.size` | Read the game canvas size | [platform API](window-modes.md#logical-game-resolution) |
 | `mv.debug.set` | Set selected visual debug layers | [runtime diagnostics](diagnostics.md#visual-debug-layers) |
 | `mv.debug.config` | Copy the selected visual debug layers | [runtime diagnostics](diagnostics.md#visual-debug-layers) |
 | `mv.input.key_pressed` | Check a press in the current tick | [keyboard](keyboard.md) |
@@ -114,6 +115,7 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.window.set_title` | Set the live window title | [window modes](window-modes.md) |
 | `mv.window.size` | Read the live window size | [window modes](window-modes.md) |
 | `mv.window.set_size` | Request a live window size | [window modes](window-modes.md) |
+| `mv.window.to_game` | Convert window coordinates to game coordinates | [window modes](window-modes.md#logical-game-resolution) |
 | `mv.collision.circle` | Create a circle shape from a table with `radius` and optional offsets | [collision](collision.md) |
 | `mv.collision.rect` | Create a rectangle shape from a table with `width`, `height`, and optional offsets | [collision](collision.md) |
 | `mv.collision.overlap` | Test two shapes with optional transforms in `options.a` and `options.b` | [collision](collision.md) |

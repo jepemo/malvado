@@ -310,4 +310,14 @@ for (const [name, flat, signature] of [
   };
 }
 
+reference['game/size'] = {
+  ...reference['platform/game_size'],
+  signatures: ['mv.game.size()'],
+};
+
+reference['window/to_game'] = {
+  ...reference['platform/window_to_game'],
+  signatures: ['mv.window.to_game(x, y)'],
+};
+
 export default reference;
