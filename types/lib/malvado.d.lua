@@ -281,9 +281,9 @@
 ---@field color_with_alpha fun(color: MvColor, alpha: integer): MvColorRGBA
 ---@field palette_create fun(colors: MvColor[]): MvPalette
 ---@field palette_size fun(palette: MvPalette): integer
----@field palette_get fun(palette: MvPalette, index: integer): MvPaletteColor
+---@field palette_get fun(palette: MvPalette, index: integer): MvColorRGBA
 ---@field palette_set fun(palette: MvPalette, index: integer, color: MvColor)
----@field palette_colors fun(palette: MvPalette): MvPaletteColor[]
+---@field palette_colors fun(palette: MvPalette): MvColorRGBA[]
 ---@field palette_clone fun(palette: MvPalette): MvPalette
 ---@field palette_find fun(palette: MvPalette, color: MvColor): integer
 ---@field palette_rotate fun(palette: MvPalette, options: MvPaletteRotateOptions)
@@ -354,14 +354,14 @@ function malvado.palette_create(colors) end
 function malvado.palette_size(palette) end
 ---@param palette MvPalette
 ---@param index integer
----@return MvPaletteColor
+---@return MvColorRGBA
 function malvado.palette_get(palette, index) end
 ---@param palette MvPalette
 ---@param index integer
 ---@param color MvColor
 function malvado.palette_set(palette, index, color) end
 ---@param palette MvPalette
----@return MvPaletteColor[]
+---@return MvColorRGBA[]
 function malvado.palette_colors(palette) end
 ---@param palette MvPalette
 ---@return MvPalette

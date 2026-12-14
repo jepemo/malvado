@@ -363,9 +363,19 @@ local mv = require("malvado")
 local color = mv.rgb(10, 20, 30)
 color[1] = 12
 color[4] = 90
-local channel: integer = color[1]
+---@type integer
+local channel = color[1]
 local palette = mv.palette_create({color, mv.colors.WHITE})
-local index: integer = mv.palette_find(palette, color)
+---@type integer
+local index = mv.palette_find(palette, color)
+local entry = palette:get(0)
+entry[1] = channel
+local snapshot = palette:colors()
+snapshot[1][4] = 90
+mv.palette_get(palette, index)[4] = 90
+mv.palette_colors(palette)[1][1] = channel
+mv.palette.get(palette, index)[4] = 90
+mv.palette.colors(palette)[1][1] = channel
 palette:rotate({first = 0, last = 1, steps = -1})
 mv.palette_rotate(palette, {first = 0, last = 1})
 """
@@ -529,7 +539,9 @@ def main():
             '---@type MvPaletteRotateOptions\n'
             'local options = {first = 0, last = 1}\n'
             'options.invalid = true\n'
-            'palette:rotate({first = 0, last = 1, steps = "one"})\n',
+            'palette:rotate({first = 0, last = 1, steps = "one"})\n'
+            'print(palette:get(0).r)\n'
+            'print(palette:colors()[1].r)\n',
             encoding="utf-8")
         output = diagnose_project(project, "mv.", failures)
         if diagnose(output, "colors.lua"):
@@ -538,6 +550,10 @@ def main():
         for line in (3, 6, 7):
             if line not in bad_colors:
                 failures.append(f"namespaced project: invalid palette rotation on line {line} was not reported")
+        for line in (8, 9):
+            if not any(number == line and "Undefined field `r`" in message
+                       for number, message in diagnose(output, "bad-colors.lua")):
+                failures.append(f"namespaced project: named channel on line {line} was not rejected")
         bad_fields = {line for line, _ in diagnose(output, "bad-process-fields.lua")}
         for line in range(5, 9):
             if line not in bad_fields:

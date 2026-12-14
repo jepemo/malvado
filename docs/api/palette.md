@@ -37,6 +37,10 @@ distance, ignores alpha, always returns an index, and resolves equal distances
 to the lowest index. Invalid options and out-of-range indexes raise errors
 before changing the palette.
 
+Process instances share the same palette handle when it comes from their
+[defaults](lua-processes.md#default-fields). Use `palette:clone()` when each
+instance needs its own mutable palette.
+
 The named colors in `mv.colors` and their global-import forms share the same
 read-only native values. Palette values and color operations do not require a
 graphics context. A palette may be created and used headlessly. Its Lua handle

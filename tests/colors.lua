@@ -62,22 +62,39 @@ local function check_fade(color, expected)
   assert_rgba(mv.fade_color(), expected)
 end
 
-local prestart_colors = {mv.rgb(0, 0, 0), mv.rgb(2, 0, 0), mv.rgb(20, 0, 0), mv.rgb(30, 0, 0)}
+local prestart_colors = {mv.rgba(0, 0, 0, 0), mv.rgba(2, 0, 0, 10),
+  mv.rgba(20, 0, 0, 20), mv.rgba(30, 0, 0, 30)}
 local prestart_palette = mv.palette_create(prestart_colors)
-prestart_colors[1] = mv.colors.WHITE
-assert(prestart_palette:get(0)[1] == 0)
+prestart_colors[1][1] = 255
+local entry = prestart_palette:get(0)
+entry[4] = 255
+local snapshot = prestart_palette:colors()
+snapshot[1][2] = 255
+assert_rgba(prestart_palette:get(0), {0, 0, 0, 0})
 assert(prestart_palette:find(mv.rgb(1, 0, 0)) == 0)
 local unchanged = prestart_palette:colors()
 assert(not pcall(mv.palette_rotate, prestart_palette, {first = 0, last = 4, steps = 1}))
 assert(prestart_palette:colors()[1][1] == unchanged[1][1])
 prestart_palette:rotate {first = 1, last = 3, steps = math.mininteger}
-assert(prestart_palette:get(0)[1] == 0 and prestart_palette:get(1)[1] == 30)
+assert_rgba(prestart_palette:get(0), {0, 0, 0, 0})
+assert_rgba(prestart_palette:get(1), {30, 0, 0, 30})
+assert_rgba(prestart_palette:get(2), {2, 0, 0, 10})
+assert_rgba(prestart_palette:get(3), {20, 0, 0, 20})
 local prestart_clone = prestart_palette:clone()
 prestart_palette:set(1, mv.colors.WHITE)
 assert(prestart_clone:get(1)[1] == 30)
 prestart_clone = nil
 collectgarbage("collect")
 assert(prestart_palette:size() == 4)
+
+local full_palette_colors = {}
+for i = 0, 255 do full_palette_colors[i + 1] = mv.rgba(i, 0, 255 - i, i) end
+local full_palette = mv.palette_create(full_palette_colors)
+assert(full_palette:size() == 256)
+assert_rgba(full_palette:get(255), {255, 0, 0, 255})
+assert(not pcall(full_palette.get, full_palette, 256))
+full_palette_colors[257] = mv.colors.WHITE
+assert(not pcall(mv.palette_create, full_palette_colors))
 
 local task = mv.process(function()
   local font = mv.font {size = 20}

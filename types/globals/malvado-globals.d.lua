@@ -971,14 +971,14 @@ function palette_create(colors) end
 function palette_size(palette) end
 ---@param palette MvPalette
 ---@param index integer
----@return MvPaletteColor
+---@return MvColorRGBA
 function palette_get(palette, index) end
 ---@param palette MvPalette
 ---@param index integer
 ---@param color MvColor
 function palette_set(palette, index, color) end
 ---@param palette MvPalette
----@return MvPaletteColor[]
+---@return MvColorRGBA[]
 function palette_colors(palette) end
 ---@param palette MvPalette
 ---@return MvPalette

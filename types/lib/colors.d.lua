@@ -34,9 +34,9 @@
 
 ---@class MvPalette
 ---@field size fun(self: MvPalette):integer
----@field get fun(self: MvPalette, index: integer):MvPaletteColor Zero-based index.
+---@field get fun(self: MvPalette, index: integer):MvColorRGBA Zero-based index.
 ---@field set fun(self: MvPalette, index: integer, color: MvColor)
----@field colors fun(self: MvPalette):MvPaletteColor[] Copied array; Lua array slots are one-based.
+---@field colors fun(self: MvPalette):MvColorRGBA[] Copied array; Lua array slots are one-based.
 ---@field clone fun(self: MvPalette):MvPalette Independent deep copy.
 ---@field find fun(self: MvPalette, color: MvColor):integer Zero-based nearest RGB index; alpha ignored; ties choose the lowest index.
 ---@field rotate fun(self: MvPalette, options: MvPaletteRotateOptions) Inclusive zero-based range.
@@ -59,9 +59,9 @@
 ---@class MvPaletteNamespace
 ---@field create fun(colors: MvColor[]): MvPalette
 ---@field size fun(palette: MvPalette): integer
----@field get fun(palette: MvPalette, index: integer): MvPaletteColor
+---@field get fun(palette: MvPalette, index: integer): MvColorRGBA
 ---@field set fun(palette: MvPalette, index: integer, color: MvColor)
----@field colors fun(palette: MvPalette): MvPaletteColor[]
+---@field colors fun(palette: MvPalette): MvColorRGBA[]
 ---@field clone fun(palette: MvPalette): MvPalette
 ---@field find fun(palette: MvPalette, color: MvColor): integer
 ---@field rotate fun(palette: MvPalette, options: MvPaletteRotateOptions)
@@ -135,14 +135,14 @@ function palette_create(colors) end
 function palette_size(palette) end
 ---@param palette MvPalette
 ---@param index integer Zero-based.
----@return MvPaletteColor
+---@return MvColorRGBA
 function palette_get(palette, index) end
 ---@param palette MvPalette
 ---@param index integer Zero-based.
 ---@param color MvColor
 function palette_set(palette, index, color) end
 ---@param palette MvPalette
----@return MvPaletteColor[] Copy; table slots are one-based.
+---@return MvColorRGBA[] Copy; table slots are one-based.
 function palette_colors(palette) end
 ---@param palette MvPalette
 ---@return MvPalette
