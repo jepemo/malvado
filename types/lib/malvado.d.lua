@@ -230,6 +230,7 @@
 ---@field set_title fun(title: string)
 ---@field size fun():integer, integer
 ---@field set_size fun(width: integer, height: integer)
+---@field to_game fun(x: number, y: number):number|nil, number|nil Convert window coordinates to game coordinates.
 ---@alias MvWindowMode "windowed"|"borderless"|"fullscreen"
 ---@alias MvScaleMode "integer"|"fit"
 
@@ -600,6 +601,7 @@ function malvado.game_info() end
 ---@class MvGameNamespace
 ---@field info fun():MvGameInfo Return a fresh copy of the managed project identity.
 ---@field args fun():string[] Return a fresh copy of this game's command-line arguments.
+---@field size fun():integer, integer Read the configured game canvas size. Requires startup; returns the virtual size in headless mode.
 ---@type MvGameNamespace
 malvado.game = {}
 

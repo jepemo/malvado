@@ -15,6 +15,12 @@ assert(has_assets or asset_option == "0")
 assert((mv.fpg ~= nil) == has_assets, "FPG namespace does not match the asset build")
 assert((mv.graphics.graph ~= nil) == has_assets, "graph selector does not match the asset build")
 assert(mv.graphics.sprite == nil, "obsolete sprite selector is exported")
+assert(mv.game.size == mv.game_size, "mv.game.size must be the flat game_size function")
+assert(mv.window.to_game == mv.window_to_game, "mv.window.to_game must be the flat window_to_game function")
+assert(mv.input.mouse_game_position == mv.mouse_game_position,
+  "mv.input.mouse_game_position must remain the flat function")
+assert(mv.game.args == mv.game_args, "mv.game.args must remain the flat function")
+assert(mv.game.info == mv.game_info, "mv.game.info must remain the game_info function")
 for name, value in pairs(mv) do
   if type(value) == "table" then
     assert(known[name], "undocumented module namespace: " .. name)

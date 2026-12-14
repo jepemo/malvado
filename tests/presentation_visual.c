@@ -45,10 +45,37 @@ matches(Color pixel, int r, int g, int b, int tolerance)
 }
 
 static void
+wait_for_window_size(int expected_width, int expected_height, const char *label)
+{
+    GLFWwindow *window = glfwGetCurrentContext();
+    assert(window);
+    const double deadline = glfwGetTime() + 5.0;
+    int ww = 0, wh = 0, fw = 0, fh = 0, sw = 0, sh = 0, rw = 0, rh = 0;
+    do {
+        glfwPollEvents();
+        glfwGetWindowSize(window, &ww, &wh);
+        glfwGetFramebufferSize(window, &fw, &fh);
+        sw = GetScreenWidth();
+        sh = GetScreenHeight();
+        rw = GetRenderWidth();
+        rh = GetRenderHeight();
+        if (ww == expected_width && wh == expected_height && sw == expected_width &&
+            sh == expected_height && fw > 0 && fh > 0 && fw == rw && fh == rh)
+            return;
+        glfwWaitEventsTimeout(0.01);
+    } while (glfwGetTime() < deadline);
+    fprintf(stderr,
+            "%s resize timed out: GLFW window=%dx%d framebuffer=%dx%d, "
+            "raylib screen=%dx%d render=%dx%d, expected window/screen=%dx%d\n",
+            label, ww, wh, fw, fh, sw, sh, rw, rh, expected_width, expected_height);
+    assert(!"window resize did not synchronize");
+}
+
+static void
 check_hud(MvContext *ctx)
 {
     assert(mv_window_set_size(320, 240));
-    glfwPollEvents();
+    wait_for_window_size(320, 240, "HUD");
     assert(mv_debug_set(ctx, MV_DEBUG_STATS, MV_DEBUG_STATS) == MV_OK);
     const MvColor fade = {12, 34, 56, 255};
     mv_window_begin((MvColor){0, 100, 0, 255});
@@ -174,6 +201,7 @@ check_fit(MvWindowOptions window)
     window.height = 150;
     const MvGameResolution game = {512, 384, MV_SCALE_FIT};
     assert(mv_window_open_game(&window, &game));
+    wait_for_window_size(window.width, window.height, "fit window");
     MvContext *ctx = mv_context_create(60, 4);
     assert(ctx);
     add_blend(ctx, 0, MV_BLEND_ALPHA, (MvColor){200, 80, 40, 255});
@@ -218,6 +246,44 @@ screen_pixel(Image image, int x, int y, int logical_width, int logical_height)
     return GetImageColor(image, px, py);
 }
 
+static Color
+canvas_pixel(Image image, MvGameResolution game, MvPresentationRect rect, int x, int y)
+{
+    int px = rect.x + (2 * x + 1) * rect.width / (2 * game.width);
+    int py = rect.y + (2 * y + 1) * rect.height / (2 * game.height);
+    return GetImageColor(image, px, py);
+}
+
+static void
+check_canvas_overlay_clip_scroll(void)
+{
+    const MvGameResolution game = {32, 20, MV_SCALE_INTEGER};
+    MvWindowOptions window = {128, 96, "Logical canvas overlay test", MV_WINDOW_MODE_WINDOWED};
+    assert(mv_window_open_game(&window, &game));
+    mv_window_begin((MvColor){0, 100, 0, 255});
+    assert(mv_window_clip_begin(4, 4, 8, 8));
+    assert(mv_window_scroll_begin(2, 0));
+    assert(mv_window_draw_box(4, 4, 8, 8, 1, (MvColor){255, 0, 0, 255}));
+    assert(mv_window_scroll_end());
+    assert(mv_window_clip_end());
+    assert(mv_window_draw_box(20, 4, 4, 4, 1, (MvColor){0, 0, 255, 255}));
+    malvado_window_present();
+    Image screen = read_drawable();
+    MvPresentationRect rect;
+    assert(mv_presentation_rect(&game, screen.width, screen.height, &rect));
+    Color clipped = canvas_pixel(screen, game, rect, 5, 5);
+    Color clip_outside = canvas_pixel(screen, game, rect, 3, 5);
+    Color scroll_outside = canvas_pixel(screen, game, rect, 12, 5);
+    Color restored = canvas_pixel(screen, game, rect, 21, 5);
+    assert(clipped.r == 255 && clipped.g == 0 && clipped.b == 0);
+    assert(clip_outside.r == 0 && clip_outside.g == 100 && clip_outside.b == 0);
+    assert(scroll_outside.r == 0 && scroll_outside.g == 100 && scroll_outside.b == 0);
+    assert(restored.r == 0 && restored.g == 0 && restored.b == 255);
+    UnloadImage(screen);
+    mv_window_end();
+    mv_window_close();
+}
+
 int
 main(void)
 {
@@ -233,6 +299,7 @@ main(void)
     assert(!IsWindowReady());
     assert(mv_window_open_game(&window, &game));
     assert(!IsWindowState(FLAG_WINDOW_HIGHDPI));
+    wait_for_window_size(window.width, window.height, "initial game window");
     int width = 0, height = 0;
     assert(mv_game_size(&width, &height) && width == 32 && height == 20);
     mv_window_begin((MvColor){0, 0, 0, 255});
@@ -286,7 +353,7 @@ main(void)
     UnloadImage(screen);
     mv_window_end();
     assert(mv_window_set_size(64, 48));
-    glfwPollEvents();
+    wait_for_window_size(64, 48, "explicit resize");
     int resized_width = 0, resized_height = 0;
     assert(mv_window_size(&resized_width, &resized_height));
     assert(resized_width == 64 && resized_height == 48);
@@ -311,6 +378,7 @@ main(void)
     window.height = 48;
     assert(mv_window_open_options(&window));
     assert(!IsWindowState(FLAG_WINDOW_HIGHDPI));
+    wait_for_window_size(window.width, window.height, "unconfigured window");
     assert(mv_game_size(&width, &height) && width == 64 && height == 48);
     double game_x = -1, game_y = -1;
     assert(mv_window_to_game(12.5, 9.25, &game_x, &game_y));
@@ -324,6 +392,7 @@ main(void)
     UnloadImage(unconfigured);
     mv_window_end();
     mv_window_close();
+    check_canvas_overlay_clip_scroll();
     assert(mv_window_open_game(&window, &game));
     mv_window_begin((MvColor){0, 0, 0, 255});
     mv_window_close();

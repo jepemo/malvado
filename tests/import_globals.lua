@@ -33,6 +33,7 @@ for name, value in pairs(mv) do
 end
 assert(process == mv.process and frame == mv.frame and start == mv.start)
 assert(window_size == mv.window_size)
+assert(game_size == mv.game.size and window_to_game == mv.window.to_game)
 assert(get_screen_width == nil and get_screen_height == nil)
 assert(not pcall(window_size))
 assert(process.frame == frame and process.kill == mv.kill)

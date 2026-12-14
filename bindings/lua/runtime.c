@@ -8637,6 +8637,8 @@ open_module(lua_State *L)
     lua_newtable(L);
     lua_pushcfunction(L, game_info);
     lua_setfield(L, -2, "info");
+    lua_getfield(L, module, "game_size");
+    lua_setfield(L, -2, "size");
     lua_setfield(L, -2, "game");
     lua_newtable(L);
     lua_pushcfunction(L, set_window_mode); lua_setfield(L, -2, "set_mode");
@@ -8644,6 +8646,7 @@ open_module(lua_State *L)
     lua_pushcfunction(L, set_title); lua_setfield(L, -2, "set_title");
     lua_pushcfunction(L, window_size); lua_setfield(L, -2, "size");
     lua_pushcfunction(L, set_window_size); lua_setfield(L, -2, "set_size");
+    lua_getfield(L, module, "window_to_game"); lua_setfield(L, -2, "to_game");
     lua_setfield(L, -2, "window");
     lua_pushliteral(L, "windowed"); lua_setfield(L, -2, "WINDOW_MODE_WINDOWED");
     lua_pushliteral(L, "borderless"); lua_setfield(L, -2, "WINDOW_MODE_BORDERLESS");

@@ -31,6 +31,7 @@ enum Failure { NONE, CONTEXT, LUA_STATE, BOOTSTRAP, WINDOW };
 static enum Failure failure;
 static int contexts_created, contexts_destroyed, states_created, states_closed;
 static int windows_opened, windows_closed;
+static int options_window_attempts;
 static int game_window_attempts;
 
 MvResult test_process_spawn_prepared(MvContext *ctx, MvProcessId creator, MvProcessId owner,
@@ -88,6 +89,7 @@ int test_window_open(int width, int height, const char *title)
 
 int test_window_open_options(const MvWindowOptions *options)
 {
+    options_window_attempts++;
     if (failure == WINDOW) return 0;
     int opened = mv_window_open_options(options);
     if (opened) windows_opened++;
@@ -130,15 +132,28 @@ int main(int argc, char **argv)
         assert(contexts_created == contexts_destroyed);
         assert(states_created == states_closed);
     }
-    char *caught[] = {"malvado-run", "--project-startup=v1;q=80,60,i", argv[2]};
+    char *caught_options[] = {"malvado-run", argv[2]};
     failure = WINDOW;
-    game_window_attempts = 0;
-    assert(malvado_run(3, caught) == 1);
-    assert(game_window_attempts == 1);
+    options_window_attempts = game_window_attempts = 0;
+    assert(malvado_run(2, caught_options) == 1);
+    assert(options_window_attempts == 1 && game_window_attempts == 0);
     assert(contexts_created == contexts_destroyed && states_created == states_closed);
     failure = NONE;
     assert(malvado_run(3, headless) == 0);
     assert(contexts_created == contexts_destroyed && states_created == states_closed);
+
+#ifndef __ANDROID__
+    char *caught_game[] = {"malvado-run", "--project-startup=v1;q=80,60,i", argv[2]};
+    failure = WINDOW;
+    game_window_attempts = 0;
+    options_window_attempts = 0;
+    assert(malvado_run(3, caught_game) == 1);
+    assert(game_window_attempts == 1 && options_window_attempts == 0);
+    assert(contexts_created == contexts_destroyed && states_created == states_closed);
+    failure = NONE;
+    assert(malvado_run(3, headless) == 0);
+    assert(contexts_created == contexts_destroyed && states_created == states_closed);
+#endif
 
     static const char *const invalid_resolution_packets[] = {
         "v1;q=4294967616,200,i", "v1;q=+320,200,i", "v1;q=-320,200,i",
