@@ -116,6 +116,11 @@ main(void)
                                 (MvCollisionPoint){nextafter(-1, -2), 0}, &ray) == 0);
     assert(mv_collision_raycast(circle, origin, (MvCollisionPoint){-2, nextafter(1, 2)},
                                 (MvCollisionPoint){1, nextafter(1, 2)}, &ray) == 0);
+    /* The point is outside even when its distance from the center rounds to 1. */
+    MvCollisionPoint near_boundary = {1, 1e-8};
+    assert(mv_collision_contains(circle, origin, near_boundary) == 0);
+    assert(mv_collision_raycast(circle, origin, near_boundary,
+                                 (MvCollisionPoint){2, 1e-8}, &ray) == 0);
     assert(mv_collision_raycast(circle, origin, (MvCollisionPoint){-1e100, 0},
                                 (MvCollisionPoint){1e100, 0}, &ray) == -1);
     assert(mv_collision_raycast(rect, origin, (MvCollisionPoint){-1e100, 0},

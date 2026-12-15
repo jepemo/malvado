@@ -223,6 +223,10 @@ ignores angle/scale, including nonpositive scale.
 returns an owned `Vec<Handle>` in creation order. `Game::process_raycast`
 returns the nearest hit with its process handle. `ProcessFilter::default()`
 selects all types and excludes no process.
+Both process queries skip missing, disabled, or invalid colliders. If a valid
+collider has a contact that the raycast cannot represent reliably,
+`Game::process_raycast` returns `Error::InvalidArgument`, even if it already
+found another hit.
 
 `World::raycast` returns the nearest hit with its stable ID. `World::overlap_all`
 and `World::rects` return owned vectors in ID order. `World::get_rect` returns
