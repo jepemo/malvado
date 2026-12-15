@@ -72,6 +72,9 @@ main(void)
     assert(mv_collision_overlap(circle, origin, circle, (MvCollisionTransform){2, 0, 0, 1}) == 0);
     assert(mv_collision_contains(circle, origin, (MvCollisionPoint){1, 0}) == 1);
     assert(mv_collision_contains(circle, origin, (MvCollisionPoint){1.01, 0}) == 0);
+    MvCollisionShape narrow_rect = {.kind = MV_COLLISION_RECT, .width = 2, .height = 1};
+    assert(mv_collision_contains(narrow_rect, (MvCollisionTransform){0x1p52, 0, 0, 1},
+                                 (MvCollisionPoint){0x1p52, 0}) == 1);
     MvCollisionRayHit ray = {.fraction = 123};
     assert(mv_collision_raycast(circle, origin, (MvCollisionPoint){-3, 0},
                                 (MvCollisionPoint){3, 0}, &ray) == 1);
@@ -168,12 +171,12 @@ main(void)
     assert(mv_collision_world_add_rect(world, (MvRect){10, 0, 10, 10}, &id) && id == 1);
     assert(mv_collision_world_add_rect(world, (MvRect){0, 0, 15, 10}, &id) && id == 2);
     MvCollisionWorldRect world_rects[2]; size_t world_count = 77;
-    assert(mv_collision_world_rects(world, world_rects, 1, &world_count) == 1);
+    assert(mv_collision_world_rects(world, world_rects, 1, &world_count) == MV_OK);
     assert(world_count == 2 && world_rects[0].id == 1 && world_rects[0].rect.x == 10);
-    assert(mv_collision_world_rects(world, world_rects, 2, &world_count) == 1);
+    assert(mv_collision_world_rects(world, world_rects, 2, &world_count) == MV_OK);
     assert(world_count == 2 && world_rects[0].id == 1 && world_rects[1].id == 2);
     world_count = 77;
-    assert(mv_collision_world_rects(world, NULL, 1, &world_count) == -1 && world_count == 77);
+    assert(mv_collision_world_rects(world, NULL, 1, &world_count) == MV_INVALID_ARGUMENT && world_count == 77);
     assert(mv_collision_world_query(world, circle, (MvCollisionTransform){12, 5, 0, 1}, &id) == 1 && id == 1);
     assert(mv_collision_world_query(world, circle, (MvCollisionTransform){2, 5, 0, 1}, &id) == 1 && id == 2);
     id = 99;
@@ -201,16 +204,16 @@ main(void)
     assert(mv_collision_world_visit(world, NULL, &visited) == -1);
     size_t matches[4] = {99, 99, 99, 99};
     size_t match_count = 0;
-    assert(mv_collision_world_overlap_all(world, circle, (MvCollisionTransform){12, 5, 0, 1}, matches, 1, &match_count) == 1);
+    assert(mv_collision_world_overlap_all(world, circle, (MvCollisionTransform){12, 5, 0, 1}, matches, 1, &match_count) == MV_OK);
     assert(match_count == 2 && matches[0] == 1 && matches[1] == 99);
     assert(mv_collision_world_overlap_all(world, circle, (MvCollisionTransform){12, 5, 0, 1},
-                                          NULL, 0, &match_count) == 1 && match_count == 2);
+                                          NULL, 0, &match_count) == MV_OK && match_count == 2);
     assert(mv_collision_world_overlap_all(world, circle, (MvCollisionTransform){-1, 5, 0, 1},
-                                          matches, 4, &match_count) == 1);
+                                          matches, 4, &match_count) == MV_OK);
     assert(match_count == 0 && matches[0] == 1 && matches[1] == 99);
     match_count = 99;
     assert(mv_collision_world_overlap_all(world, circle, (MvCollisionTransform){0},
-                                          matches, 4, &match_count) == -1);
+                                          matches, 4, &match_count) == MV_INVALID_ARGUMENT);
     assert(match_count == 99 && matches[0] == 1 && matches[1] == 99);
     MvRect copied;
     assert(mv_collision_world_get_rect(world, 1, &copied) == 1 && copied.x == 10);
@@ -227,7 +230,7 @@ main(void)
     assert(mv_collision_world_get_rect(world, 1, &copied) == 1 && copied.x == 30);
     assert(mv_collision_world_update_rect(world, 9999, (MvRect){1, 1, 1, 1}) == 0);
     world_count = 0;
-    assert(mv_collision_world_rects(world, world_rects, 2, &world_count) == 1);
+    assert(mv_collision_world_rects(world, world_rects, 2, &world_count) == MV_OK);
     assert(world_count == 130 && world_rects[0].id == 1 && world_rects[1].id == 2);
     MvCollisionRayHit world_hit;
     assert(mv_collision_world_raycast(world, (MvCollisionPoint){-1, 5}, (MvCollisionPoint){40, 5}, &world_hit) == 1);
@@ -241,10 +244,25 @@ main(void)
     assert(mv_collision_world_raycast(world, (MvCollisionPoint){-1e100, 5},
                                       (MvCollisionPoint){1e100, 5}, &world_hit) == -1);
     assert(memcmp(&world_hit, ray_before, sizeof(world_hit)) == 0);
+    MvCollisionWorld *fractional = mv_collision_world_create();
+    assert(fractional);
+    assert(mv_collision_world_add_rect(fractional, (MvRect){0.1, 0.2, 2.3, 1.7}, &id));
+    assert(mv_collision_world_raycast(fractional, (MvCollisionPoint){-1, 1},
+                                      (MvCollisionPoint){4, 1}, &world_hit) == 1);
+    assert(world_hit.id == 1 && fabs(world_hit.point_x - 0.1) < 1e-12 && world_hit.normal_x == -1);
+    MvCollisionWorld *narrow = mv_collision_world_create();
+    assert(narrow);
+    assert(mv_collision_world_add_rect(narrow, (MvRect){0x1p52, 0, 1, 2}, &id));
+    assert(mv_collision_world_raycast(narrow, (MvCollisionPoint){0x1p52 + 1, 1},
+                                      (MvCollisionPoint){0x1p52 + 2, 1}, &world_hit) == 1);
+    assert(world_hit.id == id && world_hit.fraction == 0 && world_hit.normal_x == 1);
+    assert(world_hit.point_x == 0x1p52 + 1 && world_hit.point_y == 1);
+    mv_collision_world_destroy(narrow);
+    mv_collision_world_destroy(fractional);
     assert(mv_collision_world_remove_rect(world, 1) == 1);
     assert(mv_collision_world_add_rect(world, (MvRect){10, 0, 10, 10}, &id) && id == 131);
     world_count = 0;
-    assert(mv_collision_world_rects(world, world_rects, 2, &world_count) == 1);
+    assert(mv_collision_world_rects(world, world_rects, 2, &world_count) == MV_OK);
     assert(world_count == 130 && world_rects[0].id == 2 && world_rects[1].id == 3);
     MvCollisionWorld *walls = mv_collision_world_create();
     assert(walls);

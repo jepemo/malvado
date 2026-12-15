@@ -3,6 +3,7 @@
 - C, Lua and Rust support point containment, finite raycasts and process area
   queries. Rectangular worlds can list, update and remove obstacles without
   changing the IDs of other obstacles.
+  World list queries report invalid arguments separately from allocation failure.
 
 - C and Lua graphics bindings can load indexed PNGs against a source palette
   and apply a mutable palette override to a process image graph. Shared palette

@@ -59,7 +59,7 @@ spatial_queries(MvContext *ctx, MvCollisionShape shape)
         size_t id, total;
         MvProcessRef process;
         MvCollisionTransform at = {(i % PROCESSES) * 16.0, 0, 0, 1};
-        if (mv_collision_world_overlap_all(world, shape, at, &id, 1, &total) != 1 ||
+        if (mv_collision_world_overlap_all(world, shape, at, &id, 1, &total) != MV_OK ||
             total != 1 || id != ids[i % PROCESSES] ||
             mv_process_query(ctx, shape, at, (MvCollisionFilter){0}, &process, 1, &total) != MV_OK || total != 1)
             goto done;

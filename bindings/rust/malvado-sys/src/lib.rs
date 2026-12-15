@@ -1001,6 +1001,28 @@ const _: () = {
         offset_of!(MvCollisionSweep, fraction),
         offset_of!(MvCollisionSweep, normal_x),
         offset_of!(MvCollisionSweep, normal_y),
+        size_of::<MvCollisionPoint>(),
+        align_of::<MvCollisionPoint>(),
+        offset_of!(MvCollisionPoint, x),
+        offset_of!(MvCollisionPoint, y),
+        size_of::<MvCollisionRayHit>(),
+        align_of::<MvCollisionRayHit>(),
+        offset_of!(MvCollisionRayHit, hit),
+        offset_of!(MvCollisionRayHit, id),
+        offset_of!(MvCollisionRayHit, fraction),
+        offset_of!(MvCollisionRayHit, distance),
+        offset_of!(MvCollisionRayHit, point_x),
+        offset_of!(MvCollisionRayHit, point_y),
+        offset_of!(MvCollisionRayHit, normal_x),
+        offset_of!(MvCollisionRayHit, normal_y),
+        size_of::<MvCollisionFilter>(),
+        align_of::<MvCollisionFilter>(),
+        offset_of!(MvCollisionFilter, type_id),
+        offset_of!(MvCollisionFilter, exclude),
+        size_of::<MvCollisionWorldRect>(),
+        align_of::<MvCollisionWorldRect>(),
+        offset_of!(MvCollisionWorldRect, id),
+        offset_of!(MvCollisionWorldRect, rect),
         MV_COLLISION_CIRCLE as usize,
         MV_COLLISION_RECT as usize,
         size_of::<MvCameraViewport>(),
@@ -1086,6 +1108,119 @@ mod tests {
             assert_eq!(mv_process_tick(ctx), MV_OK);
             mv_context_destroy(ctx);
             mv_context_destroy(std::ptr::null_mut());
+        }
+    }
+
+    #[test]
+    fn collision_abi_roundtrips_asymmetric_values() {
+        check_abi().unwrap();
+        unsafe extern "C" fn idle(_: *mut MvContext, _: u64, _: *mut c_void) -> c_int {
+            MV_STEP_YIELD
+        }
+        // SAFETY: this test owns the world and provides initialized, exclusive
+        // outputs. All values are copied by the native API. The process callback
+        // is valid for the context lifetime and does not unwind.
+        unsafe {
+            let world = mv_collision_world_create();
+            assert!(!world.is_null());
+            let rect = MvRect {
+                x: 1.25,
+                y: -3.5,
+                width: 7.75,
+                height: 2.125,
+            };
+            let mut id = 0;
+            assert_eq!(mv_collision_world_add_rect(world, rect, &mut id), 1);
+            assert_eq!(id, 1);
+            let mut stored = MvCollisionWorldRect::default();
+            let mut total = 0;
+            assert_eq!(
+                mv_collision_world_rects(world, &mut stored, 1, &mut total),
+                MV_OK
+            );
+            assert_eq!(total, 1);
+            assert_eq!(stored.id, 1);
+            assert_eq!(stored.rect, rect);
+
+            let from = MvCollisionPoint { x: -2.25, y: -2.5 };
+            let to = MvCollisionPoint { x: 12.5, y: -2.5 };
+            let mut hit = MvCollisionRayHit::default();
+            assert_eq!(mv_collision_world_raycast(world, from, to, &mut hit), 1);
+            assert_eq!(hit.hit, 1);
+            assert_eq!(hit.id, 1);
+            assert_eq!(hit.point_y, from.y);
+            assert_eq!(hit.normal_x, -1.0);
+            mv_collision_world_destroy(world);
+
+            let ctx = mv_context_create(60.0, 5);
+            assert!(!ctx.is_null());
+            let mut process_id = 0;
+            assert_eq!(
+                mv_process_spawn(
+                    ctx,
+                    0,
+                    0,
+                    Some(idle),
+                    None,
+                    std::ptr::null_mut(),
+                    &mut process_id
+                ),
+                MV_OK
+            );
+            assert_eq!(
+                mv_process_set_type(ctx, process_id, 0x1234_5678_9abc_def0),
+                MV_OK
+            );
+            let mut reference = MvProcessRef::default();
+            assert_eq!(
+                mv_process_ref_create(ctx, process_id, &mut reference),
+                MV_OK
+            );
+            let shape = MvCollisionShape {
+                kind: MV_COLLISION_CIRCLE,
+                radius: 2.5,
+                ..Default::default()
+            };
+            assert_eq!(
+                mv_process_collider_set(
+                    ctx,
+                    reference,
+                    shape,
+                    MvCollisionTransform {
+                        x: 1.25,
+                        y: -0.5,
+                        angle: 17.0,
+                        scale: 1.0,
+                    }
+                ),
+                MV_OK
+            );
+            let mut found = MvProcessRef::default();
+            let mut count = 0;
+            let filter = MvCollisionFilter {
+                type_id: 0x1234_5678_9abc_def0,
+                exclude: MvProcessRef::default(),
+            };
+            assert_eq!(
+                mv_process_query(
+                    ctx,
+                    shape,
+                    MvCollisionTransform {
+                        x: 1.25,
+                        y: -0.5,
+                        angle: 0.0,
+                        scale: 1.0
+                    },
+                    filter,
+                    &mut found,
+                    1,
+                    &mut count,
+                ),
+                MV_OK
+            );
+            assert_eq!(count, 1);
+            assert_eq!(found.id, process_id);
+            mv_context_destroy(ctx);
         }
     }
 

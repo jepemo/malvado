@@ -1,7 +1,10 @@
 -- Malvado 2; project created by Jeremías Pérez and contributors.
 -- SPDX-License-Identifier: Apache-2.0
 local mv = require("malvado")
-mv.import_globals()
+require("malvado.compat.legacy").import_globals()
+local legacy_frame, frame = frame, mv.frame
+local world_create, world_add_rect, world_collision = mv.world_create, mv.world_add_rect, mv.world_collision
+local image_size, load_asset, draw_image, clear_screen = mv.image_size, mv.load_asset, mv.draw_image, mv.clear_screen
 local path = assert(os.getenv("MALVADO_PNG_PIVOT_TEST_FILE"))
 local world = world_create()
 world_add_rect(world, {x = 5, y = 5, width = 1, height = 1})
@@ -41,6 +44,10 @@ local Producer = process(function()
     end
   end)
   Drawer({}, {attached = false})
+  local LegacyActor = process(function()
+    while true do legacy_frame() end
+  end)
+  LegacyActor({graph = top_left, x = -100, y = -100}, {attached = false})
 end)
 return {width = 160, height = 120, init = function()
   clear_screen {0, 0, 0, 255}

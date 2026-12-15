@@ -229,7 +229,9 @@ and `World::rects` return owned vectors in ID order. `World::get_rect` returns
 an optional rectangle copy. Use `RectUpdate` with `World::update_rect` to set
 only the fields you need; it returns `Error::NotFound` for an absent ID.
 `World::remove_rect` returns whether the obstacle was present. Results do not
-borrow the world and remain usable after the next edit.
+borrow the world and remain usable after the next edit. Invalid shape or
+transform inputs return `Error::InvalidArgument`; native temporary-buffer
+allocation failures return `Error::OutOfMemory`.
 
 ```rust
 use malvado::collision::{Rect, RectUpdate, World};

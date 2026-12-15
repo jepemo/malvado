@@ -65,12 +65,12 @@ main(void)
     assert(id == 1);
     size_t total = 99;
     MvCollisionWorldRect entry = {.id = 99};
-    assert(mv_collision_world_rects(world, &entry, 1, &total) == -1);
+    assert(mv_collision_world_rects(world, &entry, 1, &total) == MV_OUT_OF_MEMORY);
     assert(entry.id == 99 && total == 99);
     assert(mv_collision_world_overlap_all(world, shape, (MvCollisionTransform){1, 1, 0, 1},
-                                          &id, 1, &total) == -1);
+                                          &id, 1, &total) == MV_OUT_OF_MEMORY);
     assert(id == 1 && total == 99);
-    assert(mv_collision_world_rects(world, NULL, 0, &total) == 1 && total == 16);
+    assert(mv_collision_world_rects(world, NULL, 0, &total) == MV_OK && total == 16);
     assert(malvado_test_world_revision(world) == 16);
     fail_allocation = 0;
     assert(mv_collision_world_add_rect(world, (MvRect){-10, 0, 4, 4}, &id));

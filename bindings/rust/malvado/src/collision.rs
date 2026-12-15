@@ -363,7 +363,7 @@ impl World {
     pub fn overlap_all(&self, shape: Shape, at: Transform) -> Result<Vec<usize>, Error> {
         collect_native(|out, capacity, total| {
             // SAFETY: borrowed live world and bounded outputs.
-            let code = unsafe {
+            unsafe {
                 sys::mv_collision_world_overlap_all(
                     self.native.as_ptr(),
                     shape.native,
@@ -372,11 +372,6 @@ impl World {
                     capacity,
                     total,
                 )
-            };
-            if code == 1 {
-                sys::MV_OK
-            } else {
-                sys::MV_INVALID_ARGUMENT
             }
         })
     }
@@ -384,14 +379,7 @@ impl World {
     pub fn rects(&self) -> Result<Vec<WorldRect>, Error> {
         let records = collect_native(|out, capacity, total| {
             // SAFETY: borrowed live world and bounded outputs.
-            let code = unsafe {
-                sys::mv_collision_world_rects(self.native.as_ptr(), out, capacity, total)
-            };
-            if code == 1 {
-                sys::MV_OK
-            } else {
-                sys::MV_INVALID_ARGUMENT
-            }
+            unsafe { sys::mv_collision_world_rects(self.native.as_ptr(), out, capacity, total) }
         })?;
         let mut rects = Vec::new();
         rects

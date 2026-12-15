@@ -7461,10 +7461,14 @@ world_overlap_all(lua_State *L)
     MvCollisionShape *shape = luaL_checkudata(L, 2, "malvado.collision_shape");
     MvCollisionTransform at = collision_transform(L, 3);
     size_t capacity, total;
-    if (mv_collision_world_overlap_all(world, *shape, at, NULL, 0, &capacity) < 0)
+    MvResult rc = mv_collision_world_overlap_all(world, *shape, at, NULL, 0, &capacity);
+    if (rc != MV_OK)
         return luaL_error(L, "invalid collision transform");
     size_t *ids = collision_result_buffer(L, capacity, sizeof(*ids));
-    if (mv_collision_world_overlap_all(world, *shape, at, ids, capacity, &total) < 0 || total > capacity)
+    rc = mv_collision_world_overlap_all(world, *shape, at, ids, capacity, &total);
+    if (rc == MV_OUT_OF_MEMORY)
+        return luaL_error(L, "out of memory collecting world overlaps");
+    if (rc != MV_OK || total > capacity)
         return luaL_error(L, "cannot collect world overlaps");
     lua_createtable(L, (int)total, 0);
     for (size_t i = 0; i < total; ++i) {
@@ -7547,10 +7551,14 @@ world_rects(lua_State *L)
     check_arity(L, 1, 1, "world_rects(world)");
     MvCollisionWorld *world = check_world(L);
     size_t capacity, total;
-    if (mv_collision_world_rects(world, NULL, 0, &capacity) < 0)
+    MvResult rc = mv_collision_world_rects(world, NULL, 0, &capacity);
+    if (rc != MV_OK)
         return luaL_error(L, "cannot count world rectangles");
     MvCollisionWorldRect *items = collision_result_buffer(L, capacity, sizeof(*items));
-    if (mv_collision_world_rects(world, items, capacity, &total) < 0 || total > capacity)
+    rc = mv_collision_world_rects(world, items, capacity, &total);
+    if (rc == MV_OUT_OF_MEMORY)
+        return luaL_error(L, "out of memory collecting world rectangles");
+    if (rc != MV_OK || total > capacity)
         return luaL_error(L, "cannot collect world rectangles");
     lua_createtable(L, (int)total, 0);
     for (size_t i = 0; i < total; ++i) {

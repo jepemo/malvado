@@ -79,6 +79,18 @@ main(void)
                               (MvCollisionPoint){-5, 0}, (MvCollisionPoint){5, 0},
                               filter, &spatial_hits[0], &ray_hit) == MV_OK);
     assert(spatial_hits[0].id == ids[1] && ray_hit.hit && ray_hit.normal_x == -1 && ray_hit.distance == 3);
+    /* Ray results are nearest-first, unlike overlap lists which use creation order. */
+    assert(mv_process_collider_set(ctx, refs[1], circle,
+                                   (MvCollisionTransform){2, 0, 0, 1}) == MV_OK);
+    assert(mv_process_collider_set(ctx, refs[2], circle,
+                                   (MvCollisionTransform){0, 0, 0, 1}) == MV_OK);
+    assert(mv_process_query(ctx, circle, position, filter, spatial_hits, 4, &spatial_count) == MV_OK);
+    assert(spatial_count == 2 && spatial_hits[0].id == ids[1] && spatial_hits[1].id == ids[2]);
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){-5, 0}, (MvCollisionPoint){8, 0},
+                              filter, &spatial_hits[0], &ray_hit) == MV_OK);
+    assert(spatial_hits[0].id == ids[2] && ray_hit.distance == 3);
+    assert(mv_process_collider_set(ctx, refs[1], circle, position) == MV_OK);
+    assert(mv_process_collider_set(ctx, refs[2], circle, position) == MV_OK);
     assert(mv_process_raycast(ctx, (MvCollisionPoint){-2, 0}, (MvCollisionPoint){-3, 0},
                               filter, &spatial_hits[0], &ray_hit) == MV_OK);
     assert(spatial_hits[0].id == ids[1] && ray_hit.fraction == 0 && ray_hit.normal_x == -1);
@@ -114,6 +126,11 @@ main(void)
     assert(mv_process_collider_test(ctx, refs[0], refs[1], &hit) == MV_OK && hit);
     assert(mv_process_signal(ctx, ids[1], MV_SIGNAL_SLEEP, 0) == MV_OK);
     assert(mv_process_signal(ctx, ids[2], MV_SIGNAL_FREEZE, 0) == MV_OK);
+    assert(mv_process_query(ctx, circle, position, filter, spatial_hits, 4, &spatial_count) == MV_OK);
+    assert(spatial_count == 2);
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){-5, 0}, (MvCollisionPoint){5, 0},
+                              filter, &spatial_hits[0], &ray_hit) == MV_OK);
+    assert(spatial_hits[0].id == ids[1]);
     assert(mv_process_collider_find(ctx, refs[0], 0, out, 3, &count) == MV_OK && count == 3);
     assert(out[0].id == ids[1] && out[1].id == ids[2] && out[2].id == ids[3]);
     assert(mv_process_collider_set(ctx, refs[1], circle, (MvCollisionTransform){4, 0, 0, 1}) == MV_OK);
@@ -134,6 +151,19 @@ main(void)
     assert(mv_process_collider_first(ctx, refs[0], 1, &first) == MV_OK && first.id == ids[2]);
     assert(mv_process_collider_clear(ctx, refs[2]) == MV_OK);
     assert(mv_process_collider_clear(ctx, refs[2]) == MV_OK);
+    assert(mv_process_collider_bind(ctx, refs[1], &circle) == MV_OK);
+    assert(mv_process_set_position(ctx, refs[1], 10, 0) == MV_OK);
+    MvCollisionTransform moved = {10, 0, 0, 1};
+    assert(mv_process_query(ctx, circle, moved, filter, spatial_hits, 4, &spatial_count) == MV_OK);
+    assert(spatial_count == 1 && spatial_hits[0].id == ids[1]);
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){5, 0}, (MvCollisionPoint){15, 0},
+                              filter, &spatial_hits[0], &ray_hit) == MV_OK);
+    assert(spatial_hits[0].id == ids[1] && ray_hit.distance == 3);
+    assert(mv_process_set_scale(ctx, refs[1], 0) == MV_OK);
+    assert(mv_process_query(ctx, circle, moved, filter, spatial_hits, 4, &spatial_count) == MV_OK);
+    assert(spatial_count == 0);
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){5, 0}, (MvCollisionPoint){15, 0},
+                              filter, &spatial_hits[0], &ray_hit) == MV_NOT_FOUND);
     assert(mv_process_collider_find(ctx, refs[0], 0, out, 3, &count) == MV_OK && count == 1 && out[0].id == ids[3]);
     assert(mv_process_collider_set(other, refs[0], circle, position) == MV_INVALID_ARGUMENT);
     int killed;

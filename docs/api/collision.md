@@ -96,11 +96,15 @@ explicit `mv.process.collision(source, target)` query remains available.
 Destroy it with `mv_collision_world_destroy()`, which also accepts `NULL`.
 `mv_collision_world_add_rect(world, rect, &id)` copies an axis-aligned rectangle
 and assigns a one-based ID in insertion order. It returns 1 on success, or 0
-for invalid geometry, arguments, allocation failure, or when the world already
-contains `INT_MAX` rectangles. On failure it leaves
-the world and output unchanged. Rectangles must also satisfy the transformed
-shape limits above. IDs start at one, increase up to `INT_MAX`, and are never
-reused, including after removal.
+for invalid arguments or geometry, allocation failure, or exhaustion of IDs
+or the internal mutation counter. On failure it leaves the world and output
+unchanged. Rectangles must satisfy the transformed shape limits above. IDs start
+at one, increase up to `INT_MAX`, and are never reused, including after removal.
+World raycasts use the stored rectangle edges directly.
+`mv_collision_world_rects` and `mv_collision_world_overlap_all` return
+`MV_INVALID_ARGUMENT` for invalid pointers or geometry and `MV_OUT_OF_MEMORY`
+when their temporary sort buffer cannot be allocated. A zero-capacity count
+does not allocate. The Lua and Rust bindings report these failures as errors.
 
 ## Spatial queries and world edits
 
@@ -113,7 +117,9 @@ A miss returns `nil`. A hit returns a fresh table with `x`, `y`, `normal_x`,
 `normal_y`, `distance` (world units), and `fraction` (0 through 1). A ray
 starting strictly inside has zero distance, fraction and normal. A boundary
 start returns a surface normal; the local X face wins at rectangle corners.
-Unsupported precision and invalid inputs raise errors.
+Contact points and normals use floating-point precision. A ray returns an error
+when the engine cannot represent a reliable contact, rather than returning an
+approximate hit. Invalid inputs also raise errors.
 
 `mv.process.query(shape, options?)` returns a fresh array in creation order.
 It accepts transform fields, `type` (a process definition), and `exclude` (one
@@ -123,6 +129,9 @@ order breaks ties. Both work without an active source process; neither excludes
 the caller by default. A dead same-runtime exclusion has no effect; a foreign
 handle is invalid. The queries include sleeping, frozen and invisible processes
 with valid selected colliders. Fixed colliders use their registered transforms.
+The queries skip missing, disabled, or invalid colliders. If a valid collider
+has a contact that the raycast cannot represent reliably, the raycast raises
+an error even if it already found another hit.
 
 | Lua world method | Result |
 | --- | --- |
@@ -351,6 +360,8 @@ immediately. The first-hit query does not allocate a result table. Both queries
 work without a window.
 
 A legacy image drawn by legacy `frame()` uses a centered automatic collider.
+Lua binds a copy of that local shape. Native transform changes move the
+collider immediately, before the next Lua activation.
 A legacy FPG sheet needs an explicit collider; its automatically derived
 collider is not supported.
 

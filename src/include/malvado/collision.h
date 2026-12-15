@@ -131,16 +131,17 @@ int mv_collision_world_remove_rect(MvCollisionWorld *world, size_t id);
 int mv_collision_world_get_rect(const MvCollisionWorld *world, size_t id, MvRect *out);
 /* Copy up to capacity stored rectangles in ascending stable ID order. total
  * receives the full count. A NULL buffer is allowed only at capacity zero,
- * which counts without allocating. Invalid arguments and allocation failure leave
- * both output storage and total unchanged. */
-int mv_collision_world_rects(const MvCollisionWorld *world, MvCollisionWorldRect *out,
-                             size_t capacity, size_t *total);
-/* Copy matching IDs in ascending ID order. Return 1 on success, -1 on invalid
- * input or allocation failure; total is the full match count. A short buffer
- * receives a prefix. Outputs are unchanged on error. */
-int mv_collision_world_overlap_all(const MvCollisionWorld *world, MvCollisionShape shape,
-                                   MvCollisionTransform transform, size_t *out,
-                                   size_t capacity, size_t *total);
+ * which counts without allocating. Return MV_OK, MV_INVALID_ARGUMENT, or
+ * MV_OUT_OF_MEMORY. Invalid arguments and allocation failure leave both
+ * output storage and total unchanged. */
+MvResult mv_collision_world_rects(const MvCollisionWorld *world, MvCollisionWorldRect *out,
+                                  size_t capacity, size_t *total);
+/* Copy matching IDs in ascending ID order. total is the full match count. A
+ * short buffer receives a prefix. Return MV_OK, MV_INVALID_ARGUMENT, or
+ * MV_OUT_OF_MEMORY. Outputs are unchanged on error. */
+MvResult mv_collision_world_overlap_all(const MvCollisionWorld *world, MvCollisionShape shape,
+                                        MvCollisionTransform transform, size_t *out,
+                                        size_t capacity, size_t *total);
 int mv_collision_world_raycast(const MvCollisionWorld *world, MvCollisionPoint start,
                                MvCollisionPoint end, MvCollisionRayHit *out);
 
