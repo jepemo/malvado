@@ -189,6 +189,22 @@ int mv_window_draw_filled_circle(float x, float y, float radius, MvColor color)
 MvImage *mv_image_load(const char *path) { (void)path; return NULL; }
 MvImage *mv_image_from_png(const uint8_t *data, size_t length)
 { (void)data; (void)length; return NULL; }
+MvResult mv_image_from_indexed_png(const uint8_t *data, size_t length, MvPalette *palette,
+    MvImage **out, char *diagnostic, size_t capacity)
+{
+    (void)data; (void)length; (void)palette; (void)out;
+    if (diagnostic && capacity) {
+        const char message[]="indexed PNG loading is unavailable without graphics";
+        size_t n=sizeof(message)<capacity ? sizeof(message) : capacity;
+        for (size_t i=0;i<n;++i) diagnostic[i]=message[i];
+        diagnostic[capacity-1]='\0';
+    }
+    return MV_INVALID_ARGUMENT;
+}
+int malvado_image_indexed_palette_size(const MvImage *image, size_t *out)
+{ (void)image; (void)out; return 0; }
+MvResult malvado_image_palette_lease(MvImage *image, MvPalette *palette, int acquire)
+{ (void)image; (void)palette; return acquire ? MV_INVALID_ARGUMENT : MV_OK; }
 MvImage *mv_image_from_rgba(int width, int height, const uint8_t *pixels, size_t length)
 {
     (void)width; (void)height; (void)pixels; (void)length;

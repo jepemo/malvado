@@ -72,7 +72,7 @@ const groups = [
   {
     id: 'images', label: 'Images and sprites', guide: 'images',
     summary: 'Load image and atlas assets and draw them.',
-    flat: ['set_assets_dir', 'get_assets_dir', 'asset_read', 'load_asset', 'load_image', 'image_size', 'draw_image',
+    flat: ['set_assets_dir', 'get_assets_dir', 'asset_read', 'load_asset', 'load_image', 'load_indexed_image', 'image_size', 'draw_image',
       'parse_atlas', 'parse_aseprite', 'draw_sprite', 'atlas_sprite_info', 'atlas_sprite_id',
       'atlas_animation_frame', 'atlas_animation_color', 'atlas_animation_repeats', 'atlas_pivot_color'],
   },
@@ -170,6 +170,7 @@ const flatSummaries = {
   get_assets_dir: 'Return the absolute asset directory.',
   load_asset: 'Load an image or atlas asset by path.',
   load_image: 'Load a PNG image.',
+  load_indexed_image: 'Load an indexed PNG image.',
   image_size: 'Read the width and height of an image.',
   draw_image: 'Queue a full image or source rectangle.',
   parse_atlas: 'Parse Malvado atlas metadata in memory.',

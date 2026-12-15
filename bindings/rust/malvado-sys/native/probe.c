@@ -170,6 +170,13 @@ _Static_assert(_Generic(&mv_process_draw_order, MvResult (*)(MvContext *, MvProc
 int main(void) {
     if (mv_abi_version() != 2) { fputs("incompatible Malvado native ABI revision\n", stderr); return 1; }
     if (strcmp(mv_version_string(), EXPECTED_VERSION)) { fputs("incompatible Malvado native release\n", stderr); return 1; }
+    /* Check the byte layout before calling library functions that pass colors
+     * by value. A mismatched header can otherwise break the probe itself. */
+    if (sizeof(MvColor) != 4 || _Alignof(MvColor) != 1 || offsetof(MvColor, r) != 0 ||
+        offsetof(MvColor, g) != 1 || offsetof(MvColor, b) != 2 || offsetof(MvColor, a) != 3) {
+        fputs("native ABI layout/value mismatch: MvColor\n", stderr);
+        return 1;
+    }
     MvColor color = {0}, other = {0};
     double hue, saturation, component;
     unsigned char alpha;

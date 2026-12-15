@@ -65,6 +65,29 @@ impl Image {
             window,
         )
     }
+    /// Decode indexed PNG bytes using `source` as their original palette.
+    /// The image retains `source` as its live default palette.
+    pub fn from_indexed_png(
+        window: Rc<Window>,
+        bytes: &[u8],
+        source: &crate::Palette,
+    ) -> Result<Self, Error> {
+        let mut native = std::ptr::null_mut();
+        // SAFETY: the byte slice and palette remain live for the complete call;
+        // native decodes the bytes and retains its own reference to the palette.
+        let result = unsafe {
+            ffi::mv_image_from_indexed_png(
+                bytes.as_ptr(),
+                bytes.len(),
+                source.native(),
+                &mut native,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        crate::engine::result(result)?;
+        Self::owned(native, window)
+    }
     /// Copy packed RGBA bytes into a native texture. No caller buffer is retained.
     pub fn from_rgba(
         window: Rc<Window>,
@@ -233,5 +256,17 @@ impl crate::Game {
     /// Load a PNG relative to this game's current asset directory.
     pub fn load_image(&self, window: Rc<Window>, path: impl AsRef<Path>) -> Result<Image, Error> {
         Image::load(window, self.resolve_asset_path(path)?)
+    }
+
+    /// Load indexed PNG bytes relative to this game's current asset directory.
+    #[cfg(feature = "assets")]
+    pub fn load_indexed_image(
+        &self,
+        window: Rc<Window>,
+        path: impl AsRef<Path>,
+        source: &crate::Palette,
+    ) -> Result<Image, Error> {
+        let bytes = self.asset_read(path)?;
+        Image::from_indexed_png(window, &bytes, source)
     }
 }

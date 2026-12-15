@@ -752,6 +752,12 @@ function malvado.get_assets_dir() end
 ---@return MvImage image
 function malvado.load_image(path) end
 
+---Load a PNG as an indexed image using the supplied source palette. Requires an open window.
+---@param path string Asset path to a PNG.
+---@param source MvPalette Original colors used by the PNG.
+---@return MvImage image
+function malvado.load_indexed_image(path, source) end
+
 ---Read an image size in pixels.
 ---@param image MvImage
 ---@return integer width

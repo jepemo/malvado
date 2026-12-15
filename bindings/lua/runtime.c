@@ -410,6 +410,9 @@ typedef struct { MvSound *alias; int slot; } LuaVoice;
 typedef struct { MvMusic *music; MvResource *resource; } LuaMusic;
 typedef struct { MvFont *font; MvResource *resource; } LuaFont;
 typedef struct { MvPalette *value; } LuaPalette;
+static LuaPalette *check_palette(lua_State *L, int index);
+static const char *read_asset_file(lua_State *L, const char *path,
+                                   const char *resolved, size_t *length);
 typedef struct { int rows, columns, count, directory; } LuaLegacySheet;
 #ifndef _WIN32
 typedef struct { char **names; size_t count; } LuaDirectoryEntries;
@@ -1746,6 +1749,19 @@ self_index(lua_State *L)
         raw_option(L, -1, "graph");
         return 1;
     }
+    if (key && !strcmp(key, "palette")) {
+        MvPalette *palette = NULL;
+        MvResult result = mv_process_image_palette_get(engine.context, self->reference, &palette);
+        if (result != MV_OK) return luaL_error(L, "cannot read process palette (%d)", result);
+        if (!palette) { lua_pushnil(L); return 1; }
+        LuaPalette *handle = lua_newuserdatauv(L, sizeof(*handle), 0);
+        handle->value = NULL;
+        luaL_setmetatable(L, "malvado.palette");
+        result = mv_palette_retain(palette);
+        if (result != MV_OK) return luaL_error(L, "cannot retain process palette (%d)", result);
+        handle->value = palette;
+        return 1;
+    }
     if (key && (!strcmp(key, "x") || !strcmp(key, "y") ||
                 !strcmp(key, "angle") || !strcmp(key, "size"))) {
         lua_getiuservalue(L, 1, 1);
@@ -2043,6 +2059,13 @@ self_newindex(lua_State *L)
         lua_rawset(L, -3);
         return 0;
     }
+    if (key && !strcmp(key, "palette")) {
+        MvPalette *palette = NULL;
+        if (!lua_isnil(L, 3)) palette = check_palette(L, 3)->value;
+        MvResult result = mv_process_image_palette_set(engine.context, self->reference, palette);
+        if (result != MV_OK) return luaL_error(L, "cannot set process palette (%d)", result);
+        return 0;
+    }
     if (key && (!strcmp(key, "x") || !strcmp(key, "y") ||
                 !strcmp(key, "angle") || !strcmp(key, "size")))
         set_process_property(L, self, key, 3);
@@ -2156,6 +2179,7 @@ typedef struct {
     lua_State *thread;
     int self_ref, thread_ref, draw_resources_ref;
     ProcessGraph graph;
+    MvPalette *palette;
     ProcessCollider collider;
     MvCollisionTransform transform;
     double z;
@@ -2207,6 +2231,9 @@ prepare_spawn(lua_State *L)
     read_process_graph(L, graph, &draft->graph);
     lua_remove(L, graph);
     if (!draft->graph.frames) lua_pushnil(L);
+    raw_option(L, 2, "palette");
+    if (!lua_isnil(L, -1)) draft->palette = check_palette(L, -1)->value;
+    lua_pop(L, 1);
     read_process_collider(L, 2, 0, 0, draft->graph.native_sprite, &draft->collider);
     draft->transform = (MvCollisionTransform){spawn_number(L, "x", 0), spawn_number(L, "y", 0),
         spawn_number(L, "angle", 0), spawn_number(L, "size", 1)};
@@ -2258,6 +2285,8 @@ prepare_native_spawn(MvContext *ctx, MvProcessRef ref, void *data)
     (void)mv_process_set_blend(ctx, ref, draft->blend);
     (void)mv_process_set_z(ctx, ref, draft->z);
     MvResult result = apply_process_graph(ctx, ref, &draft->graph, 1);
+    if (result == MV_OK && draft->palette)
+        result = mv_process_image_palette_set(ctx, ref, draft->palette);
     if (result == MV_OK)
         result = apply_process_collider(ctx, ref, &draft->collider, &draft->self->collision_invalid);
     if (result != MV_OK)
@@ -4108,6 +4137,30 @@ load_image(lua_State *L)
     check_arity(L, 1, 1, "load_image(path)");
     const char *path = check_asset_path(L, 1);
     return load_resolved_image(L, path, resolve_asset_path(L, path));
+}
+
+static int
+load_indexed_image(lua_State *L)
+{
+    check_arity(L, 2, 2, "load_indexed_image(path, source)");
+    const char *path = check_asset_path(L, 1);
+    LuaPalette *source = check_palette(L, 2);
+    if (!engine.window) return luaL_error(L, "load_indexed_image requires an open window");
+    const char *resolved = resolve_asset_path(L, path);
+    size_t length = 0;
+    const char *bytes = read_asset_file(L, path, resolved, &length);
+    char diagnostic[256] = {0};
+    MvImage *native = NULL;
+    MvResult result = mv_image_from_indexed_png((const uint8_t *)bytes, length,
+        source->value, &native, diagnostic, sizeof(diagnostic));
+    if (result != MV_OK)
+        return luaL_error(L, "cannot load indexed PNG %s (resolved to %s): %s (%d)",
+            path, resolved, diagnostic[0] ? diagnostic : "invalid indexed PNG", result);
+    LuaImage *image = lua_newuserdatauv(L, sizeof(*image), 0);
+    *image = (LuaImage){.image = native};
+    luaL_setmetatable(L, "malvado.image");
+    manage_image(L, image);
+    return 1;
 }
 
 static int
@@ -6885,6 +6938,7 @@ static const char *const global_names[] = {
     "asset_read",
     "load_asset",
     "load_image",
+    "load_indexed_image",
     "image_size",
     "draw_image",
     "parse_atlas",
@@ -8286,6 +8340,7 @@ open_module(lua_State *L)
         {"asset_read", asset_read},
         {"load_asset", load_asset},
         {"load_image", load_image},
+        {"load_indexed_image", load_indexed_image},
         {"image_size", image_size},
         {"draw_image", draw_image},
         {"legacy_fpg", legacy_fpg},

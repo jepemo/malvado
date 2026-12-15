@@ -296,6 +296,7 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_image_destroy`
 - `mv_image_draw`
 - `mv_image_draw_region`
+- `mv_image_from_indexed_png`
 - `mv_image_from_png`
 - `mv_image_from_rgba`
 - `mv_image_height`
@@ -345,6 +346,8 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_process_image_animation_set`
 - `mv_process_image_animation_set_owned`
 - `mv_process_image_get`
+- `mv_process_image_palette_get`
+- `mv_process_image_palette_set`
 - `mv_process_image_set`
 - `mv_process_image_set_owned`
 - `mv_resource_adopt_font`

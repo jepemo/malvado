@@ -306,6 +306,18 @@ main(void)
     wait_for_window_size(window.width, window.height, "initial game window");
     int width = 0, height = 0;
     assert(mv_game_size(&width, &height) && width == 32 && height == 20);
+    const unsigned char pixels[] = {255, 0, 0, 255, 0, 0, 0, 0};
+    Image rgba = {.data = (void *)pixels, .width = 2, .height = 1,
+        .mipmaps = 1, .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    int png_length;
+    unsigned char *png = ExportImageToMemory(rgba, ".png", &png_length);
+    assert(png && png_length > 0);
+    MvPalette *palette;
+    MvImage *indexed;
+    assert(mv_palette_create(&(MvColor){255, 0, 0, 255}, 1, &palette) == MV_OK);
+    assert(mv_image_from_indexed_png(png, (size_t)png_length, palette, &indexed, NULL, 0) == MV_OK);
+    MemFree(png);
+    assert(mv_palette_set(palette, 0, (MvColor){40, 100, 160, 255}) == MV_OK);
     mv_window_begin((MvColor){0, 0, 0, 255});
     assert(mv_window_clip_begin(0, 0, 8, 8));
     assert(mv_window_draw_box(0, 0, 32, 20, 1, (MvColor){255, 0, 0, 255}));
@@ -319,6 +331,8 @@ main(void)
         }
     }
     mv_window_draw_text("A", 1, 1, 12, (MvColor){255, 255, 255, 255});
+    assert(mv_image_draw_region(indexed, (MvImageRegion){0, 0, 2, 1},
+        (MvImageTransform){22, 4, 0, 0, 3, 0}));
     malvado_window_present();
     Image screen = read_drawable();
     MvPresentationRect rect;
@@ -334,6 +348,8 @@ main(void)
     Color pattern_odd = GetImageColor(screen, rect.x + 13 * scale, rect.y + 4 * scale);
     assert(pattern_even.r == 255 && pattern_even.g == 255 && pattern_even.b == 0);
     assert(pattern_odd.r == 0 && pattern_odd.g == 255 && pattern_odd.b == 0);
+    assert(matches(canvas_pixel(screen, game, rect, 24, 5), 40, 100, 160, 0));
+    assert(matches(canvas_pixel(screen, game, rect, 25, 5), 0, 0, 0, 0));
     int white_text_pixel = 0;
     for (int y = 4; y < screen.height / 3 && !white_text_pixel; ++y) {
         for (int x = 4; x < screen.width / 3; ++x) {
@@ -347,6 +363,8 @@ main(void)
     assert(white_text_pixel);
     UnloadImage(screen);
     mv_window_end();
+    mv_image_destroy(indexed);
+    assert(mv_palette_release(palette) == MV_OK);
     mv_window_begin((MvColor){80, 40, 20, 128});
     assert(mv_window_draw_box(12, 8, 8, 4, 1, (MvColor){0, 0, 255, 255}));
     assert(mv_window_draw_fade((MvColor){12, 34, 56, 255}));

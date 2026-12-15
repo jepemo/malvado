@@ -461,6 +461,34 @@ pub struct SpriteGeometry {
 }
 #[cfg(feature = "graphics")]
 impl crate::Handle {
+    /// Set a graph-scoped palette override for the current image. Native code
+    /// retains the palette; pass `None` to restore the image's default palette.
+    pub fn set_image_palette(&self, palette: Option<&crate::Palette>) -> Result<(), Error> {
+        let ctx = self.inner.runtime.live()?;
+        let native = palette.map_or(std::ptr::null_mut(), crate::Palette::native);
+        crate::engine::result(unsafe {
+            malvado_sys::graphics::mv_process_image_palette_set(ctx, self.inner.reference, native)
+        })
+    }
+
+    /// Return an owned reference to the current graph palette override, if set.
+    /// The returned palette can outlive this process handle.
+    pub fn image_palette(&self) -> Result<Option<crate::Palette>, Error> {
+        let mut native = std::ptr::null_mut();
+        crate::engine::result(unsafe {
+            malvado_sys::graphics::mv_process_image_palette_get(
+                self.inner.runtime.live()?,
+                self.inner.reference,
+                &mut native,
+            )
+        })?;
+        if native.is_null() {
+            Ok(None)
+        } else {
+            crate::Palette::from_borrowed(native).map(Some)
+        }
+    }
+
     /// Select a sprite through native graph storage. The transferred image owner
     /// retains its window until replacement, clear or process/context cleanup.
     pub fn set_sprite(&self, sprite: &SpriteImage) -> Result<(), Error> {

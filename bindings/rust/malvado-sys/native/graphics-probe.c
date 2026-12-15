@@ -244,11 +244,14 @@ _Static_assert(_Generic(&mv_resource_adopt_sound, MvResult (*)(MvContext *, cons
 _Static_assert(_Generic(&mv_resource_adopt_music, MvResult (*)(MvContext *, const MvProcessRef *, MvMusic *, MvResource **): 1, default: 0), "mv_resource_adopt_music signature");
 
 _Static_assert(_Generic(&mv_image_from_png, MvImage * (*)(const uint8_t *, size_t): 1, default: 0), "mv_image_from_png signature");
+_Static_assert(_Generic(&mv_image_from_indexed_png, MvResult (*)(const uint8_t *, size_t, MvPalette *, MvImage **, char *, size_t): 1, default: 0), "mv_image_from_indexed_png signature");
 
 _Static_assert(_Generic(&mv_image_retain, int (*)(MvImage *): 1, default: 0), "mv_image_retain signature");
 
 _Static_assert(_Generic(&mv_process_image_set, MvResult (*)(MvContext *, MvProcessRef, MvImageGraphic): 1, default: 0), "mv_process_image_set signature");
 _Static_assert(_Generic(&mv_process_image_get, MvResult (*)(MvContext *, MvProcessRef, MvImageGraphic *, int *): 1, default: 0), "mv_process_image_get signature");
+_Static_assert(_Generic(&mv_process_image_palette_set, MvResult (*)(MvContext *, MvProcessRef, MvPalette *): 1, default: 0), "mv_process_image_palette_set signature");
+_Static_assert(_Generic(&mv_process_image_palette_get, MvResult (*)(MvContext *, MvProcessRef, MvPalette **): 1, default: 0), "mv_process_image_palette_get signature");
 
 _Static_assert(_Generic(&mv_process_image_set_owned, MvResult (*)(MvContext *, MvProcessRef, MvImageGraphic, void *, MvResourceDestroy): 1, default: 0), "mv_process_image_set_owned signature");
 

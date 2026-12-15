@@ -5,6 +5,46 @@ Automatic process images use the process's native
 
 You can load a PNG image after you open a window. By default, drawing uses the full image at its original size and places its top-left corner at the given position.
 
+## Indexed sprites
+
+Use the [indexed palette example](../../examples/indexed-palettes/README.md) to
+see three animated sprites share one transparent PNG. Export an ordinary PNG
+from your art tool and list its opaque RGB colors in a source palette. The
+loader maps exact RGB values to palette positions. It rejects duplicate source
+RGB values, unmapped opaque pixels, and partially transparent source pixels.
+Fully transparent pixels stay invisible. Index zero is a normal color.
+
+- **Lua:** `mv.load_indexed_image(path, source_palette)` resolves the game asset
+  path. Use the resulting image as `self.graph`, or pass it to `mv.parse_atlas`
+  or `mv.parse_aseprite` and select a sprite or an animation. Assign
+  `self.palette = alternate` after the graph, or pass `graph` and `palette` in
+  the same spawn table. `self.palette = nil` restores the live source palette.
+- **C:** `mv_image_from_indexed_png(bytes, length, source, &image, diagnostic,
+  capacity)` returns an owned image on success. Use existing image region and
+  animation bindings. Set the override with
+  `mv_process_image_palette_set(ctx, process, palette)` (`NULL` resets it).
+  `mv_process_image_palette_get(ctx, process, &palette)` borrows the override.
+- **Rust:** use `Image::from_indexed_png(window, bytes, &source)` or, with the
+  `assets` feature, `game.load_indexed_image(window, path, &source)`. With both
+  `graphics` and `assets`, use
+  `handle.set_image_palette(Some(&alternate))` or `None` to reset. The getter
+  `handle.image_palette()` returns an owned palette handle when set.
+
+The override must match the source palette length for every frame. Failed
+assignments leave the current override in place. Frame progression, sleep and
+freeze keep it; replacing the graph or animation binding clears it. Retained
+image and sprite draw commands use the live source palette, not the process
+override. Drawing looks up palette RGBA, then applies process tint and opacity,
+then blends. Recoloring does not change pivots, geometry or colliders.
+
+A graphics window is required. Indexed textures use nearest-neighbor sampling.
+PNG input is limited to 64 MiB and 8192 pixels per side. Each source can have up
+to four alternate textures with a combined 16 MiB limit, in addition to its
+default texture. A graph assignment that would exceed either limit fails.
+The engine releases an alternate texture when no graph uses it. Shared edits
+take effect on the next draw that uses that palette. See the [benchmark](../development/indexed-texture-benchmark.md)
+for the tested backend and workload.
+
 ## Lua
 
 Load the image in the function you pass to `start`. Draw it inside a process, before each `frame`:

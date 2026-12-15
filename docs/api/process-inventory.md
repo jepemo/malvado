@@ -192,7 +192,7 @@ These entries describe the implemented alpha.6 additions, not the complete 2.0 i
 | --- | --- | --- |
 | Shapes and overlap | `mv_collision_overlap`, `mv_rect_overlaps`, `mv_rect_contains` | `collision.circle`, `collision.rect`, `collision.overlap`, `rect_overlaps`, `rect_contains` |
 | Process colliders and queries | `mv_process_collider_set`, `mv_process_collider_clear`, `mv_process_collider_test`, `mv_process_collider_first`, `mv_process_collider_find` | `self.collider`, automatic `self.graph` collider, `process.collision`, `process.collisions` |
-| Process graphics | Process rendering is provided by the Lua binding; native callers use the drawing API | `graphics.circle`, `graphics.rect`, supported image and sprite graphs |
+| Process graphics | Process rendering is provided by the Lua binding; indexed image graphs also accept the `palette` override property, with `nil` restoring the default palette | `graphics.circle`, `graphics.rect`, supported image and sprite graphs |
 | Static world | `mv_collision_world_create`, `mv_collision_world_destroy`, `mv_collision_world_add_rect`, `mv_collision_world_query`, `mv_collision_world_sweep`, `mv_collision_world_move` | `world_create`, `world_add_rect`, `world_overlap`, `world_sweep`, `world_collision`, `world_move` |
 
 The world owns its static rectangles. Process colliders are copied into their context. Lua graphic descriptors retain their resources. Pixel masks, automatic colliders for legacy FPG sheets, and world shapes other than static rectangles are not supported.

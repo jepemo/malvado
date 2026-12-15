@@ -28,6 +28,7 @@
 #include "../core/context_internal.h"
 #include "../core/process.h"
 #include "../core/process_graphics.h"
+#include "../core/indexed_image.h"
 #include "raylib.h"
 #ifdef MV_DESKTOP_GLFW
 #define GLFW_INCLUDE_NONE
@@ -56,14 +57,35 @@
 #ifdef MV_DESKTOP_GLFW
 #include "window_placement.h"
 #endif
+
+static int image_draw_region_palette(const MvImage *image, MvPalette *palette,
+    MvImageRegion region, MvImageTransform transform);
+int malvado_image_indexed_palette_size(const MvImage *image, size_t *out);
+MvResult malvado_image_palette_lease(MvImage *image, MvPalette *palette, int acquire);
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif
+
+enum { INDEXED_VARIANT_SLOTS = 4 };
+#define INDEXED_VARIANT_BYTE_LIMIT (16u * 1024u * 1024u)
+typedef struct {
+    uint8_t *indices, *mask;
+    size_t pixel_count, palette_count, variant_bytes;
+    MvPalette *source_palette;
+    MvColor default_snapshot[256];
+    struct {
+        MvPalette *palette;
+        MvColor snapshot[256];
+        Texture2D texture;
+        size_t leases, bytes;
+    } variants[INDEXED_VARIANT_SLOTS];
+} IndexedImage;
 
 struct MvImage {
     Texture2D texture;
     size_t references;
     char *path;
+    IndexedImage *indexed;
     struct MvImage *next;
 };
 /* Weak index: references belong to callers, not the cache. The platform owns
@@ -1682,7 +1704,7 @@ mv_window_draw_graphic(MvCollisionShape shape, MvCollisionTransform transform, M
 
 static int
 draw_selected_graph(MvGraphic graphic, const MvImageGraphic *image,
-                    MvCollisionTransform transform)
+                    MvCollisionTransform transform, MvPalette *palette)
 {
     if (!image) {
         return mv_window_draw_graphic(graphic.shape, transform,
@@ -1691,7 +1713,7 @@ draw_selected_graph(MvGraphic graphic, const MvImageGraphic *image,
     MvImageTransform visual = {(float)transform.x, (float)transform.y,
         (float)image->pivot_x, (float)image->pivot_y,
         (float)transform.scale, (float)transform.angle};
-    return mv_image_draw_region(image->image, image->region, visual);
+    return image_draw_region_palette(image->image, palette, image->region, visual);
 }
 
 static uint8_t
@@ -2312,6 +2334,8 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
         transform.x += view.x;
         transform.y += view.y;
         const MvImageGraphic *selected_image = has_image ? &image : NULL;
+        MvPalette *image_palette = NULL;
+        (void)mv_process_image_palette_get(ctx, ref, &image_palette);
         /* Individually valid offsets can exceed the scroll limit when added. */
         int draw_commands = command_count && isfinite(view.x) && isfinite(view.y) &&
                             fabs(view.x) <= FLT_MAX / 16 && fabs(view.y) <= FLT_MAX / 16;
@@ -2319,7 +2343,8 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
         int process_scope = !scope_needed || process_blend_begin(process_draw_style.blend);
         if (!process_scope)
             render_success = 0;
-        if (draw_graph && process_scope && draw_selected_graph(graphic, selected_image, transform) && graphs)
+        if (draw_graph && process_scope &&
+            draw_selected_graph(graphic, selected_image, transform, image_palette) && graphs)
             graphs[graph_count++] = debug_graph(view, graphic, selected_image, transform, debug);
         if (draw_commands && process_scope && !draw_projected_commands(ctx, ref, view.x, view.y))
             render_success = 0;
@@ -2526,6 +2551,194 @@ mv_image_from_png(const uint8_t *data, size_t length)
     return image;
 }
 
+static MvResult
+image_from_rgba_indexed(int width, int height, const uint8_t *pixels, size_t length,
+                        MvPalette *source_palette, const MvColor *colors, size_t count,
+                        MvImage **out, char *diagnostic, size_t capacity)
+{
+    if (!pixels || !colors || count < 1 || count > 256 || width < 1 || height < 1 ||
+        width > 8192 || height > 8192 || (size_t)width > SIZE_MAX / (size_t)height / 4 ||
+        length < (size_t)width * (size_t)height * 4) return MV_INVALID_ARGUMENT;
+    size_t pixel_count = (size_t)width * (size_t)height;
+    uint8_t *indices = malloc(pixel_count), *mask = malloc(pixel_count);
+    uint8_t *expanded = malloc(pixel_count * 4);
+    if (!indices || !mask || !expanded) {
+        free(indices); free(mask); free(expanded);
+        if (diagnostic && capacity) snprintf(diagnostic,capacity,"out of memory indexing pixels");
+        return MV_OUT_OF_MEMORY;
+    }
+    if (malvado_indexed_rgba_map(pixels, pixel_count, colors, count, indices, mask,
+                                 diagnostic, capacity, (size_t)width) != MV_OK) {
+        free(indices); free(mask); free(expanded); return MV_INVALID_ARGUMENT;
+    }
+    malvado_indexed_rgba_expand(indices, mask, pixel_count, colors, expanded);
+    Image rgba_image={.data=expanded,.width=width,.height=height,.mipmaps=1,
+        .format=PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    Texture2D texture=LoadTextureFromImage(rgba_image);
+    free(expanded);
+    if (!IsTextureValid(texture)) {
+        free(indices); free(mask);
+        if (diagnostic && capacity) snprintf(diagnostic,capacity,"could not create indexed image texture");
+        return MV_IO_ERROR;
+    }
+    MvImage *image=calloc(1,sizeof(*image));
+    IndexedImage *indexed = calloc(1,sizeof(*indexed));
+    if (!image || !indexed) {
+        free(image); free(indexed); free(indices); free(mask); UnloadTexture(texture);
+        if (diagnostic && capacity) snprintf(diagnostic,capacity,"out of memory creating indexed image");
+        return MV_OUT_OF_MEMORY;
+    }
+    MvResult result = mv_palette_retain(source_palette);
+    if (result != MV_OK) {
+        free(image); free(indexed); free(indices); free(mask); UnloadTexture(texture); return result;
+    }
+    image->texture=texture; image->references=1;
+    indexed->indices=indices; indexed->mask=mask; indexed->pixel_count=pixel_count;
+    indexed->palette_count=count; indexed->source_palette=source_palette;
+    memcpy(indexed->default_snapshot,colors,count*sizeof(*colors));
+    image->indexed=indexed;
+    SetTextureFilter(image->texture,TEXTURE_FILTER_POINT);
+    diagnostic_increment(&live_images);
+    *out=image;
+    return MV_OK;
+}
+
+MvResult
+mv_image_from_indexed_png(const uint8_t *data, size_t length, MvPalette *source_palette,
+                          MvImage **out, char *diagnostic, size_t diagnostic_capacity)
+{
+    static const uint8_t signature[]={137,80,78,71,13,10,26,10};
+    if (diagnostic && diagnostic_capacity) diagnostic[0]='\0';
+    if (!data || !source_palette || !out)
+        return MV_INVALID_ARGUMENT;
+    if (!IsWindowReady()) {
+        if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"indexed PNG loading needs a graphics window");
+        return MV_INVALID_ARGUMENT;
+    }
+    if (length < 24 || length > 64u*1024u*1024u ||
+        memcmp(data,signature,sizeof(signature)) || memcmp(data+12,"IHDR",4)) {
+        if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"invalid PNG data or size");
+        return MV_INVALID_ARGUMENT;
+    }
+    for (size_t offset=16;offset<=20;offset+=4) {
+        uint32_t dimension=((uint32_t)data[offset]<<24)|((uint32_t)data[offset+1]<<16)|
+            ((uint32_t)data[offset+2]<<8)|data[offset+3];
+        if (!dimension || dimension>8192) {
+            if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"PNG dimensions must be in 1..8192");
+            return MV_INVALID_ARGUMENT;
+        }
+    }
+    size_t count;
+    if (mv_palette_size(source_palette, &count) != MV_OK) return MV_INVALID_ARGUMENT;
+    MvColor colors[256];
+    if (mv_palette_copy(source_palette, colors, 256) != MV_OK) return MV_INVALID_ARGUMENT;
+    Image decoded = LoadImageFromMemory(".png", data, (int)length);
+    if (!IsImageValid(decoded)) {
+        if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"PNG decode failed");
+        return MV_INVALID_ARGUMENT;
+    }
+    Color *pixels = LoadImageColors(decoded);
+    if (!pixels) {
+        UnloadImage(decoded);
+        if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"out of memory decoding PNG pixels");
+        return MV_OUT_OF_MEMORY;
+    }
+    size_t n = (size_t)decoded.width * (size_t)decoded.height;
+    uint8_t *rgba = malloc(n * 4);
+    if (!rgba) {
+        UnloadImageColors(pixels); UnloadImage(decoded);
+        if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"out of memory copying PNG pixels");
+        return MV_OUT_OF_MEMORY;
+    }
+    for (size_t i = 0; i < n; ++i) { rgba[i*4]=pixels[i].r; rgba[i*4+1]=pixels[i].g; rgba[i*4+2]=pixels[i].b; rgba[i*4+3]=pixels[i].a; }
+    MvImage *image = NULL;
+    MvResult result=image_from_rgba_indexed(decoded.width, decoded.height, rgba, n*4,
+        source_palette,colors,count,&image,diagnostic,diagnostic_capacity);
+    free(rgba); UnloadImageColors(pixels); UnloadImage(decoded);
+    if (result != MV_OK) return result;
+    *out = image;
+    return MV_OK;
+}
+
+int
+malvado_image_indexed_palette_size(const MvImage *image, size_t *out)
+{
+    if (!image || !out || !image->indexed) return 0;
+    *out = image->indexed->palette_count;
+    return 1;
+}
+
+static MvResult
+load_indexed_texture(const MvImage *image, const MvColor *colors, Texture2D *out)
+{
+    const IndexedImage *indexed = image->indexed;
+    uint8_t *rgba = malloc(indexed->pixel_count * 4);
+    if (!rgba) return MV_OUT_OF_MEMORY;
+    malvado_indexed_rgba_expand(indexed->indices, indexed->mask, indexed->pixel_count, colors, rgba);
+    Texture2D texture = LoadTextureFromImage((Image){.data = rgba, .width = image->texture.width,
+        .height = image->texture.height, .mipmaps = 1, .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+    free(rgba);
+    if (!IsTextureValid(texture)) return MV_IO_ERROR;
+    SetTextureFilter(texture, TEXTURE_FILTER_POINT);
+    *out = texture;
+    return MV_OK;
+}
+
+MvResult
+malvado_image_palette_lease(MvImage *image, MvPalette *palette, int acquire)
+{
+    if (!image || !image->indexed || !palette) return MV_INVALID_ARGUMENT;
+    IndexedImage *indexed=image->indexed;
+    size_t count;
+    if (mv_palette_size(palette,&count)!=MV_OK || count!=indexed->palette_count)
+        return MV_INVALID_ARGUMENT;
+    if (palette == indexed->source_palette) return MV_OK;
+    for (size_t i=0;i<INDEXED_VARIANT_SLOTS;++i) {
+        if (indexed->variants[i].palette==palette) {
+            if (acquire) {
+                if (indexed->variants[i].leases==SIZE_MAX) return MV_OVERFLOW;
+                ++indexed->variants[i].leases;
+            } else if (indexed->variants[i].leases) {
+                if (--indexed->variants[i].leases==0) {
+                    if (IsTextureValid(indexed->variants[i].texture)) {
+                        mv_window_flush();
+                        UnloadTexture(indexed->variants[i].texture);
+                    }
+                    indexed->variant_bytes-=indexed->variants[i].bytes;
+                    mv_palette_release(indexed->variants[i].palette);
+                    memset(&indexed->variants[i],0,sizeof(indexed->variants[i]));
+                }
+            }
+            return MV_OK;
+        }
+    }
+    if (!acquire) return MV_OK;
+    size_t slot=INDEXED_VARIANT_SLOTS;
+    for (size_t i=0;i<INDEXED_VARIANT_SLOTS;++i)
+        if (!indexed->variants[i].palette) { slot=i; break; }
+    size_t bytes=indexed->pixel_count*4;
+    if (slot==INDEXED_VARIANT_SLOTS || bytes>INDEXED_VARIANT_BYTE_LIMIT ||
+        bytes>INDEXED_VARIANT_BYTE_LIMIT-indexed->variant_bytes)
+        return MV_OUT_OF_MEMORY;
+    MvResult result=mv_palette_retain(palette);
+    if (result!=MV_OK) return result;
+    MvColor colors[256];
+    Texture2D texture;
+    result = mv_palette_copy(palette, colors, count);
+    if (result == MV_OK) result = load_indexed_texture(image, colors, &texture);
+    if (result != MV_OK) {
+        mv_palette_release(palette);
+        return result;
+    }
+    indexed->variants[slot].palette=palette;
+    indexed->variants[slot].texture=texture;
+    memcpy(indexed->variants[slot].snapshot, colors, count * sizeof(*colors));
+    indexed->variants[slot].leases=1;
+    indexed->variants[slot].bytes=bytes;
+    indexed->variant_bytes+=bytes;
+    return MV_OK;
+}
+
 int
 mv_image_retain(MvImage *image)
 {
@@ -2546,6 +2759,17 @@ mv_image_destroy(MvImage *image)
         if (*link) *link = image->next;
         free(image->path);
     }
+    if (image->indexed) {
+        if (IsWindowReady()) mv_window_flush();
+        for (size_t i=0;i<INDEXED_VARIANT_SLOTS;++i) {
+            if (IsTextureValid(image->indexed->variants[i].texture)) UnloadTexture(image->indexed->variants[i].texture);
+            if (image->indexed->variants[i].palette) mv_palette_release(image->indexed->variants[i].palette);
+        }
+        mv_palette_release(image->indexed->source_palette);
+        free(image->indexed->indices);
+        free(image->indexed->mask);
+        free(image->indexed);
+    }
     UnloadTexture(image->texture);
     free(image);
     if (live_images) --live_images;
@@ -2563,25 +2787,63 @@ mv_image_height(const MvImage *image)
     return image ? image->texture.height : 0;
 }
 
+static Texture2D
+image_palette_texture(MvImage *image, MvPalette *palette)
+{
+    IndexedImage *indexed=image->indexed;
+    if (!indexed) return palette ? (Texture2D){0} : image->texture;
+    int is_default=palette==NULL || palette==indexed->source_palette;
+    if (is_default) palette=indexed->source_palette;
+    size_t slot=INDEXED_VARIANT_SLOTS;
+    if (!is_default) for (size_t i=0;i<INDEXED_VARIANT_SLOTS;++i)
+        if (indexed->variants[i].palette==palette) { slot=i; break; }
+    if (!is_default && slot==INDEXED_VARIANT_SLOTS) return (Texture2D){0};
+    MvColor colors[256];
+    if (mv_palette_copy(palette,colors,indexed->palette_count)!=MV_OK) return (Texture2D){0};
+    MvColor *snapshot=is_default ? indexed->default_snapshot : indexed->variants[slot].snapshot;
+    Texture2D old_texture=is_default ? image->texture : indexed->variants[slot].texture;
+    if (IsTextureValid(old_texture) && !memcmp(colors,snapshot,indexed->palette_count*sizeof(MvColor)))
+        return old_texture;
+    Texture2D texture;
+    if (load_indexed_texture(image, colors, &texture) != MV_OK) return old_texture;
+    if (IsTextureValid(old_texture)) {
+        mv_window_flush();
+        UnloadTexture(old_texture);
+    }
+    if (is_default) image->texture=texture;
+    else indexed->variants[slot].texture=texture;
+    memcpy(snapshot,colors,indexed->palette_count*sizeof(MvColor));
+    return texture;
+}
+
 void
 mv_image_draw(const MvImage *image, int x, int y)
 {
-    if (image)
-        DrawTexture(image->texture, x, y, WHITE);
+    if (image) {
+        Texture2D texture=image_palette_texture((MvImage *)image,NULL);
+        if (IsTextureValid(texture)) DrawTexture(texture,x,y,WHITE);
+    }
 }
 
 int
 mv_image_draw_region(const MvImage *image, MvImageRegion region, MvImageTransform transform)
 {
-    if (!mv_image_region_valid(image, region, transform))
-        return 0;
-    Rectangle source = {(float)region.x, (float)region.y, (float)region.width, (float)region.height};
-    Rectangle destination = {transform.x, transform.y,
-                             region.width * transform.scale, region.height * transform.scale};
-    Vector2 pivot = {transform.pivot_x * transform.scale, transform.pivot_y * transform.scale};
-    MvColor tint = process_tint_color((MvColor){255, 255, 255, 255});
-    DrawTexturePro(image->texture, source, destination, pivot, transform.rotation,
-                   (Color){tint.r, tint.g, tint.b, tint.a});
+    return image_draw_region_palette(image, NULL, region, transform);
+}
+
+static int
+image_draw_region_palette(const MvImage *image, MvPalette *palette, MvImageRegion region,
+                          MvImageTransform transform)
+{
+    if (!mv_image_region_valid(image, region, transform)) return 0;
+    Texture2D texture=image_palette_texture((MvImage *)image,palette);
+    if (!IsTextureValid(texture)) return 0;
+    Rectangle source={(float)region.x,(float)region.y,(float)region.width,(float)region.height};
+    Rectangle destination={transform.x,transform.y,region.width*transform.scale,region.height*transform.scale};
+    Vector2 pivot={transform.pivot_x*transform.scale,transform.pivot_y*transform.scale};
+    MvColor tint=process_tint_color((MvColor){255,255,255,255});
+    DrawTexturePro(texture,source,destination,pivot,transform.rotation,
+        (Color){tint.r,tint.g,tint.b,tint.a});
     return 1;
 }
 void mv_window_flush(void) { rlDrawRenderBatchActive(); }

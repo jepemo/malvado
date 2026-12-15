@@ -3,6 +3,9 @@
 
 local mv = require("malvado")
 assert(not pcall(mv.load_image, "fixtures/red.png"))
+local source_palette = mv.palette_create({mv.rgb(255, 0, 0), mv.rgb(0, 255, 0), mv.rgb(0, 0, 255)})
+assert(not pcall(mv.load_indexed_image, "fixtures/red.png", {}))
+assert(not pcall(mv.load_indexed_image, "fixtures/red.png", source_palette))
 assert(mv.draw_image_region == nil)
 mv.import_globals()
 assert(draw_image_region == nil and draw_image == mv.draw_image)
@@ -17,6 +20,19 @@ local worker = mv.process(function(self)
     assert(method_width == width and method_height == height)
     assert(image.size(image) == width)
     assert(not pcall(image.size, nil) and not pcall(image.size, self))
+    local indexed = mv.load_indexed_image("fixtures/red.png", source_palette)
+    assert(mv.image_size(indexed) == 8)
+    local wrong_size = mv.palette_create({mv.rgb(255, 0, 0)})
+    self.graph = indexed
+    assert(not pcall(function() self.palette = wrong_size end))
+    local replacement = mv.palette_create({mv.rgb(255, 0, 0), mv.rgb(0, 255, 0), mv.rgb(0, 0, 255)})
+    self.palette = replacement
+    local retained = self.palette
+    assert(retained and mv.palette_size(retained) == 3)
+    assert(mv.palette_get(retained, 1)[2] == 255)
+    self.palette = nil
+    assert(self.palette == nil)
+    self.graph = nil
     local function draw_count()
         for _, process in ipairs(mv.snapshot().processes) do
             if process.id == self.id then return process.draw_commands end

@@ -1,6 +1,6 @@
 # Dynamic palettes and indexed-color workflows
 
-Status: P1 is implemented and verified in the development branch. P2–P5 are
+Status: P1 and P3.1 are implemented. P2, further P3 work, P4, and P5 are
 proposals. This document does not assign releases.
 
 ## Goals and coordination
@@ -101,22 +101,25 @@ after palette lookup instead, if the selected rendering path supports it.
 pixels; give two enemies different team colors while they share one graph; and
 retain the original indices of a classic indexed sprite sheet.
 
-**Provisional design/API.** Compare a GPU index texture plus palette lookup
-against a CPU-expanded palette cache. Candidate APIs are C
-`mv_process_set_palette(process, palette)` / `mv_graph_set_indexed_image(...)`,
-Lua `self.palette = palette` and `graph_load_indexed(...)`, and Rust
-`Process::set_palette` plus an indexed graph loader. These are sketches only.
-The same graph must support independent per-process palettes. A shared mutable
-palette reference may enable live cycling for all users; copied snapshots may
-isolate an actor. Default/nil behavior, snapshot semantics, and compatibility
-with ordinary RGBA graphs require an explicit choice.
+**P3.1 implemented.** The C
+platform API provides `mv_image_from_indexed_png` and
+`mv_process_image_palette_set/get`. Lua provides `load_indexed_image(path,
+source_palette)` and the process `palette` property. A process palette is a
+retained, shared mutable handle; edits are visible to every process using that
+handle. Setting it to `nil` restores the image's source colors. Palette count
+must match, and the override is valid only for indexed image graphs. The
+raylib backend keeps indexed pixels and expands palette variants to textures;
+this is not a GPU index-texture shader. `examples/indexed-palettes/` shows two
+actors sharing a changing palette and a third actor switching among three
+palettes. All three use a two-frame indexed atlas. C, Lua, and Rust reuse the
+existing region/frame paths. See the [image guide](../api/images.md#indexed-sprites)
+for the current contract and limits.
 
 **Dependencies and ownership.** Depends on P1, image/graph lifetime, animation,
-batching, and renderer-safe upload/resource services. Palette references must be
-retained or copied according to the chosen API, validated before publication,
-and released when processes/graphs/context end. Define when edits become visible
-relative to a tick and draw command. A palette may not outlive its context unless
-the resource contract explicitly supports it.
+batching, and renderer-safe upload/resource services. The graph retains its
+palette and releases it when the graph ends. The image retains its source
+palette. Palette changes are read when rendering the graph; shared references
+therefore update all users. Resources remain owner-thread operations.
 
 **Semantics and rendering details.** Preserve original indices through trim and
 frame selection. Define pivot and animation metadata independently of palette
@@ -142,14 +145,17 @@ API, or change to the FPG reader's color conversion contract. Palette masks are
 not a replacement for collision masks; keep mask independence explicit with
 collision #38.
 
-**Unresolved choices.** GPU lookup versus CPU cache and fallback threshold;
-mutable shared reference versus per-process snapshot; what nil restores; default
-palette for RGBA graphs; alpha model; batching strategy; filtering rules; maximum
-palette size; indexed PNG/Aseprite metadata subset; whether palette changes are
-tick- or draw-boundary visible.
+**Remaining questions.** The current renderer uses CPU-expanded palette
+variants; a GPU lookup path and performance thresholds remain open. The loader
+supports exact opaque RGB matching and fully transparent pixels, but not partial
+alpha or PNG palette metadata. Further Aseprite metadata support, filtering,
+batching, and measured mobile limits remain open.
 
-**Experiments and acceptance.** Render a shared animated graph on two actors
-with distinct palettes and on multiple actors with one live shared palette.
+**Experiments and acceptance.** Existing tests render a shared image on actors
+with different and shared palettes and verify mutation, transparency, validation,
+and cleanup. The runnable Lua example demonstrates shared updates. Additional
+measurements should render a shared animated graph on actors with distinct
+palettes and on multiple actors with one live shared palette.
 Cycle entries while retaining pixel indices; compare GPU and CPU output exactly
 for nearest filtering and document any supported filtered differences. Measure
 desktop and mobile-class target frame time, memory, upload bytes and batch/draw
