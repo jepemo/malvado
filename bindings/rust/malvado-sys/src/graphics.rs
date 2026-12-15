@@ -316,6 +316,14 @@ pub struct MvImageTransform {
 unsafe extern "C" {
     pub fn mv_image_load(path: *const c_char) -> *mut MvImage;
     pub fn mv_image_from_png(data: *const u8, length: usize) -> *mut MvImage;
+    pub fn mv_image_from_indexed_png(
+        data: *const u8,
+        length: usize,
+        source: *mut crate::MvPalette,
+        out: *mut *mut MvImage,
+        diagnostic: *mut std::ffi::c_char,
+        capacity: usize,
+    ) -> c_int;
     pub fn mv_image_from_rgba(
         width: c_int,
         height: c_int,
@@ -612,6 +620,16 @@ unsafe extern "C" {
         process: crate::MvProcessRef,
         out: *mut MvImageGraphic,
         present: *mut c_int,
+    ) -> c_int;
+    pub fn mv_process_image_palette_set(
+        ctx: *mut crate::MvContext,
+        process: crate::MvProcessRef,
+        palette: *mut crate::MvPalette,
+    ) -> c_int;
+    pub fn mv_process_image_palette_get(
+        ctx: *mut crate::MvContext,
+        process: crate::MvProcessRef,
+        out: *mut *mut crate::MvPalette,
     ) -> c_int;
 }
 

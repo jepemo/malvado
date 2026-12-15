@@ -4,6 +4,10 @@ A palette stores 1..=256 colors. It is independent of images and FPG assets;
 assign colors explicitly when drawing indexed artwork or cycling colors.
 See [images](images.md), [FPG import](fpg.md), and [drawing](drawing.md).
 
+[Indexed sprites](images.md#indexed-sprites) retain a live palette. To recolor
+several actors together, give them the same handle. To change one actor only,
+clone the palette and assign the clone to that actor.
+
 ## Lua API (8 operations)
 
 Palette handles support both `palette_get(p, index)` and `p:get(index)` method

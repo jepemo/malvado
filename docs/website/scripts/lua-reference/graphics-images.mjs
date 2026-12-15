@@ -310,6 +310,17 @@ export default {
     notes: 'The image uses the upper-left pivot for process drawing and its default collider. Call during startup after the window opens or from a process. Lua releases the image when its references are gone.',
     related: ['image_size', 'draw_image', 'load_asset'],
   },
+  'images/load_indexed_image': {
+    description: 'Load a PNG as an indexed image using the supplied source palette. Use a process palette override to recolor the same source pixels across actors.',
+    signatures: ['mv.load_indexed_image(path, source_palette)', 'load_indexed_image(path, source_palette)'],
+    params: [['path', assetPath], ['source_palette', 'Required live palette containing the exact opaque RGB colors in the PNG. Fully transparent pixels map to index zero.'],],
+    returns: 'One managed indexed image handle. Partial alpha, duplicate source RGB colors, opaque colors missing from the palette, an invalid file or an absent window raises a Lua error.',
+    exampleId: 'reference-indexed-palettes',
+    exampleSetup: 'With the graphical Malvado SDK and a desktop display, extract the ZIP to an empty directory and run `malvado run main.lua`.',
+    exampleResult: 'Three copies of the same transparent sprite appear. The two left copies change colors together once per second; the right copy keeps its separate palette. Press Escape to exit.',
+    notes: 'The palette has 1–256 entries. Pass the image to `parse_atlas` or `parse_aseprite` to use indexed frame regions and animations. See the Indexed image palettes example in the repository examples.',
+    related: ['load_image', 'image_size', 'draw_image'],
+  },
   'images/image_size': {
     description: 'Read the dimensions of a loaded image. Use them to choose a source region or place the image.',
     signatures: ['mv.image_size(image)', 'image_size(image)', 'image:size()'],

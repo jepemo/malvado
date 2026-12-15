@@ -38,6 +38,24 @@ fn main() {
     }
     assert!(Image::from_png(window.clone(), b"not png").is_err());
     let decoded = Image::from_png(window.clone(), &png).unwrap();
+    let source_palette = malvado::Palette::new(&[
+        Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        Color {
+            r: 0,
+            g: 255,
+            b: 0,
+            a: 255,
+        },
+    ])
+    .unwrap();
+    let indexed = Image::from_indexed_png(window.clone(), &png, &source_palette).unwrap();
+    assert_eq!(indexed.size(), (8, 8));
+    assert!(Image::from_indexed_png(window.clone(), b"not png", &source_palette).is_err());
     png.fill(0);
     assert!(Image::from_png(window.clone(), &png).is_err());
     assert_eq!(decoded.size(), (8, 8));
@@ -102,6 +120,42 @@ fn main() {
         )
         .unwrap();
     frame.image(&second, (80, 10)).unwrap();
+    frame.image(&indexed, (80, 50)).unwrap();
+    pixel(
+        81,
+        51,
+        Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+    );
+    frame
+        .image_region(
+            &indexed,
+            Rectangle {
+                x: 0,
+                y: 0,
+                width: 4,
+                height: 8,
+            },
+            Transform {
+                position: (100.0, 50.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    pixel(
+        101,
+        51,
+        Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+    );
     frame.image(&decoded, (80, 30)).unwrap();
     drop(decoded);
     pixel(
@@ -501,6 +555,8 @@ fn main() {
         },
     );
     drop(frame);
+    drop(indexed);
+    drop(source_palette);
     assert_eq!(Rc::strong_count(&window), 1);
     let pending = Image::from_rgba(window.clone(), 1, 1, &[255, 0, 0, 255]).unwrap();
     let slot = Rc::new(RefCell::new(None));

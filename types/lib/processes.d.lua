@@ -52,6 +52,7 @@
 ---@field blend MvBlend Visual blend mode. Default alpha.
 ---@field fps integer Activations per 60 eligible logical ticks (0..60). Both 0 and 60 run every tick. The initial value comes from instance fields, definition defaults, or the game default.
 ---@field graph MvGraphic|MvAnimation|MvImage|nil Graphic, animation or standalone image to draw. Set nil to clear.
+---@field palette MvPalette|nil Indexed image palette override for this graph. nil restores the image palette.
 ---@field file MvGraphicLibrary|nil Library for contextual graph and animation selection.
 ---@field world MvCollisionWorld|nil World for contextual movement, collision queries and the `world` debug overlay.
 ---@field camera MvCamera|nil|false Camera to draw with. nil: main camera. false: screen space.

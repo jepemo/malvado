@@ -173,6 +173,7 @@ numeric limits, angle units and process-collider behavior.
 | `get_assets_dir` | `mv.get_assets_dir` |
 | `load_asset` | `mv.load_asset` |
 | `load_image` | `mv.load_image` |
+| `load_indexed_image` | `mv.load_indexed_image` |
 | `image_size` | `mv.image_size` |
 | `draw_image` | `mv.draw_image` |
 | `parse_atlas` | `mv.parse_atlas` |

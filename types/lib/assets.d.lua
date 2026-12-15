@@ -18,7 +18,7 @@
 ---@field transparent_zero boolean? Treat palette index 0 as transparent (FPG only). Default true.
 ---@field pivot "center"|"top-left"? Pivot for PNG images. Default: keep the loaded pivot.
 
----Image loaded with `load_image` or `load_asset`.
+---Image loaded with `load_image`, `load_indexed_image` or `load_asset`.
 ---@class MvImage
 ---@field size fun(self: MvImage):integer, integer
 

@@ -1,1 +1,17 @@
 # Unreleased
+
+- C and Lua graphics bindings can load indexed PNGs against a source palette
+  and apply a mutable palette override to a process image graph. Shared palette
+  changes update all processes that use that palette; setting the override to
+  `nil` restores the source colors. See the runnable Lua indexed-palettes
+  example, which uses the existing Lua atlas and animation APIs.
+- `palette` is now a reserved Lua process property. If a game uses `palette`
+  as a custom process field, rename that field in its defaults, spawn options,
+  and process code.
+- Rust graphics bindings can decode indexed PNGs against a source palette and
+  apply a graph-scoped palette override to indexed images. The override works
+  with image sprites and sprite animations; passing `None` restores the source
+  palette.
+- Indexed PNGs now reject images above 4 Mi pixels before decoding and create
+  their initial texture from one RGBA conversion. The palette cache limit is
+  temporary capacity: an unused graph releases its alternate texture lease.

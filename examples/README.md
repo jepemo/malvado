@@ -15,6 +15,8 @@ Color lessons: [Color Playground](color-playground/README.md),
 [Palette Editor](palette-editor/README.md), and
 [Palette Cycling](palette-cycling/README.md). These Lua examples are standalone
 lessons and are not yet part of the selected aligned C/Lua/Rust catalog.
+[Indexed image palettes](indexed-palettes/README.md) shows indexed PNGs,
+transparent art, and a palette shared by two actors.
 
 The directory migration is planned, not complete. Current entry points include:
 

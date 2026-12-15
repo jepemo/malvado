@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include "malvado/malvado.h"
 #include "malvado/graphic.h"
+#include "malvado/palette.h"
 #include "malvado/animation.h"
 
 #ifdef __cplusplus
@@ -462,6 +463,13 @@ MvImage *mv_image_from_rgba(int width, int height, const uint8_t *pixels, size_t
  * window, or allocation/backend failure returns NULL. Destroy before closing
  * the window, as for mv_image_from_rgba. */
 MvImage *mv_image_from_png(const uint8_t *data, size_t length);
+/* Decode PNG and map exact opaque RGB values to source_palette indices. Fully
+ * transparent pixels have separate coverage. Partial alpha, duplicate source RGB, or
+ * opaque unmapped pixels fail with a diagnostic. Success returns one owned
+ * image reference and retains the live default palette. *out is unchanged on
+ * failure. Requires the owner-thread window. */
+MvResult mv_image_from_indexed_png(const uint8_t *data, size_t length,
+    MvPalette *source_palette, MvImage **out, char *diagnostic, size_t diagnostic_capacity);
 /* Acquire another owned reference to a live image. Return 0 for NULL or
  * reference overflow, with no change. Each success needs one destroy call.
  * This does not retain the window; use only on its owner thread. */
@@ -509,6 +517,13 @@ MvResult mv_process_image_set(MvContext *ctx, MvProcessRef process, MvImageGraph
 MvResult mv_process_image_set_owned(MvContext *ctx, MvProcessRef process,
     MvImageGraphic graphic, void *owner, MvResourceDestroy release);
 MvResult mv_process_image_get(MvContext *ctx, MvProcessRef process, MvImageGraphic *out, int *present);
+/* Set a graph-scoped palette override. The graph must be indexed and palette
+ * size must match its source palette. NULL resets to the image's default.
+ * Success retains the palette; get returns a borrowed pointer (or NULL if no
+ * override). The pointer is valid until the override or graph changes or the
+ * process ends. Outputs and graph remain unchanged on error. */
+MvResult mv_process_image_palette_set(MvContext *ctx, MvProcessRef process, MvPalette *palette);
+MvResult mv_process_image_palette_get(MvContext *ctx, MvProcessRef process, MvPalette **out);
 
 /* Copied visual frames. Duration is 1..3600000000 microseconds. */
 typedef struct { MvImageGraphic graphic; uint64_t duration_us; } MvImageAnimationFrame;

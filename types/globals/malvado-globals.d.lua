@@ -335,6 +335,11 @@ function get_assets_dir() end
 ---@return MvImage image
 function load_image(path) end
 
+---@param path string Asset path to a PNG.
+---@param source MvPalette Original colors used by the PNG.
+---@return MvImage image
+function load_indexed_image(path, source) end
+
 ---@param image MvImage
 ---@return integer width
 ---@return integer height

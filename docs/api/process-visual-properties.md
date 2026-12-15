@@ -3,6 +3,8 @@
 Each process has native, copied visual properties: `alpha`, `tint`, and
 `blend`. They style the process graph and its retained drawing commands without
 changing a shared image, graphic, collision shape, or command color.
+For [indexed sprites](images.md#indexed-sprites), the renderer looks up the
+palette color before it applies tint, opacity, and blending.
 
 ## Lua
 

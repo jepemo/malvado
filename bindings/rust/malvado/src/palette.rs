@@ -24,6 +24,25 @@ fn checked(result: i32) -> Result<(), Error> {
 }
 
 impl Palette {
+    #[cfg(all(feature = "graphics", feature = "assets"))]
+    pub(crate) fn from_borrowed(native: *mut sys::MvPalette) -> Result<Self, Error> {
+        if native.is_null() {
+            return Err(Error::InvalidArgument);
+        }
+        // SAFETY: caller received a live borrowed palette and retain creates
+        // this wrapper's independent owning reference.
+        checked(unsafe { sys::mv_palette_retain(native) })?;
+        Ok(Self {
+            native,
+            _thread: PhantomData,
+        })
+    }
+
+    #[cfg(feature = "graphics")]
+    pub(crate) fn native(&self) -> *mut sys::MvPalette {
+        self.native
+    }
+
     /// Copy 1..=256 colors into a new palette.
     pub fn new(colors: &[Color]) -> Result<Self, Error> {
         sys::check_abi().map_err(Error::Abi)?;

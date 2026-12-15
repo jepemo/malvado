@@ -18,6 +18,10 @@
 #include "../core/process.h"
 #include "malvado/platform.h"
 
+/* Implemented by the selected image backend. */
+int malvado_image_indexed_palette_size(const MvImage *image, size_t *out);
+MvResult malvado_image_palette_lease(MvImage *image, MvPalette *palette, int acquire);
+
 int
 mv_image_region_valid(const MvImage *image, MvImageRegion region, MvImageTransform transform)
 {
@@ -43,16 +47,32 @@ typedef struct {
     MvResourceDestroy release;
     size_t count;
     MvCollisionShape shape;
+    MvPalette *palette;
     MvImageGraphic frames[];
 } OwnedImageGraph;
+
+static MvImage *
+graph_image_at(OwnedImageGraph *graph, size_t index)
+{
+    return graph->count ? graph->frames[index].image : graph->graphic.image;
+}
+
+static void
+graph_palette_leases(OwnedImageGraph *graph, MvPalette *palette, int acquire, size_t count)
+{
+    for (size_t i=0;i<count;++i)
+        (void)malvado_image_palette_lease(graph_image_at(graph,i),palette,acquire);
+}
 
 static void
 release_image_graph(void *data)
 {
     OwnedImageGraph *graph = data;
+    if (graph->palette) graph_palette_leases(graph,graph->palette,0,graph->count ? graph->count : 1);
     if (graph->count) {
         for (size_t i = 0; i < graph->count; ++i) mv_image_destroy(graph->frames[i].image);
     } else mv_image_destroy(graph->graphic.image);
+    if (graph->palette) mv_palette_release(graph->palette);
     /* Release the lifetime owner after the final native texture use. */
     if (graph->release) graph->release(graph->owner);
     free(graph);
@@ -100,6 +120,61 @@ mv_process_image_get(MvContext *ctx, MvProcessRef process, MvImageGraphic *out, 
     if (result != MV_OK) return result;
     if (data) *out = ((OwnedImageGraph *)data)->graphic;
     *present = data != NULL;
+    return MV_OK;
+}
+
+MvResult
+mv_process_image_palette_set(MvContext *ctx, MvProcessRef process, MvPalette *palette)
+{
+    void *data;
+    MvResult result = malvado_process_visual_get(ctx, process, &data);
+    if (result != MV_OK) return result;
+    /* Clearing an override is valid for any live process with no image graph. */
+    if (!data) return palette ? MV_INVALID_ARGUMENT : MV_OK;
+    OwnedImageGraph *graph = data;
+    if (graph->palette == palette) return MV_OK;
+    if (palette) {
+        size_t image_size, palette_size;
+        if (!malvado_image_indexed_palette_size(graph->graphic.image, &image_size) ||
+            mv_palette_size(palette, &palette_size) != MV_OK || image_size != palette_size)
+            return MV_INVALID_ARGUMENT;
+        for (size_t i = 0; i < graph->count; ++i) {
+            size_t frame_size;
+            if (!malvado_image_indexed_palette_size(graph->frames[i].image, &frame_size) ||
+                frame_size != palette_size) return MV_INVALID_ARGUMENT;
+        }
+        size_t count=graph->count ? graph->count : 1;
+        size_t acquired=0;
+        for (;acquired<count;++acquired) {
+            result=malvado_image_palette_lease(graph_image_at(graph,acquired),palette,1);
+            if (result!=MV_OK) {
+                graph_palette_leases(graph,palette,0,acquired);
+                return result;
+            }
+        }
+        result = mv_palette_retain(palette);
+        if (result != MV_OK) {
+            graph_palette_leases(graph,palette,0,acquired);
+            return result;
+        }
+    }
+    MvPalette *old = graph->palette;
+    graph->palette = palette;
+    if (old) {
+        graph_palette_leases(graph,old,0,graph->count ? graph->count : 1);
+        mv_palette_release(old);
+    }
+    return MV_OK;
+}
+
+MvResult
+mv_process_image_palette_get(MvContext *ctx, MvProcessRef process, MvPalette **out)
+{
+    if (!out) return MV_INVALID_ARGUMENT;
+    void *data;
+    MvResult result = malvado_process_visual_get(ctx, process, &data);
+    if (result != MV_OK) return result;
+    *out = data ? ((OwnedImageGraph *)data)->palette : NULL;
     return MV_OK;
 }
 

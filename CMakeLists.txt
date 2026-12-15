@@ -87,7 +87,7 @@ set_property(TARGET malvado_process_core PROPERTY INTERFACE_MALVADO_COMPOSITION 
 set_property(TARGET malvado_process_core APPEND PROPERTY COMPATIBLE_INTERFACE_STRING MALVADO_COMPOSITION)
 install(TARGETS malvado_process_core EXPORT MalvadoTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 add_library(malvado_core STATIC $<TARGET_OBJECTS:malvado_process_objects>
-  $<TARGET_OBJECTS:malvado_process_graphics_objects>
+  $<TARGET_OBJECTS:malvado_process_graphics_objects> src/core/indexed_image.c
   $<TARGET_OBJECTS:malvado_presentation_objects> src/core/context_process.c src/core/file_io.c src/core/asset_read.c)
 set_property(TARGET malvado_core PROPERTY INTERFACE_MALVADO_COMPOSITION standard)
 set_property(TARGET malvado_core APPEND PROPERTY COMPATIBLE_INTERFACE_STRING MALVADO_COMPOSITION)
@@ -204,6 +204,8 @@ if(MALVADO_BUILD_RAYLIB)
   target_link_libraries(example-visual-particles PRIVATE malvado_core malvado_platform_raylib)
   add_executable(benchmark-render tools/benchmarks/render.c)
   target_link_libraries(benchmark-render PRIVATE malvado_platform_raylib)
+  add_executable(benchmark-indexed-texture tools/benchmarks/indexed_texture.c)
+  target_link_libraries(benchmark-indexed-texture PRIVATE raylib)
   if(MALVADO_BUILD_GUI_G0)
     enable_language(CXX)
     find_package(OpenGL REQUIRED)
@@ -457,6 +459,10 @@ set_tests_properties(process_draw_order PROPERTIES TIMEOUT 15)
 add_executable(graphic-geometry-test tests/graphic_geometry.c)
 target_link_libraries(graphic-geometry-test PRIVATE malvado_core)
 add_test(NAME graphic_geometry COMMAND graphic-geometry-test)
+add_executable(indexed-image-core-test tests/indexed_image_core.c)
+target_include_directories(indexed-image-core-test PRIVATE src/core)
+target_link_libraries(indexed-image-core-test PRIVATE malvado_core)
+add_test(NAME indexed_image_core COMMAND indexed-image-core-test)
 
 add_executable(version-test tests/version.c)
 target_link_libraries(version-test PRIVATE malvado_core)

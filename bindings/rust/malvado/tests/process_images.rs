@@ -34,6 +34,7 @@ fn main() {
             .unwrap();
         let alias = actor.clone();
         assert!(actor.sprite_geometry().unwrap().is_none());
+        actor.set_image_palette(None).unwrap();
         if mode == "clear" {
             let png = Image::from_png(
                 window.clone(),
@@ -59,6 +60,52 @@ fn main() {
         }
         actor.set_sprite(&sprite).unwrap();
         actor.set_sprite(&sprite).unwrap(); // Replacing an owner keeps the new one live.
+        let palette = malvado::Palette::new(&[
+            malvado::graphic::Color::rgba(0, 0, 0, 0),
+            malvado::graphic::Color::rgb(0, 255, 0),
+        ])
+        .unwrap();
+        assert_eq!(
+            actor.set_image_palette(Some(&palette)),
+            Err(Error::InvalidArgument)
+        );
+        let source = malvado::Palette::new(&[
+            malvado::graphic::Color::rgb(255, 0, 0),
+            malvado::graphic::Color::rgb(0, 255, 0),
+        ])
+        .unwrap();
+        let indexed = Image::from_indexed_png(
+            window.clone(),
+            include_bytes!("../../../../tests/fixtures/red.png"),
+            &source,
+        )
+        .unwrap();
+        let indexed_sprite = indexed.sprite((4.0, 4.0)).unwrap();
+        actor.set_sprite(&indexed_sprite).unwrap();
+        actor.set_image_palette(Some(&palette)).unwrap();
+        let retained_palette = actor.image_palette().unwrap().unwrap();
+        assert_eq!(retained_palette.size().unwrap(), 2);
+        assert_eq!(
+            retained_palette.get(1).unwrap(),
+            malvado::graphic::Color::rgb(0, 255, 0)
+        );
+
+        let frames = [
+            malvado::atlas::SpriteFrame {
+                sprite: indexed_sprite.clone(),
+                duration_us: 50_000,
+            },
+            malvado::atlas::SpriteFrame {
+                sprite: indexed_sprite.clone(),
+                duration_us: 50_000,
+            },
+        ];
+        actor.set_sprite_animation(&frames, true).unwrap();
+        actor.set_image_palette(Some(&palette)).unwrap();
+        assert!(actor.sprite_geometry().unwrap().is_some());
+        actor.set_image_palette(None).unwrap();
+        assert!(actor.image_palette().unwrap().is_none());
+        actor.set_sprite(&sprite).unwrap();
         let geometry = alias.sprite_geometry().unwrap().unwrap();
         assert_eq!(geometry.pivot, (0.5, 1.5));
         assert_eq!(geometry.region.width, 2);
@@ -103,6 +150,12 @@ fn main() {
         assert_eq!(unsafe { malvado_test_pixel(20, 20, 255, 0, 0) }, 1);
         drop(frame);
         game.signal(&actor, Signal::Wake).unwrap();
+        drop(frames);
+        drop(retained_palette);
+        drop(indexed_sprite);
+        drop(indexed);
+        drop(source);
+        drop(palette);
         drop(sprite);
         drop(image);
         drop(window);
