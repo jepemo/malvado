@@ -52,10 +52,11 @@ local worker = mv.process(function(self)
         local default = source_palette:clone()
         weak[2] = default
         local child = mv.process(function() mv.frame() end, {defaults = {graph = indexed, palette = default}})
-        return child()
+        return child(), default
     end
-    local child = spawn_default()
-    assert(child.palette == weak[2])
+    local child, default = spawn_default()
+    assert(child.palette == default)
+    default = nil
     child.graph = image
     child.palette = nil
     collectgarbage("collect")

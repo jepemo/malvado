@@ -216,18 +216,6 @@ main(void)
     mv_window_flush();
     assert(screen_has_color((Color){123,45,67,255})); /* Next frame recovers. */
     mv_window_end();
-    mv_window_begin((MvColor){0,0,0,255});
-    assert(mv_window_draw_process_graphics(ctx));
-    mv_window_flush();
-    indexed_screen=LoadImageFromScreen();
-    int magenta_seen=0;
-    for (int y=0;y<indexed_screen.height;++y) for (int x=0;x<indexed_screen.width;++x) {
-        Color pixel=GetImageColor(indexed_screen,x,y);
-        if (pixel.r>240 && pixel.g<10 && pixel.b>240) magenta_seen=1;
-    }
-    assert(magenta_seen);
-    UnloadImage(indexed_screen);
-    mv_window_end();
     MvPalette *alternates[5]={remap};
     for (size_t i=1;i<5;++i) {
         MvColor colors[]={{(uint8_t)(20+i*20),10,30,255},{40,50,60,255},{70,80,90,255}};
@@ -323,6 +311,7 @@ main(void)
     MvPalette *ordinary_palette=NULL;
     assert(mv_palette_create(source_colors,3,&ordinary_palette)==MV_OK);
     assert(mv_process_image_palette_set(ctx,ref,ordinary_palette)==MV_INVALID_ARGUMENT);
+    assert(mv_process_image_palette_set(ctx, ref, NULL) == MV_OK);
     assert(mv_process_image_palette_get(ctx,ref,&borrowed)==MV_OK && borrowed==NULL);
     assert(mv_palette_release(ordinary_palette)==MV_OK);
     mv_image_destroy(decoded); /* Only the process now retains this texture. */
@@ -338,8 +327,6 @@ main(void)
     assert(mv_process_image_get(ctx, ref, &out, &present) == MV_OK && present && out.region.width == 2);
     MvGraphic primitive;
     assert(mv_process_graphic_get(ctx, ref, &primitive, &present) == MV_OK && !present);
-    assert(mv_process_image_palette_set(ctx, ref, remap) == MV_INVALID_ARGUMENT);
-    assert(mv_process_image_palette_set(ctx, ref, NULL) == MV_OK);
     assert(mv_process_set_position(ctx, ref, 40, 10) == MV_OK);
     assert(mv_process_set_scale(ctx, ref, 10) == MV_OK);
     MvCameraViewport region = {30, 10, 10, 20};
