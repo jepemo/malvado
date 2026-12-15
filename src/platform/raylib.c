@@ -68,17 +68,24 @@ MvResult malvado_image_palette_lease(MvImage *image, MvPalette *palette, int acq
 
 enum { INDEXED_VARIANT_SLOTS = 4 };
 #define INDEXED_VARIANT_BYTE_LIMIT (16u * 1024u * 1024u)
+#define INDEXED_PIXEL_LIMIT (4u * 1024u * 1024u)
+typedef struct {
+    MvPalette *palette;
+    MvColor snapshot[256];
+    Texture2D texture;
+    size_t leases, bytes;
+    uint64_t failure_frame;
+    int failure_logged;
+} IndexedVariant;
+
 typedef struct {
     uint8_t *indices, *mask;
     size_t pixel_count, palette_count, variant_bytes;
     MvPalette *source_palette;
     MvColor default_snapshot[256];
-    struct {
-        MvPalette *palette;
-        MvColor snapshot[256];
-        Texture2D texture;
-        size_t leases, bytes;
-    } variants[INDEXED_VARIANT_SLOTS];
+    uint64_t default_failure_frame;
+    int default_failure_logged;
+    IndexedVariant variants[INDEXED_VARIANT_SLOTS];
 } IndexedImage;
 
 struct MvImage {
@@ -87,10 +94,34 @@ struct MvImage {
     char *path;
     IndexedImage *indexed;
     struct MvImage *next;
+    struct MvImage *next_live;
 };
 /* Weak index: references belong to callers, not the cache. The platform owns
  * one window; callers release all images before closing it. */
 static MvImage *image_cache;
+static MvImage *live_image_list;
+static uint64_t image_render_frame;
+
+static void
+image_live_register(MvImage *image)
+{
+    image->next_live = live_image_list;
+    live_image_list = image;
+}
+
+static void
+image_render_frame_advance(void)
+{
+    if (++image_render_frame != 0) return;
+    /* Clear stamps on wrap so an ancient frame ID cannot suppress retries. */
+    image_render_frame = 1;
+    for (MvImage *image = live_image_list; image; image = image->next_live) {
+        if (!image->indexed) continue;
+        image->indexed->default_failure_frame = 0;
+        for (size_t i = 0; i < INDEXED_VARIANT_SLOTS; ++i)
+            image->indexed->variants[i].failure_frame = 0;
+    }
+}
 typedef struct {
     Sound original;
     size_t references;
@@ -151,6 +182,8 @@ static int multiply_shader_attempted;
 static int test_multiply_shader_failure;
 static unsigned test_multiply_shader_attempt_count, test_multiply_shader_unload_count;
 static int test_multiply_shader_fell_back;
+static unsigned test_indexed_texture_failures, test_indexed_texture_attempts;
+static unsigned test_indexed_texture_warnings;
 #endif
 static uint64_t window_end_calls, live_images, live_fonts, live_sound_samples;
 static uint64_t live_music_streams, live_sound_instances;
@@ -1470,6 +1503,7 @@ capture_text_input(void)
 }
 void mv_window_begin(MvColor c)
 {
+    image_render_frame_advance();
     BeginDrawing();
     drawing_active = 1;
     game_target_presented = 0;
@@ -2521,20 +2555,31 @@ mv_image_from_rgba(int width, int height, const uint8_t *pixels, size_t length)
     return image;
 }
 
-MvImage *
-mv_image_from_png(const uint8_t *data, size_t length)
+static const char *
+png_pixel_count(const uint8_t *data, size_t length, size_t *pixels)
 {
     static const uint8_t signature[] = {137, 80, 78, 71, 13, 10, 26, 10};
-    if (!IsWindowReady() || !data || length < 24 || length > 64u * 1024u * 1024u ||
+    if (!data || length < 24 || length > 64u * 1024u * 1024u ||
         memcmp(data, signature, sizeof(signature)) || memcmp(data + 12, "IHDR", 4))
-        return NULL;
+        return "invalid PNG data or size";
     /* Bound dimensions before asking the backend to allocate decoded pixels. */
+    size_t count = 1;
     for (size_t offset = 16; offset <= 20; offset += 4) {
         uint32_t dimension = ((uint32_t)data[offset] << 24) |
             ((uint32_t)data[offset + 1] << 16) | ((uint32_t)data[offset + 2] << 8) |
             data[offset + 3];
-        if (!dimension || dimension > 8192) return NULL;
+        if (!dimension || dimension > 8192) return "PNG dimensions must be in 1..8192";
+        count *= dimension;
     }
+    *pixels = count;
+    return NULL;
+}
+
+MvImage *
+mv_image_from_png(const uint8_t *data, size_t length)
+{
+    size_t pixels;
+    if (!IsWindowReady() || png_pixel_count(data, length, &pixels)) return NULL;
     Image source = LoadImageFromMemory(".png", data, (int)length);
     if (!IsImageValid(source)) return NULL;
     Texture2D texture = LoadTextureFromImage(source);
@@ -2552,7 +2597,7 @@ mv_image_from_png(const uint8_t *data, size_t length)
 }
 
 static MvResult
-image_from_rgba_indexed(int width, int height, const uint8_t *pixels, size_t length,
+image_from_rgba_indexed(int width, int height, uint8_t *pixels, size_t length,
                         MvPalette *source_palette, const MvColor *colors, size_t count,
                         MvImage **out, char *diagnostic, size_t capacity)
 {
@@ -2561,21 +2606,19 @@ image_from_rgba_indexed(int width, int height, const uint8_t *pixels, size_t len
         length < (size_t)width * (size_t)height * 4) return MV_INVALID_ARGUMENT;
     size_t pixel_count = (size_t)width * (size_t)height;
     uint8_t *indices = malloc(pixel_count), *mask = malloc(pixel_count);
-    uint8_t *expanded = malloc(pixel_count * 4);
-    if (!indices || !mask || !expanded) {
-        free(indices); free(mask); free(expanded);
+    if (!indices || !mask) {
+        free(indices); free(mask);
         if (diagnostic && capacity) snprintf(diagnostic,capacity,"out of memory indexing pixels");
         return MV_OUT_OF_MEMORY;
     }
     if (malvado_indexed_rgba_map(pixels, pixel_count, colors, count, indices, mask,
                                  diagnostic, capacity, (size_t)width) != MV_OK) {
-        free(indices); free(mask); free(expanded); return MV_INVALID_ARGUMENT;
+        free(indices); free(mask); return MV_INVALID_ARGUMENT;
     }
-    malvado_indexed_rgba_expand(indices, mask, pixel_count, colors, expanded);
-    Image rgba_image={.data=expanded,.width=width,.height=height,.mipmaps=1,
+    malvado_indexed_rgba_expand(indices, mask, pixel_count, colors, pixels);
+    Image rgba_image={.data=pixels,.width=width,.height=height,.mipmaps=1,
         .format=PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     Texture2D texture=LoadTextureFromImage(rgba_image);
-    free(expanded);
     if (!IsTextureValid(texture)) {
         free(indices); free(mask);
         if (diagnostic && capacity) snprintf(diagnostic,capacity,"could not create indexed image texture");
@@ -2597,6 +2640,7 @@ image_from_rgba_indexed(int width, int height, const uint8_t *pixels, size_t len
     indexed->palette_count=count; indexed->source_palette=source_palette;
     memcpy(indexed->default_snapshot,colors,count*sizeof(*colors));
     image->indexed=indexed;
+    image_live_register(image);
     SetTextureFilter(image->texture,TEXTURE_FILTER_POINT);
     diagnostic_increment(&live_images);
     *out=image;
@@ -2607,7 +2651,6 @@ MvResult
 mv_image_from_indexed_png(const uint8_t *data, size_t length, MvPalette *source_palette,
                           MvImage **out, char *diagnostic, size_t diagnostic_capacity)
 {
-    static const uint8_t signature[]={137,80,78,71,13,10,26,10};
     if (diagnostic && diagnostic_capacity) diagnostic[0]='\0';
     if (!data || !source_palette || !out)
         return MV_INVALID_ARGUMENT;
@@ -2615,18 +2658,13 @@ mv_image_from_indexed_png(const uint8_t *data, size_t length, MvPalette *source_
         if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"indexed PNG loading needs a graphics window");
         return MV_INVALID_ARGUMENT;
     }
-    if (length < 24 || length > 64u*1024u*1024u ||
-        memcmp(data,signature,sizeof(signature)) || memcmp(data+12,"IHDR",4)) {
-        if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"invalid PNG data or size");
+    size_t pixel_count;
+    const char *error = png_pixel_count(data, length, &pixel_count);
+    if (!error && pixel_count > INDEXED_PIXEL_LIMIT) error = "indexed PNG exceeds the 4 Mi pixel limit";
+    if (error) {
+        if (diagnostic && diagnostic_capacity)
+            snprintf(diagnostic, diagnostic_capacity, "%s", error);
         return MV_INVALID_ARGUMENT;
-    }
-    for (size_t offset=16;offset<=20;offset+=4) {
-        uint32_t dimension=((uint32_t)data[offset]<<24)|((uint32_t)data[offset+1]<<16)|
-            ((uint32_t)data[offset+2]<<8)|data[offset+3];
-        if (!dimension || dimension>8192) {
-            if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"PNG dimensions must be in 1..8192");
-            return MV_INVALID_ARGUMENT;
-        }
     }
     size_t count;
     if (mv_palette_size(source_palette, &count) != MV_OK) return MV_INVALID_ARGUMENT;
@@ -2637,27 +2675,19 @@ mv_image_from_indexed_png(const uint8_t *data, size_t length, MvPalette *source_
         if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"PNG decode failed");
         return MV_INVALID_ARGUMENT;
     }
+    int width = decoded.width, height = decoded.height;
     Color *pixels = LoadImageColors(decoded);
+    UnloadImage(decoded);
     if (!pixels) {
-        UnloadImage(decoded);
         if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"out of memory decoding PNG pixels");
         return MV_OUT_OF_MEMORY;
     }
-    size_t n = (size_t)decoded.width * (size_t)decoded.height;
-    uint8_t *rgba = malloc(n * 4);
-    if (!rgba) {
-        UnloadImageColors(pixels); UnloadImage(decoded);
-        if (diagnostic && diagnostic_capacity) snprintf(diagnostic,diagnostic_capacity,"out of memory copying PNG pixels");
-        return MV_OUT_OF_MEMORY;
-    }
-    for (size_t i = 0; i < n; ++i) { rgba[i*4]=pixels[i].r; rgba[i*4+1]=pixels[i].g; rgba[i*4+2]=pixels[i].b; rgba[i*4+3]=pixels[i].a; }
-    MvImage *image = NULL;
-    MvResult result=image_from_rgba_indexed(decoded.width, decoded.height, rgba, n*4,
-        source_palette,colors,count,&image,diagnostic,diagnostic_capacity);
-    free(rgba); UnloadImageColors(pixels); UnloadImage(decoded);
-    if (result != MV_OK) return result;
-    *out = image;
-    return MV_OK;
+    _Static_assert(sizeof(Color) == 4 && offsetof(Color, r) == 0 && offsetof(Color, g) == 1 &&
+        offsetof(Color, b) == 2 && offsetof(Color, a) == 3, "raylib Color is packed RGBA");
+    MvResult result = image_from_rgba_indexed(width, height, (uint8_t *)pixels,
+        (size_t)width * height * 4, source_palette, colors, count, out, diagnostic, diagnostic_capacity);
+    UnloadImageColors(pixels);
+    return result;
 }
 
 int
@@ -2671,6 +2701,13 @@ malvado_image_indexed_palette_size(const MvImage *image, size_t *out)
 static MvResult
 load_indexed_texture(const MvImage *image, const MvColor *colors, Texture2D *out)
 {
+#ifdef MV_VISUAL_TEST_HOOKS
+    ++test_indexed_texture_attempts;
+    if (test_indexed_texture_failures) {
+        --test_indexed_texture_failures;
+        return MV_IO_ERROR;
+    }
+#endif
     const IndexedImage *indexed = image->indexed;
     uint8_t *rgba = malloc(indexed->pixel_count * 4);
     if (!rgba) return MV_OUT_OF_MEMORY;
@@ -2683,6 +2720,28 @@ load_indexed_texture(const MvImage *image, const MvColor *colors, Texture2D *out
     *out = texture;
     return MV_OK;
 }
+
+#ifdef MV_VISUAL_TEST_HOOKS
+void
+malvado_test_indexed_texture_refresh_failures(unsigned count)
+{
+    test_indexed_texture_failures = count;
+    test_indexed_texture_attempts = 0;
+    test_indexed_texture_warnings = 0;
+}
+
+unsigned
+malvado_test_indexed_texture_refresh_attempts(void)
+{
+    return test_indexed_texture_attempts;
+}
+
+unsigned
+malvado_test_indexed_texture_refresh_warnings(void)
+{
+    return test_indexed_texture_warnings;
+}
+#endif
 
 MvResult
 malvado_image_palette_lease(MvImage *image, MvPalette *palette, int acquire)
@@ -2760,6 +2819,9 @@ mv_image_destroy(MvImage *image)
         free(image->path);
     }
     if (image->indexed) {
+        MvImage **live_link = &live_image_list;
+        while (*live_link && *live_link != image) live_link = &(*live_link)->next_live;
+        if (*live_link) *live_link = image->next_live;
         if (IsWindowReady()) mv_window_flush();
         for (size_t i=0;i<INDEXED_VARIANT_SLOTS;++i) {
             if (IsTextureValid(image->indexed->variants[i].texture)) UnloadTexture(image->indexed->variants[i].texture);
@@ -2802,10 +2864,32 @@ image_palette_texture(MvImage *image, MvPalette *palette)
     if (mv_palette_copy(palette,colors,indexed->palette_count)!=MV_OK) return (Texture2D){0};
     MvColor *snapshot=is_default ? indexed->default_snapshot : indexed->variants[slot].snapshot;
     Texture2D old_texture=is_default ? image->texture : indexed->variants[slot].texture;
+    uint64_t *failure_frame = is_default ? &indexed->default_failure_frame :
+        &indexed->variants[slot].failure_frame;
+    int *failure_logged = is_default ? &indexed->default_failure_logged :
+        &indexed->variants[slot].failure_logged;
     if (IsTextureValid(old_texture) && !memcmp(colors,snapshot,indexed->palette_count*sizeof(MvColor)))
         return old_texture;
+    if (*failure_frame == image_render_frame) return old_texture;
     Texture2D texture;
-    if (load_indexed_texture(image, colors, &texture) != MV_OK) return old_texture;
+    if (load_indexed_texture(image, colors, &texture) != MV_OK) {
+        *failure_frame = image_render_frame;
+        if (!*failure_logged) {
+            static const char message[] = "indexed image palette texture refresh failed; keeping previous texture";
+            backend_emit(MV_DIAG_WARN, "raylib: ", message, sizeof(message) - 1,
+#ifdef __ANDROID__
+                         ANDROID_LOG_WARN
+#else
+                         0
+#endif
+            );
+            *failure_logged = 1;
+#ifdef MV_VISUAL_TEST_HOOKS
+            ++test_indexed_texture_warnings;
+#endif
+        }
+        return old_texture;
+    }
     if (IsTextureValid(old_texture)) {
         mv_window_flush();
         UnloadTexture(old_texture);
@@ -2813,6 +2897,8 @@ image_palette_texture(MvImage *image, MvPalette *palette)
     if (is_default) image->texture=texture;
     else indexed->variants[slot].texture=texture;
     memcpy(snapshot,colors,indexed->palette_count*sizeof(MvColor));
+    *failure_frame = 0;
+    *failure_logged = 0;
     return texture;
 }
 

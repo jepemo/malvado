@@ -9,3 +9,6 @@
   apply a graph-scoped palette override to indexed images. The override works
   with image sprites and sprite animations; passing `None` restores the source
   palette.
+- Indexed PNGs now reject images above 4 Mi pixels before decoding and create
+  their initial texture from one RGBA conversion. The palette cache limit is
+  temporary capacity: an unused graph releases its alternate texture lease.

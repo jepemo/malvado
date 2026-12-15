@@ -34,6 +34,7 @@ fn main() {
             .unwrap();
         let alias = actor.clone();
         assert!(actor.sprite_geometry().unwrap().is_none());
+        actor.set_image_palette(None).unwrap();
         if mode == "clear" {
             let png = Image::from_png(
                 window.clone(),

@@ -19,6 +19,7 @@ Fully transparent pixels stay invisible. Index zero is a normal color.
   or `mv.parse_aseprite` and select a sprite or an animation. Assign
   `self.palette = alternate` after the graph, or pass `graph` and `palette` in
   the same spawn table. `self.palette = nil` restores the live source palette.
+  Lua palette handles compare equal when they refer to the same palette.
 - **C:** `mv_image_from_indexed_png(bytes, length, source, &image, diagnostic,
   capacity)` returns an owned image on success. Use existing image region and
   animation bindings. Set the override with
@@ -29,21 +30,30 @@ Fully transparent pixels stay invisible. Index zero is a normal color.
   `graphics` and `assets`, use
   `handle.set_image_palette(Some(&alternate))` or `None` to reset. The getter
   `handle.image_palette()` returns an owned palette handle when set.
+  The Rust loader returns a typed error code without pixel-level diagnostics.
 
 The override must match the source palette length for every frame. Failed
-assignments leave the current override in place. Frame progression, sleep and
+assignments leave the current override in place. Reset is also valid when a
+live process has no indexed graph. Frame progression, sleep and
 freeze keep it; replacing the graph or animation binding clears it. Retained
 image and sprite draw commands use the live source palette, not the process
 override. Drawing looks up palette RGBA, then applies process tint and opacity,
 then blends. Recoloring does not change pivots, geometry or colliders.
 
 A graphics window is required. Indexed textures use nearest-neighbor sampling.
-PNG input is limited to 64 MiB and 8192 pixels per side. Each source can have up
-to four alternate textures with a combined 16 MiB limit, in addition to its
-default texture. A graph assignment that would exceed either limit fails.
-The engine releases an alternate texture when no graph uses it. Shared edits
-take effect on the next draw that uses that palette. See the [benchmark](../development/indexed-texture-benchmark.md)
-for the tested backend and workload.
+PNG input is limited to 64 MiB and 8192 pixels per side. Indexed images are
+limited to 4 Mi pixels before decoding. Each source can have up to four alternate
+textures with a combined 16 MiB limit, in addition to its default texture.
+Changing a palette needs room for the new texture before the old lease is
+released. If the cache is full, reset the override before assigning a new one.
+The engine releases an alternate texture when no graph uses it.
+
+Shared edits normally appear on the next draw. If the engine cannot allocate
+an update or raylib reports invalid texture metadata, the engine keeps the
+last valid texture. It logs one warning per streak of failures and retries on
+a later frame. Raylib does not report all driver upload failures. See the
+[benchmark](../development/indexed-texture-benchmark.md) for the tested backend
+and workload.
 
 ## Lua
 
@@ -560,6 +570,9 @@ colliders, disabled colliders and invalid Lua property overrides retain their
 existing precedence. Legacy whole-image collision centering and first-frame
 render eligibility keep their existing rules. Sampled animation frames keep
 their previous behavior; this migration does not advance animation in C.
+
+The `palette` process field is reserved for indexed-image palette overrides;
+do not use it as a custom process field.
 
 The shared C/Lua visual check uses a generated solid red 3-by-5 PNG, a centered
 pivot `(1.5, 2.5)`, frozen native replacement, immediate collision queries and

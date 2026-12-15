@@ -58,6 +58,7 @@ WINDOW_TRACES = {
     'reference-palette-editor': (r'Edited 0: #00FF00; clone: #FF0000; nearest orange: 0',),
     'reference-palette-cycling': (r'Palette rotated backward; outside slots unchanged',
                                   r'Palette rotated forward; outside slots unchanged'),
+    'reference-indexed-palettes': tuple(f'Era {era}; shared palette updated' for era in (2, 3, 1)),
 }
 # These programs close on their own after showing the result.
 FINITE_WINDOWS = {
@@ -69,7 +70,7 @@ INTERACTIVE_WINDOWS = {
     'aseprite-bounce', 'audio-tone', 'blinking-text', 'camera-follow', 'catch-lua', 'catch-c',
     'catch-rust', 'circle-collision', 'hello', 'input-movement', 'meteors', 'reference-collision_debugger',
     'reference-game-canvas', 'reference-input', 'reference-color-playground',
-    'reference-palette-editor', 'reference-palette-cycling',
+    'reference-palette-editor', 'reference-palette-cycling', 'reference-indexed-palettes',
     'select-sprites', 'shape-coordinates', 'space-asteroids', 'text-labels', 'world-wall',
 }
 WINDOWED = FINITE_WINDOWS | INTERACTIVE_WINDOWS
@@ -82,6 +83,7 @@ EXPECTED_COLORS = {
     'meteors': (ORANGE,),
     'reference-collision_debugger': (bytes((70, 190, 245)), bytes((255, 0, 255))),
     'reference-game-canvas': (bytes((30, 45, 70)), bytes((255, 255, 255))),
+    'reference-indexed-palettes': (bytes((220, 48, 48)),),
     'reference-shapes': (ORANGE,),
     'shape-coordinates': (ORANGE,),
     'world-wall': (bytes((80, 190, 255)), bytes((255, 165, 70))),
@@ -183,6 +185,20 @@ def verify_window(command, directory, lesson):
                 if lesson == 'reference-palette-editor':
                     run(['xdotool', 'windowfocus', '--sync', window, 'keydown', 'g', 'sleep', '0.2',
                          'keyup', 'g', 'sleep', '0.2'], directory)
+                if lesson == 'reference-indexed-palettes':
+                    # Read through a separate file descriptor so polling does not
+                    # move the producer's output position.
+                    deadline = time.monotonic() + 10
+                    while game.poll() is None and time.monotonic() < deadline:
+                        output = os.pread(log.fileno(), os.fstat(log.fileno()).st_size, 0).decode(errors='replace')
+                        try:
+                            check_trace(output, WINDOW_TRACES[lesson])
+                        except ValueError:
+                            time.sleep(0.05)
+                        else:
+                            break
+                    else:
+                        raise RuntimeError('Expected all three palette eras before closing the window')
                 if lesson in INTERACTIVE_WINDOWS:
                     run(['wmctrl', '-ic', f'{int(window):#x}'], directory)
             if game.wait(timeout=12):

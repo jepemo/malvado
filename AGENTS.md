@@ -188,6 +188,13 @@ documentation, examples, and metadata in the same change.
 - Build the affected documentation, check its links, and run the affected
   examples with their documented setup. Check the expected behavior and report
   any verification limit.
+- When you add, rename, or remove a download in `docs/website/scripts/examples.mjs`,
+  update its check in `tests/docs_examples.py` in the same change. Match every
+  published ID, include its assets, and choose the headless, windowed, tutorial,
+  or recipe checks as applicable. Build the site and run the documentation CI
+  example command against the generated downloads. Check the advertised behavior
+  and report any graphical limits. A site build or `mise run test-docs` alone
+  does not check download coverage.
 
 Use the [writing guide](docs/development/api-documentation.md) and
 [templates](docs/development/documentation-templates.md).

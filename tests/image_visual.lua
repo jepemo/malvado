@@ -12,6 +12,7 @@ assert(draw_image_region == nil and draw_image == mv.draw_image)
 local shared
 local producer = mv.process(function() shared = mv.load_image("fixtures/red.png") end)
 local worker = mv.process(function(self)
+    self.palette = nil -- Clearing is valid before an image graph is selected.
     local image = shared
     assert(image and mv.image_size(image) == 8)
     local width, height = mv.image_size(image)
@@ -29,9 +30,36 @@ local worker = mv.process(function(self)
     self.palette = replacement
     local retained = self.palette
     assert(retained and mv.palette_size(retained) == 3)
+    assert(retained == replacement)
     assert(mv.palette_get(retained, 1)[2] == 255)
+    retained = nil
+    collectgarbage("collect")
+    assert(self.palette == replacement)
     self.palette = nil
     assert(self.palette == nil)
+    local idle = mv.process(function() mv.frame() end)
+    local weak = setmetatable({}, {__mode = "v"})
+    local explicit = source_palette:clone()
+    weak[1] = explicit
+    local actor = idle {graph = indexed, palette = explicit}
+    local saved = actor.palette
+    assert(saved == explicit and saved ~= explicit:clone())
+    explicit = nil
+    actor.palette = nil
+    collectgarbage("collect")
+    assert(weak[1] == nil and saved:size() == 3)
+    local function spawn_default()
+        local default = source_palette:clone()
+        weak[2] = default
+        local child = mv.process(function() mv.frame() end, {defaults = {graph = indexed, palette = default}})
+        return child()
+    end
+    local child = spawn_default()
+    assert(child.palette == weak[2])
+    child.graph = image
+    child.palette = nil
+    collectgarbage("collect")
+    assert(weak[2] == nil and child.palette == nil)
     self.graph = nil
     local function draw_count()
         for _, process in ipairs(mv.snapshot().processes) do

@@ -67,6 +67,8 @@ impl Image {
     }
     /// Decode indexed PNG bytes using `source` as their original palette.
     /// The image retains `source` as its live default palette.
+    /// Invalid pixel or palette data returns `Error::InvalidArgument` without
+    /// the pixel coordinates reported by the native diagnostic buffer.
     pub fn from_indexed_png(
         window: Rc<Window>,
         bytes: &[u8],

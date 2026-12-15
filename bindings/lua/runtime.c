@@ -1750,13 +1750,14 @@ self_index(lua_State *L)
         return 1;
     }
     if (key && !strcmp(key, "palette")) {
-        MvPalette *palette = NULL;
-        MvResult result = mv_process_image_palette_get(engine.context, self->reference, &palette);
-        if (result != MV_OK) return luaL_error(L, "cannot read process palette (%d)", result);
-        if (!palette) { lua_pushnil(L); return 1; }
+        /* Root a finalizable handle before borrowing the native palette. */
         LuaPalette *handle = lua_newuserdatauv(L, sizeof(*handle), 0);
         handle->value = NULL;
         luaL_setmetatable(L, "malvado.palette");
+        MvPalette *palette = NULL;
+        MvResult result = mv_process_image_palette_get(engine.context, self->reference, &palette);
+        if (result != MV_OK) return luaL_error(L, "cannot read process palette (%d)", result);
+        if (!palette) { lua_pop(L, 1); lua_pushnil(L); return 1; }
         result = mv_palette_retain(palette);
         if (result != MV_OK) return luaL_error(L, "cannot retain process palette (%d)", result);
         handle->value = palette;
@@ -2462,6 +2463,11 @@ create_process(lua_State *L)
             return luaL_error(L, "out of memory creating process");
         return luaL_error(L, "failed to create process");
     }
+    if (draft.palette) {
+        lua_pushliteral(L, "palette");
+        lua_pushnil(L);
+        lua_rawset(L, fields);
+    }
     malvado_process_view_install(engine.context, core_id, view);
     handle->id = (lua_Integer)core_id;
     (void)mv_process_set_type(engine.context, core_id, (uint64_t)type_id);
@@ -2973,6 +2979,15 @@ palette_gc(lua_State *L)
     LuaPalette *palette = luaL_checkudata(L, 1, "malvado.palette");
     if (palette->value) { (void)mv_palette_release(palette->value); palette->value = NULL; }
     return 0;
+}
+
+static int
+palette_equal(lua_State *L)
+{
+    LuaPalette *left = luaL_testudata(L, 1, "malvado.palette");
+    LuaPalette *right = luaL_testudata(L, 2, "malvado.palette");
+    lua_pushboolean(L, left && right && left->value && left->value == right->value);
+    return 1;
 }
 
 static LuaPalette *
@@ -4149,16 +4164,16 @@ load_indexed_image(lua_State *L)
     const char *resolved = resolve_asset_path(L, path);
     size_t length = 0;
     const char *bytes = read_asset_file(L, path, resolved, &length);
+    /* Keep a finalizable handle on the stack before native loading can allocate. */
+    LuaImage *image = lua_newuserdatauv(L, sizeof(*image), 0);
+    *image = (LuaImage){0};
+    luaL_setmetatable(L, "malvado.image");
     char diagnostic[256] = {0};
-    MvImage *native = NULL;
     MvResult result = mv_image_from_indexed_png((const uint8_t *)bytes, length,
-        source->value, &native, diagnostic, sizeof(diagnostic));
+        source->value, &image->image, diagnostic, sizeof(diagnostic));
     if (result != MV_OK)
         return luaL_error(L, "cannot load indexed PNG %s (resolved to %s): %s (%d)",
             path, resolved, diagnostic[0] ? diagnostic : "invalid indexed PNG", result);
-    LuaImage *image = lua_newuserdatauv(L, sizeof(*image), 0);
-    *image = (LuaImage){.image = native};
-    luaL_setmetatable(L, "malvado.image");
     manage_image(L, image);
     return 1;
 }
@@ -8686,6 +8701,7 @@ open_module(lua_State *L)
     luaL_newmetatable(L, "malvado.palette");
     lua_pushvalue(L, palette_methods); lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, palette_gc); lua_setfield(L, -2, "__gc");
+    lua_pushcfunction(L, palette_equal); lua_setfield(L, -2, "__eq");
     lua_pushliteral(L, "malvado palette"); lua_setfield(L, -2, "__metatable");
     lua_pop(L, 2);
     lua_pop(L, 1);

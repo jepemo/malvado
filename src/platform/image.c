@@ -129,7 +129,8 @@ mv_process_image_palette_set(MvContext *ctx, MvProcessRef process, MvPalette *pa
     void *data;
     MvResult result = malvado_process_visual_get(ctx, process, &data);
     if (result != MV_OK) return result;
-    if (!data) return MV_INVALID_ARGUMENT;
+    /* Clearing an override is valid for any live process with no image graph. */
+    if (!data) return palette ? MV_INVALID_ARGUMENT : MV_OK;
     OwnedImageGraph *graph = data;
     if (graph->palette == palette) return MV_OK;
     if (palette) {

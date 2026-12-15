@@ -25,6 +25,29 @@
 #include "malvado/camera.h"
 #include "raylib.h"
 
+void malvado_test_indexed_texture_refresh_failures(unsigned count);
+unsigned malvado_test_indexed_texture_refresh_attempts(void);
+unsigned malvado_test_indexed_texture_refresh_warnings(void);
+
+static int
+screen_has_color(Color target)
+{
+    Image screen = LoadImageFromScreen();
+    assert(screen.data);
+    int found = 0;
+    for (int y = 0; y < screen.height && !found; ++y) {
+        for (int x = 0; x < screen.width; ++x) {
+            Color pixel = GetImageColor(screen, x, y);
+            if (pixel.r == target.r && pixel.g == target.g && pixel.b == target.b) {
+                found = 1;
+                break;
+            }
+        }
+    }
+    UnloadImage(screen);
+    return found;
+}
+
 static MvStepResult idle(MvContext *ctx, MvProcessId id, void *user)
 {
     (void)ctx;
@@ -109,6 +132,7 @@ main(void)
     assert(mv_process_spawn(ctx, 0, 0, idle, NULL, NULL, &id) == MV_OK);
     assert(mv_process_ref_create(ctx, id, &ref) == MV_OK);
     assert(mv_process_image_palette_set(ctx, ref, source_palette) == MV_INVALID_ARGUMENT);
+    assert(mv_process_image_palette_set(ctx, ref, NULL) == MV_OK);
     MvColor remap_colors[] = {{255, 255, 0, 255}, {0, 255, 255, 120}, {255, 0, 255, 255}};
     MvPalette *remap = NULL;
     assert(mv_palette_create(remap_colors, 3, &remap) == MV_OK);
@@ -175,7 +199,23 @@ main(void)
     assert(yellow_seen);
     UnloadImage(indexed_screen);
     mv_window_end();
-    assert(mv_palette_set(remap,0,(MvColor){255,0,255,255})==MV_OK);
+    assert(mv_palette_set(remap,0,(MvColor){123,45,67,255})==MV_OK);
+    malvado_test_indexed_texture_refresh_failures(1);
+    mv_window_begin((MvColor){0,0,0,255});
+    assert(mv_window_draw_process_graphics(ctx));
+    assert(mv_window_draw_process_graphics(ctx));
+    assert(malvado_test_indexed_texture_refresh_attempts()==1);
+    assert(malvado_test_indexed_texture_refresh_warnings()==1);
+    mv_window_flush();
+    assert(screen_has_color((Color){255,255,0,255})); /* Previous snapshot stays drawable. */
+    mv_window_end();
+    mv_window_begin((MvColor){0,0,0,255});
+    assert(mv_window_draw_process_graphics(ctx));
+    assert(malvado_test_indexed_texture_refresh_attempts()==2);
+    assert(malvado_test_indexed_texture_refresh_warnings()==1);
+    mv_window_flush();
+    assert(screen_has_color((Color){123,45,67,255})); /* Next frame recovers. */
+    mv_window_end();
     mv_window_begin((MvColor){0,0,0,255});
     assert(mv_window_draw_process_graphics(ctx));
     mv_window_flush();
@@ -212,6 +252,57 @@ main(void)
     assert(mv_process_kill(ctx,alternate_refs[1],&cache_process_killed)==MV_OK && cache_process_killed);
     assert(mv_process_tick(ctx)==MV_OK);
     assert(mv_process_image_palette_set(ctx,alternate_refs[0],alternates[0])==MV_OK);
+    /* The second image is full. A failed animated swap must free the first
+     * image's tentative lease and preserve both old leases. */
+    unsigned char *again = ExportImageToMemory(source, ".png", &png_size);
+    assert(again);
+    MvImage *first;
+    assert(mv_image_from_indexed_png(again, (size_t)png_size, source_palette, &first,
+        diagnostic, sizeof(diagnostic)) == MV_OK);
+    MemFree(again);
+    MvProcessRef animation;
+    MvProcessId animation_id;
+    assert(mv_process_spawn(ctx, 0, 0, idle, NULL, NULL, &animation_id) == MV_OK);
+    assert(mv_process_ref_create(ctx, animation_id, &animation) == MV_OK);
+    MvImageAnimationFrame frames[] = {
+        {{first, {0, 0, 2, 2}, 0, 0}, 50000}, {indexed_graph, 50000}
+    };
+    assert(mv_process_image_animation_set(ctx, animation, frames, 2, 1, 60) == MV_OK);
+    assert(mv_process_image_palette_set(ctx, animation, alternates[0]) == MV_OK);
+    assert(mv_process_image_palette_set(ctx, animation, alternates[1]) == MV_OUT_OF_MEMORY);
+    assert(mv_process_image_palette_get(ctx, animation, &borrowed) == MV_OK && borrowed == alternates[0]);
+    MvProcessRef probes[3];
+    for (size_t i = 0; i < 3; ++i) {
+        MvProcessId probe;
+        assert(mv_process_spawn(ctx, 0, 0, idle, NULL, NULL, &probe) == MV_OK);
+        assert(mv_process_ref_create(ctx, probe, &probes[i]) == MV_OK);
+        assert(mv_process_image_set(ctx, probes[i], frames[0].graphic) == MV_OK);
+        assert(mv_process_image_palette_set(ctx, probes[i], alternates[i + 2]) == MV_OK);
+    }
+    for (size_t i = 0; i < 3; ++i) assert(mv_process_tick(ctx) == MV_OK);
+    MvImageGraphic selected;
+    int selected_present;
+    assert(mv_process_image_get(ctx, animation, &selected, &selected_present) == MV_OK &&
+        selected_present && selected.image == indexed);
+    assert(mv_process_set_position(ctx, animation, 36, 36) == MV_OK);
+    assert(mv_process_set_scale(ctx, animation, 6) == MV_OK);
+    const MvSignal signals[] = {MV_SIGNAL_SLEEP, MV_SIGNAL_FREEZE};
+    for (size_t i = 0; i < 2; ++i) {
+        assert(mv_process_signal(ctx, animation_id, signals[i], 0) == MV_OK);
+        assert(mv_process_tick(ctx) == MV_OK);
+        assert(mv_process_image_palette_get(ctx, animation, &borrowed) == MV_OK && borrowed == alternates[0]);
+        mv_window_begin((MvColor){0, 0, 0, 255});
+        assert(mv_window_draw_process_graphics(ctx));
+        mv_window_flush();
+        Image capture = LoadImageFromScreen();
+        Color sample = GetImageColor(capture, 38 * capture.width / 64, 38 * capture.height / 64);
+        assert(sample.r == (i ? 123 : 0) && sample.g == (i ? 45 : 0) && sample.b == (i ? 67 : 0));
+        UnloadImage(capture);
+        mv_window_end();
+    }
+    assert(mv_process_graphic_clear(ctx, animation) == MV_OK);
+    for (size_t i = 0; i < 3; ++i) assert(mv_process_graphic_clear(ctx, probes[i]) == MV_OK);
+    mv_image_destroy(first);
     for (size_t i=0;i<5;++i) {
         if (i!=1) assert(mv_process_graphic_clear(ctx,alternate_refs[i])==MV_OK);
         assert(mv_palette_release(alternates[i])==MV_OK);
@@ -247,6 +338,8 @@ main(void)
     assert(mv_process_image_get(ctx, ref, &out, &present) == MV_OK && present && out.region.width == 2);
     MvGraphic primitive;
     assert(mv_process_graphic_get(ctx, ref, &primitive, &present) == MV_OK && !present);
+    assert(mv_process_image_palette_set(ctx, ref, remap) == MV_INVALID_ARGUMENT);
+    assert(mv_process_image_palette_set(ctx, ref, NULL) == MV_OK);
     assert(mv_process_set_position(ctx, ref, 40, 10) == MV_OK);
     assert(mv_process_set_scale(ctx, ref, 10) == MV_OK);
     MvCameraViewport region = {30, 10, 10, 20};
