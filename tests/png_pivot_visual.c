@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include "raylib.h"
 #include "runner/runtime.h"
+#include "malvado/collision.h"
 static Color pixel(Image image, int x, int y)
 {
     return GetImageColor(image, x * image.width / GetScreenWidth(),
@@ -29,12 +30,12 @@ static void check_frame(void *user)
 {
     int *checked = user;
     if (*checked) return;
-    MalvadoProcessInfo processes[4];
+    MalvadoProcessInfo processes[5];
     size_t count;
     int64_t tick;
-    assert(malvado_debug_snapshot(processes, 4, &count, &tick));
+    assert(malvado_debug_snapshot(processes, 5, &count, &tick));
     if (tick < 4) return;
-    assert(count == 4);
+    assert(count == 5);
     Image image = LoadImageFromScreen();
     assert(image.data);
     Color center_red = pixel(image, 10, 10), center_green = pixel(image, 45, 10);
@@ -49,6 +50,22 @@ static void check_frame(void *user)
     assert(rotated_green.g > 240 && rotated_green.r < 10);
     assert(direct.r > 240 && top_left.r > 240);
     UnloadImage(image);
+
+    /* A legacy image collider centers its local shape even for a top-left image.
+     * Move it in C and query it before another Lua activation. */
+    MvContext *ctx = malvado_debug_context();
+    MvProcessRef actor;
+    MvCollisionRayHit hit;
+    MvCollisionFilter filter = {.type = (uint64_t)processes[4].type_id};
+    MvCollisionPoint from = {-110, -100}, to = {-95, -100};
+    assert(mv_process_raycast(ctx, from, to, filter, &actor, &hit) == MV_OK);
+    assert(actor.id == (uint64_t)processes[4].id && hit.point_x == -102.5);
+    assert(mv_process_set_position(ctx, actor, -50, -100) == MV_OK);
+    MvProcessRef found;
+    assert(mv_process_raycast(ctx, from, to, filter, &found, &hit) == MV_NOT_FOUND);
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){-60, -100}, (MvCollisionPoint){-45, -100},
+                              filter, &found, &hit) == MV_OK);
+    assert(found.id == actor.id && hit.point_x == -52.5);
     *checked = 1;
     for (size_t i = 0; i < count; ++i)
         assert(malvado_debug_signal(processes[i].id, "kill"));

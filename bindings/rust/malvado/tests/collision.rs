@@ -414,3 +414,71 @@ fn contextual_world_movement_properties_errors_and_lifetime() {
         Err(Error::Closed)
     );
 }
+#[test]
+fn spatial_results_and_world_edits_are_owned() -> Result<(), malvado::Error> {
+    use malvado::{
+        Game,
+        collision::{ProcessFilter, Rect, RectUpdate, Shape, Transform, World},
+    };
+    let mut world = World::new()?;
+    let rect = Rect {
+        x: 4.0,
+        y: -1.0,
+        width: 2.0,
+        height: 2.0,
+    };
+    let id = world.add_rect(rect)?;
+    let copies = world.rects()?;
+    let circle = Shape::circle(1.0)?;
+    let at = Transform::default();
+    assert!(circle.contains((1.0, 0.0), at)?);
+    assert_eq!(
+        circle
+            .raycast((-2.0, 1.0), (2.0, 1.0), at)?
+            .unwrap()
+            .normal_y,
+        1.0
+    );
+    assert_eq!(world.raycast((0.0, 0.0), (10.0, 0.0))?.unwrap().id, id);
+    world.update_rect(
+        id,
+        RectUpdate {
+            x: Some(-1.0),
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(world.overlap_all(circle, at)?, [id]);
+    assert!(world.remove_rect(id)?);
+    assert!(!world.remove_rect(id)?);
+    assert!(world.get_rect(id)?.is_none());
+    drop(world);
+    assert_eq!(copies[0].rect, rect);
+
+    let game = Game::new()?;
+    let actor = game.spawn(|p| async move {
+        loop {
+            p.frame().await;
+        }
+    })?;
+    actor.set_collider(circle, at)?;
+    assert_eq!(
+        game.process_query(circle, at, ProcessFilter::default())?[0].id(),
+        actor.id()
+    );
+    let hit = game
+        .process_raycast((-2.0, 0.0), (2.0, 0.0), ProcessFilter::default())?
+        .unwrap();
+    assert_eq!(hit.process.id(), actor.id());
+    assert!(
+        game.process_query(
+            circle,
+            at,
+            ProcessFilter {
+                exclude: Some(&actor),
+                ..Default::default()
+            }
+        )?
+        .is_empty()
+    );
+    Ok(())
+}

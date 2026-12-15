@@ -37,6 +37,12 @@ animation descriptors require asset support.
 | `camera:destroy()` | `camera_destroy(camera)` |
 | `world:add_rect(rect)` | `world_add_rect(world, rect)` |
 | `world:overlap(shape, transform?)` | `world_overlap(world, shape, transform?)` |
+| `world:raycast(from, to)` | `world_raycast(world, from, to)` |
+| `world:overlap_all(shape, transform?)` | `world_overlap_all(world, shape, transform?)` |
+| `world:get_rect(id)` | `world_get_rect(world, id)` |
+| `world:update_rect(id, options)` | `world_update_rect(world, id, options)` |
+| `world:remove_rect(id)` | `world_remove_rect(world, id)` |
+| `world:rects()` | `world_rects(world)` |
 | `world:sweep(shape, options)` | `world_sweep(world, shape, options)` |
 | `world:collision(process, options?)` | `world_collision(world, process, options?)` |
 | `world:move(process, dx, dy)` | `world_move(world, process, dx, dy)` |

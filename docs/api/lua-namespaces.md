@@ -119,6 +119,20 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.collision.circle` | Create a circle shape from a table with `radius` and optional offsets | [collision](collision.md) |
 | `mv.collision.rect` | Create a rectangle shape from a table with `width`, `height`, and optional offsets | [collision](collision.md) |
 | `mv.collision.overlap` | Test two shapes with optional transforms in `options.a` and `options.b` | [collision](collision.md) |
+| `mv.collision.contains` | Test a point against a closed shape | [collision](collision.md) |
+| `mv.collision.raycast` | Find first shape contact along a segment | [collision](collision.md) |
+| `mv.process.query` | List live colliders in an area | [collision](collision.md) |
+| `mv.process.raycast` | Find the closest live collider along a segment | [collision](collision.md) |
+| `mv.world.create` | Create a rectangle world | [collision](collision.md) |
+| `mv.world.add_rect` | Add an obstacle | [collision](collision.md) |
+| `mv.world.overlap` | Find the lowest overlapping ID | [collision](collision.md) |
+| `mv.world.sweep` | Sweep a shape against the world | [collision](collision.md) |
+| `mv.world.raycast` | Find the closest obstacle along a segment | [collision](collision.md) |
+| `mv.world.overlap_all` | List all overlapping obstacle IDs | [collision](collision.md) |
+| `mv.world.get_rect` | Copy an obstacle rectangle | [collision](collision.md) |
+| `mv.world.update_rect` | Edit an obstacle in place | [collision](collision.md) |
+| `mv.world.remove_rect` | Remove an obstacle by ID | [collision](collision.md) |
+| `mv.world.rects` | Copy all obstacle rectangles in ID order | [collision](collision.md) |
 | `mv.fpg.parse` | Parse an FPG file * | [FPG](fpg.md) |
 | `mv.fpg.parse_manifest` | Parse an FPG manifest * | [FPG](fpg.md) |
 

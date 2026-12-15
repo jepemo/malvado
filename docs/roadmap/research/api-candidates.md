@@ -41,6 +41,9 @@ record provenance; historical approximate lists are not semantic specifications.
 
 ## Capability review queue
 
+See [advanced collision](../advanced-collision.md) for the provisional filters,
+shape, pixel mask, acceleration and inspection proposals.
+
 Names below are historical comparison inputs, not promised modern signatures.
 The full overload lists and conditions remain in the linked inventory.
 

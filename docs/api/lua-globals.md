@@ -76,6 +76,16 @@ numeric limits, angle units and process-collider behavior.
 | `world_create` | `mv.world_create` |
 | `world_add_rect` | `mv.world_add_rect` |
 | `world_overlap` | `mv.world_overlap` |
+| `collision_contains` | `mv.collision_contains` |
+| `collision_raycast` | `mv.collision_raycast` |
+| `process_query` | `mv.process_query` |
+| `process_raycast` | `mv.process_raycast` |
+| `world_raycast` | `mv.world_raycast` |
+| `world_overlap_all` | `mv.world_overlap_all` |
+| `world_get_rect` | `mv.world_get_rect` |
+| `world_update_rect` | `mv.world_update_rect` |
+| `world_remove_rect` | `mv.world_remove_rect` |
+| `world_rects` | `mv.world_rects` |
 | `world_sweep` | `mv.world_sweep` |
 | `world_collision` | `mv.world_collision` |
 | `world_move` | `mv.world_move` |

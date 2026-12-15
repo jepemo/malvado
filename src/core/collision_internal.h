@@ -28,6 +28,15 @@ typedef struct {
     double x, y, ux, uy, hx, hy, radius, bound_x, bound_y;
 } MvCollisionGeometry;
 
+typedef struct {
+    MvCollisionPoint start, end;
+    double dx, dy, length;
+} MvCollisionSegment;
+
+int malvado_collision_segment(MvCollisionPoint start, MvCollisionPoint end,
+                              MvCollisionSegment *out);
+int malvado_collision_raycast(const MvCollisionGeometry *geometry,
+                              const MvCollisionSegment *segment, MvCollisionRayHit *out);
 int malvado_collision_geometry(MvCollisionShape shape, MvCollisionTransform transform,
                                MvCollisionGeometry *out);
 int mv_collision_bounds(MvCollisionShape shape, MvCollisionTransform transform,

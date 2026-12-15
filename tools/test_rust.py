@@ -77,6 +77,13 @@ def diagnostics(prefix):
     reject_sdk("layout mismatch", drift, "native ABI layout/value mismatch")
     header.write_text(original.replace("MvResult mv_process_tick(", "void mv_process_tick("))
     reject_sdk("signature mismatch", drift, "mv_process_tick signature")
+    header.write_text(original)
+    header = drift / "include/malvado/collision.h"
+    original = header.read_text()
+    drifted = original.replace("double x, y; } MvCollisionPoint", "double y, x; } MvCollisionPoint")
+    assert drifted != original
+    header.write_text(drifted)
+    reject_sdk("collision point layout mismatch", drift, "native ABI layout/value mismatch")
     dynamic = WORK / "dynamic sdk"
     config = dynamic / "lib/cmake/Malvado"
     config.mkdir(parents=True, exist_ok=True)

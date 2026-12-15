@@ -57,6 +57,10 @@ current implementation and version evidence when promoting this proposal.
 
 ## Keep detection and simulation separate
 
+The [advanced collision roadmap](../advanced-collision.md) covers detection,
+including proposed filters and inspection. Coordinate the shared concepts there
+before adding physics backend filters or debug geometry.
+
 Retain lightweight overlap, hitbox and static-world movement APIs without a
 physics world. Asteroids, arcade and scripted platform games often need only
 those operations. A rigid-body world adds integration, mass, contact response,

@@ -278,6 +278,27 @@ function camera_destroy(camera) end
 ---@return MvCollisionWorld world
 function world_create() end
 
+---@type fun(shape: MvCollisionShape, point: MvCollisionPoint, transform?: MvCollisionTransform):boolean
+function collision_contains(shape, point, transform) end
+---@type fun(shape: MvCollisionShape, from: MvCollisionPoint, to: MvCollisionPoint, transform?: MvCollisionTransform):MvRayHit?
+function collision_raycast(shape, from, to, transform) end
+---@type fun(shape: MvCollisionShape, options?: MvProcessQueryOptions):MvProcess[]
+function process_query(shape, options) end
+---@type fun(from: MvCollisionPoint, to: MvCollisionPoint, options?: MvProcessRayFilter):MvProcessRayHit?
+function process_raycast(from, to, options) end
+---@type fun(world: MvCollisionWorld, from: MvCollisionPoint, to: MvCollisionPoint):MvWorldRayHit?
+function world_raycast(world, from, to) end
+---@type fun(world: MvCollisionWorld, shape: MvCollisionShape, transform?: MvCollisionTransform):integer[]
+function world_overlap_all(world, shape, transform) end
+---@type fun(world: MvCollisionWorld, id: integer):MvWorldRect?
+function world_get_rect(world, id) end
+---@type fun(world: MvCollisionWorld, id: integer, options: MvWorldRectUpdate)
+function world_update_rect(world, id, options) end
+---@type fun(world: MvCollisionWorld, id: integer):boolean
+function world_remove_rect(world, id) end
+---@type fun(world: MvCollisionWorld):MvWorldRectEntry[]
+function world_rects(world) end
+
 ---Add a rectangle to the world and return its ID.
 ---@param world MvCollisionWorld
 ---@param rect MvWorldRect

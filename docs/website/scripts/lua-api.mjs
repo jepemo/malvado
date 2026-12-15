@@ -22,7 +22,7 @@ const groups = [
     flat: ['process', 'spawn', 'find', 'children', 'descendants', 'snapshot', 'frame',
       'signal', 'signal_tree', 'set_priority', 'get_priority', 'kill', 'alive',
       'kill_tree', 'status', 'send', 'recv', 'advance', 'move', 'move_towards',
-      'turn', 'turn_towards', 'distance', 'angle_between', 'direction'],
+      'turn', 'turn_towards', 'distance', 'angle_between', 'direction', 'process_query', 'process_raycast'],
     constants: ['SIGNAL_SLEEP', 'SIGNAL_FREEZE', 'SIGNAL_WAKEUP', 'SIGNAL_KILL',
       'STATUS_RUNNING', 'STATUS_SLEEPING', 'STATUS_FROZEN', 'STATUS_DEAD'],
   },
@@ -103,12 +103,13 @@ const groups = [
   {
     id: 'collision', label: 'Collision', ns: 'collision', guide: 'collision',
     summary: 'Build shape colliders and query collisions.',
-    flat: ['collision', 'rect_overlaps', 'rect_contains'],
+    flat: ['collision', 'rect_overlaps', 'rect_contains', 'collision_contains', 'collision_raycast'],
   },
   {
-    id: 'world', label: 'Worlds', guide: 'collision',
-    summary: 'Move processes through a static collision world.',
-    flat: ['world_create', 'world_add_rect', 'world_overlap', 'world_sweep', 'world_collision', 'world_move'],
+    id: 'world', label: 'Worlds', ns: 'world', guide: 'collision',
+    summary: 'Query, edit and move through collision worlds.',
+    flat: ['world_create', 'world_add_rect', 'world_overlap', 'world_sweep', 'world_collision', 'world_move',
+      'world_raycast', 'world_overlap_all', 'world_get_rect', 'world_update_rect', 'world_remove_rect', 'world_rects'],
   },
   {
     id: 'fpg', label: 'FPG', ns: 'fpg', guide: 'docs/api/fpg.md',
@@ -246,6 +247,8 @@ for (const group of groups) {
   for (const fn of namespaceFunctions.filter((item) => item.ns === group.ns))
     entries.set(fn.name, { name: fn.name, title: `mv.${group.ns}.${fn.name}`, summary: fn.summary, flat: [] });
   for (const global of group.flat ?? []) {
+    if (revision && !globals.some(({name}) => name === global) &&
+        /^(collision_(contains|raycast)|process_(query|raycast)|world_(raycast|overlap_all|get_rect|update_rect|remove_rect|rects))$/.test(global)) continue;
     const alias = [...entries.values()].find((entry) =>
       entry.name === global || entry.name === global.replace(`${group.ns}_`, ''));
     if (alias) {
@@ -384,8 +387,12 @@ See the [${guideLabel(group.guide)}](${guideLink(group.guide, 4)}) guide for arg
     if (!detail?.description || !detail.signatures?.length || !Array.isArray(detail.params) ||
         !detail.returns || !detail.exampleId || !detail.exampleSetup || !detail.exampleResult)
       throw new Error(`Incomplete Lua reference entry: ${group.id}/${entry.slug}`);
+    const signatures = revision ? detail.signatures.filter((call) => {
+      const worldAlias = /^mv\.world\.([a-z_]+)\(/.exec(call);
+      return !worldAlias || namespaceFunctions.some(({ns, name}) => ns === 'world' && name === worldAlias[1]);
+    }) : detail.signatures;
     const parts = [detail.description, '', '## Signatures', '',
-      '```lua', ...detail.signatures, '```'];
+      '```lua', ...signatures, '```'];
     if (entry.flat.length || detail.signatures.some((call) => /^(process|collision)\./.test(call)))
       parts.push('', 'Call the unqualified forms after `mv.import_globals()`.');
     parts.push('');

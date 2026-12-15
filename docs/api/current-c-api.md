@@ -77,13 +77,21 @@ See the linked headers and the [process](process-inventory.md),
 
 ## [collision.h](../../src/include/malvado/collision.h)
 
+- `mv_collision_contains`
 - `mv_collision_overlap`
+- `mv_collision_raycast`
 - `mv_collision_world_add_rect`
 - `mv_collision_world_create`
 - `mv_collision_world_destroy`
+- `mv_collision_world_get_rect`
 - `mv_collision_world_move`
+- `mv_collision_world_overlap_all`
 - `mv_collision_world_query`
+- `mv_collision_world_raycast`
+- `mv_collision_world_rects`
+- `mv_collision_world_remove_rect`
 - `mv_collision_world_sweep`
+- `mv_collision_world_update_rect`
 - `mv_collision_world_visit`
 - `mv_process_collider_bind`
 - `mv_process_collider_clear`
@@ -91,6 +99,8 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_process_collider_first`
 - `mv_process_collider_set`
 - `mv_process_collider_test`
+- `mv_process_query`
+- `mv_process_raycast`
 - `mv_process_world_move`
 - `mv_process_world_move_selected`
 - `mv_process_world_query`

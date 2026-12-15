@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include "malvado/collision.h"
 #include "collision_internal.h"
 
@@ -157,6 +158,290 @@ mv_collision_overlap(MvCollisionShape a, MvCollisionTransform transform_a,
     return rectangles_overlap(&first, &second);
 }
 
+int
+malvado_collision_segment(MvCollisionPoint start, MvCollisionPoint end,
+                          MvCollisionSegment *out)
+{
+    if (!isfinite(start.x) || !isfinite(start.y) || !isfinite(end.x) || !isfinite(end.y))
+        return 0;
+    double dx = end.x - start.x, dy = end.y - start.y;
+    double length = hypot(dx, dy);
+    if (!isfinite(length) || length == 0)
+        return 0;
+    *out = (MvCollisionSegment){start, end, dx, dy, length};
+    return 1;
+}
+
+/* Compensate for rounding in the second product before subtracting. */
+static double
+product_difference(double a, double b, double c, double d)
+{
+    double product = c * d;
+    return fma(a, b, -product) - fma(c, d, -product);
+}
+
+/* Positive outside, negative inside. Factoring avoids subtracting two
+ * rounded squares near the boundary. Inputs are scaled by a power of two. */
+static double
+circle_gap(MvCollisionPoint point, double radius)
+{
+    double major = fmax(fabs(point.x), fabs(point.y));
+    double minor = fmin(fabs(point.x), fabs(point.y));
+    if (major == radius && minor != 0)
+        return fmax(minor * minor, DBL_TRUE_MIN);
+    return product_difference(minor, minor, radius - major, radius + major);
+}
+
+static double
+circle_point_gap(MvCollisionPoint point, double radius)
+{
+    int exponent;
+    frexp(fmax(radius, fmax(fabs(point.x), fabs(point.y))), &exponent);
+    return circle_gap((MvCollisionPoint){scalbn(point.x, -exponent), scalbn(point.y, -exponent)},
+                      scalbn(radius, -exponent));
+}
+
+/* If only a few bits of the extent survive at this scale, a hit and a miss
+ * may round to the same contact. Do not report either as reliable. */
+static int
+extent_resolved(double extent, double magnitude)
+{
+    return extent >= (32 * DBL_EPSILON) * magnitude;
+}
+
+static int
+ray_circle(const WorldShape *circle, const MvCollisionSegment *segment,
+           MvCollisionPoint start, MvCollisionPoint end, MvCollisionRayHit *hit)
+{
+    double start_gap = circle_point_gap(start, circle->radius);
+    if (start_gap <= 0) {
+        if (start_gap == 0) {
+            hit->normal_x = start.x / circle->radius;
+            hit->normal_y = start.y / circle->radius;
+        }
+        return 1;
+    }
+
+    double magnitude = fmax(segment->length, fmax(fabs(start.x), fabs(start.y)));
+    magnitude = fmax(circle->radius, fmax(magnitude, fmax(fabs(end.x), fabs(end.y))));
+    if (!extent_resolved(circle->radius, magnitude))
+        return -1;
+    int exponent;
+    frexp(magnitude, &exponent);
+    double r = scalbn(circle->radius, -exponent);
+    MvCollisionPoint p = {scalbn(start.x, -exponent), scalbn(start.y, -exponent)};
+    MvCollisionPoint q = {scalbn(end.x, -exponent), scalbn(end.y, -exponent)};
+    double dx = scalbn(segment->dx, -exponent), dy = scalbn(segment->dy, -exponent);
+    double length = hypot(dx, dy);
+    if (length == 0)
+        return -1;
+
+    double along = product_difference(p.x, dx, -p.y, dy);
+    double end_along = product_difference(q.x, dx, -q.y, dy);
+    double end_gap = circle_point_gap(end, circle->radius);
+    if (along >= 0 || (end_along <= 0 && end_gap > 0))
+        return 0;
+    if (end_along <= 0 && end_gap == 0) {
+        hit->fraction = 1;
+        hit->normal_x = end.x / circle->radius;
+        hit->normal_y = end.y / circle->radius;
+        return 1;
+    }
+
+    /* Compare the cross product to r*length before dividing. For a tangent
+     * the two can be exactly equal even when the division would round up. */
+    MvCollisionPoint anchor = fabs(along) < fabs(end_along) ? p : q;
+    double cross = product_difference(dx, anchor.y, dy, anchor.x);
+    double limit = r * length;
+    if (limit == 0)
+        return -1;
+    if (fabs(cross) > limit)
+        return end_gap < 0 ? -1 : 0;
+    double perpendicular = cross / length;
+    double chord = sqrt(((limit - fabs(cross)) / length) * (r + fabs(perpendicular)));
+    /* This is -along/length - chord, without cancellation near the start. */
+    double entry = circle_gap(p, r) / (-along / length + chord);
+    hit->fraction = entry / length;
+    if (!(hit->fraction > 0 && hit->fraction <= 1))
+        return -1;
+    hit->normal_x = (-dx * (chord / r) - dy * (perpendicular / r)) / length;
+    hit->normal_y = (-dy * (chord / r) + dx * (perpendicular / r)) / length;
+    return 1;
+}
+
+static MvCollisionPoint
+rect_local(const WorldShape *rect, MvCollisionPoint point)
+{
+    return (MvCollisionPoint){
+        product_difference(point.x, rect->ux, -point.y, rect->uy),
+        product_difference(point.y, rect->ux, point.x, rect->uy)};
+}
+
+static void
+rect_normal(const WorldShape *rect, int axis, double sign, MvCollisionRayHit *hit)
+{
+    hit->normal_x = sign * (axis == 0 ? rect->ux : -rect->uy);
+    hit->normal_y = sign * (axis == 0 ? rect->uy : rect->ux);
+}
+
+static int
+ray_rect_edges(const WorldShape *rect, MvCollisionPoint start, MvCollisionPoint end,
+               const double low[2], const double high[2], MvCollisionRayHit *hit)
+{
+    if (!isfinite(start.x) || !isfinite(start.y))
+        return -1;
+    if (start.x >= low[0] && start.x <= high[0] && start.y >= low[1] && start.y <= high[1]) {
+        if (start.x == low[0] || start.x == high[0])
+            rect_normal(rect, 0, start.x == low[0] ? -1 : 1, hit);
+        else if (start.y == low[1] || start.y == high[1])
+            rect_normal(rect, 1, start.y == low[1] ? -1 : 1, hit);
+        return 1;
+    }
+
+    const double a[2] = {start.x, start.y}, b[2] = {end.x, end.y};
+    double first[2] = {-INFINITY, -INFINITY}, last[2] = {INFINITY, INFINITY};
+    double sign[2];
+    for (int i = 0; i < 2; ++i) {
+        if (!isfinite(b[i]))
+            return -1;
+        if ((a[i] < low[i] && b[i] < low[i]) || (a[i] > high[i] && b[i] > high[i]))
+            return 0;
+        double delta = b[i] - a[i];
+        double span = high[i] - low[i];
+        if (!isfinite(delta) || !extent_resolved(span, fmax(span, fabs(delta))))
+            return -1;
+        sign[i] = delta > 0 ? -1 : 1;
+        if (delta != 0) {
+            first[i] = ((delta > 0 ? low[i] : high[i]) - a[i]) / delta;
+            last[i] = ((delta > 0 ? high[i] : low[i]) - a[i]) / delta;
+        }
+    }
+    double enter = fmax(first[0], first[1]);
+    if (enter > fmin(last[0], last[1]) || enter > 1)
+        return 0;
+    if (!(enter > 0))
+        return -1;
+    hit->fraction = enter;
+    /* X wins at corners, even when the segment follows or leaves its face. */
+    if (enter == first[0])
+        rect_normal(rect, 0, sign[0], hit);
+    else if (enter == last[0])
+        rect_normal(rect, 0, -sign[0], hit);
+    else if (a[0] == b[0] && (a[0] == low[0] || a[0] == high[0]))
+        rect_normal(rect, 0, a[0] == low[0] ? -1 : 1, hit);
+    else
+        rect_normal(rect, 1, sign[1], hit);
+    return 1;
+}
+
+static int
+ray_rect(const WorldShape *rect, MvCollisionPoint start, MvCollisionPoint end,
+         MvCollisionRayHit *hit)
+{
+    const double low[2] = {-rect->hx, -rect->hy}, high[2] = {rect->hx, rect->hy};
+    return ray_rect_edges(rect, rect_local(rect, start), rect_local(rect, end), low, high, hit);
+}
+
+static int
+segment_outside_axis(double start, double end, double center, double extent)
+{
+    /* Round outward. Leave room for the error in a rotated AABB's extent. */
+    extent += (4 * DBL_EPSILON) * extent;
+    return fmax(start, end) < nextafter(center - extent, -INFINITY) ||
+           fmin(start, end) > nextafter(center + extent, INFINITY);
+}
+
+static int
+ray_hit_position(const MvCollisionSegment *segment, MvCollisionRayHit *hit)
+{
+    double t = hit->fraction;
+    hit->distance = t * segment->length;
+    if (t <= 0.5) {
+        hit->point_x = fma(t, segment->dx, segment->start.x);
+        hit->point_y = fma(t, segment->dy, segment->start.y);
+    } else {
+        hit->point_x = fma(t - 1, segment->dx, segment->end.x);
+        hit->point_y = fma(t - 1, segment->dy, segment->end.y);
+    }
+    return isfinite(hit->point_x) && isfinite(hit->point_y) && (t == 0 || hit->distance > 0);
+}
+
+int
+malvado_collision_raycast(const MvCollisionGeometry *geometry,
+                          const MvCollisionSegment *segment, MvCollisionRayHit *out)
+{
+    MvCollisionPoint start = segment->start, end = segment->end;
+    if (segment_outside_axis(start.x, end.x, geometry->x, geometry->bound_x) ||
+        segment_outside_axis(start.y, end.y, geometry->y, geometry->bound_y))
+        return 0;
+    MvCollisionPoint a = {start.x - geometry->x, start.y - geometry->y};
+    MvCollisionPoint b = {end.x - geometry->x, end.y - geometry->y};
+    if (!isfinite(a.x) || !isfinite(a.y) || !isfinite(b.x) || !isfinite(b.y))
+        return -1;
+
+    MvCollisionRayHit hit = {.hit = 1};
+    int rc = geometry->kind == MV_COLLISION_CIRCLE ? ray_circle(geometry, segment, a, b, &hit) :
+                                                    ray_rect(geometry, a, b, &hit);
+    if (rc != 1)
+        return rc;
+    double t = hit.fraction;
+    double normal_length = hypot(hit.normal_x, hit.normal_y);
+    if (!ray_hit_position(segment, &hit) ||
+        ((t > 0 || normal_length != 0) && fabs(normal_length - 1) > 32 * DBL_EPSILON))
+        return -1;
+    if (normal_length != 0) {
+        hit.normal_x /= normal_length;
+        hit.normal_y /= normal_length;
+    }
+    if (t > 0) {
+        /* World coordinates can round a valid local contact off the surface. */
+        MvCollisionPoint p = {hit.point_x - geometry->x, hit.point_y - geometry->y};
+        const double tolerance = 1.0 / 1024;
+        if (geometry->kind == MV_COLLISION_CIRCLE) {
+            if (hypot(p.x / geometry->radius - hit.normal_x,
+                      p.y / geometry->radius - hit.normal_y) > tolerance)
+                return -1;
+        } else {
+            p = rect_local(geometry, p);
+            double x = fabs(p.x / geometry->hx), y = fabs(p.y / geometry->hy);
+            if (x > 1 + tolerance || y > 1 + tolerance || fmax(x, y) < 1 - tolerance)
+                return -1;
+        }
+    }
+    *out = hit;
+    return 1;
+}
+
+int
+mv_collision_raycast(MvCollisionShape shape, MvCollisionTransform transform,
+                     MvCollisionPoint start, MvCollisionPoint end, MvCollisionRayHit *out)
+{
+    MvCollisionSegment segment;
+    WorldShape geometry;
+    if (!out || !malvado_collision_segment(start, end, &segment) ||
+        !malvado_collision_geometry(shape, transform, &geometry))
+        return -1;
+    return malvado_collision_raycast(&geometry, &segment, out);
+}
+
+int
+mv_collision_contains(MvCollisionShape shape, MvCollisionTransform transform,
+                      MvCollisionPoint point)
+{
+    WorldShape geometry;
+    if (!isfinite(point.x) || !isfinite(point.y) ||
+        !malvado_collision_geometry(shape, transform, &geometry)) return -1;
+    double dx = point.x - geometry.x, dy = point.y - geometry.y;
+    if (!isfinite(dx) || !isfinite(dy)) return -1;
+    if (shape.kind == MV_COLLISION_CIRCLE)
+        return circle_point_gap((MvCollisionPoint){dx, dy}, geometry.radius) <= 0;
+    MvCollisionPoint local = rect_local(&geometry, (MvCollisionPoint){dx, dy});
+    double x = local.x;
+    double y = local.y;
+    if (!isfinite(x) || !isfinite(y)) return -1;
+    return fabs(x) <= geometry.hx && fabs(y) <= geometry.hy;
+}
+
 typedef struct {
     MvRect rect;
     size_t id;
@@ -165,7 +450,56 @@ typedef struct {
 struct MvCollisionWorld {
     WorldRect *rects;
     size_t count, capacity;
+    size_t next_id;
+    uint64_t revision;
 };
+
+#ifdef MALVADO_TEST_WORLD_COUNTERS
+/* Test-only access to otherwise unreachable exhaustion states. */
+void malvado_test_world_counters(MvCollisionWorld *world, size_t high_id, uint64_t revision)
+{
+    world->next_id = high_id;
+    world->revision = revision;
+}
+
+uint64_t malvado_test_world_revision(const MvCollisionWorld *world)
+{
+    return world->revision;
+}
+#endif
+
+static MvCollisionShape
+world_rect_shape(MvRect rect)
+{
+    return (MvCollisionShape){.kind = MV_COLLISION_RECT, .width = rect.width, .height = rect.height};
+}
+
+static MvCollisionTransform
+world_rect_transform(MvRect rect)
+{
+    return (MvCollisionTransform){rect.x + rect.width / 2, rect.y + rect.height / 2, 0, 1};
+}
+
+static int
+world_rect_geometry(MvRect rect, WorldShape *geometry)
+{
+    return valid_rect(rect) && malvado_collision_geometry(world_rect_shape(rect),
+                                                          world_rect_transform(rect), geometry);
+}
+
+static int
+valid_world_id(size_t id)
+{
+    return id > 0 && id <= INT_MAX;
+}
+
+/* A saturated revision would make mutation indistinguishable to cache users.
+ * Reject the next state change instead of wrapping or reusing a revision. */
+static int
+world_revision_can_advance(const MvCollisionWorld *world)
+{
+    return world->revision != UINT64_MAX;
+}
 
 MvCollisionWorld *
 mv_collision_world_create(void)
@@ -185,12 +519,11 @@ mv_collision_world_destroy(MvCollisionWorld *world)
 int
 mv_collision_world_add_rect(MvCollisionWorld *world, MvRect rect, size_t *id)
 {
-    if (!world || !id || !valid_rect(rect) || world->count >= INT_MAX)
+    if (!world || !id || world->next_id >= INT_MAX ||
+        !world_revision_can_advance(world))
         return 0;
-    MvCollisionShape shape = {.kind = MV_COLLISION_RECT, .width = rect.width, .height = rect.height};
-    MvCollisionTransform transform = {rect.x + rect.width / 2, rect.y + rect.height / 2, 0, 1};
     WorldShape bounds;
-    if (!malvado_collision_geometry(shape, transform, &bounds))
+    if (!world_rect_geometry(rect, &bounds))
         return 0;
     if (world->count == world->capacity) {
         size_t capacity = world->capacity ? world->capacity * 2 : 16;
@@ -207,9 +540,214 @@ mv_collision_world_add_rect(MvCollisionWorld *world, MvRect rect, size_t *id)
         world->rects[position] = world->rects[position - 1];
         --position;
     }
-    world->rects[position] = (WorldRect){rect, world->count + 1};
-    *id = ++world->count;
+    world->rects[position] = (WorldRect){rect, world->next_id + 1};
+    *id = ++world->next_id;
+    ++world->count;
+    ++world->revision;
     return 1;
+}
+
+int
+mv_collision_world_get_rect(const MvCollisionWorld *world, size_t id, MvRect *out)
+{
+    if (!world || !valid_world_id(id) || !out)
+        return -1;
+    for (size_t i = 0; i < world->count; ++i) {
+        if (world->rects[i].id == id) {
+            *out = world->rects[i].rect;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int
+compare_world_id(const void *left, const void *right)
+{
+    const WorldRect *a = left, *b = right;
+    return (a->id > b->id) - (a->id < b->id);
+}
+
+MvResult
+mv_collision_world_rects(const MvCollisionWorld *world, MvCollisionWorldRect *out,
+                         size_t capacity, size_t *total)
+{
+    if (!world || !total || (capacity && !out))
+        return MV_INVALID_ARGUMENT;
+    if (!capacity || !world->count) {
+        *total = world->count;
+        return MV_OK;
+    }
+    WorldRect *copy = malloc(world->count * sizeof(*copy));
+    if (!copy)
+        return MV_OUT_OF_MEMORY;
+    memcpy(copy, world->rects, world->count * sizeof(*copy));
+    qsort(copy, world->count, sizeof(*copy), compare_world_id);
+    size_t amount = world->count < capacity ? world->count : capacity;
+    for (size_t i = 0; i < amount; ++i)
+        out[i] = (MvCollisionWorldRect){copy[i].id, copy[i].rect};
+    *total = world->count;
+    free(copy);
+    return MV_OK;
+}
+
+static void
+sort_world(MvCollisionWorld *world)
+{
+    for (size_t i = 1; i < world->count; ++i) {
+        WorldRect item = world->rects[i];
+        size_t j = i;
+        while (j && world->rects[j - 1].rect.x > item.rect.x) {
+            world->rects[j] = world->rects[j - 1];
+            --j;
+        }
+        world->rects[j] = item;
+    }
+}
+
+int
+mv_collision_world_update_rect(MvCollisionWorld *world, size_t id, MvRect rect)
+{
+    WorldShape geometry;
+    if (!world || !valid_world_id(id) || !world_rect_geometry(rect, &geometry))
+        return -1;
+    for (size_t i = 0; i < world->count; ++i) {
+        if (world->rects[i].id != id)
+            continue;
+        MvRect old = world->rects[i].rect;
+        if (rect.x != old.x || rect.y != old.y || rect.width != old.width || rect.height != old.height) {
+            if (!world_revision_can_advance(world))
+                return -1;
+            world->rects[i].rect = rect;
+            sort_world(world);
+            ++world->revision;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+int
+mv_collision_world_remove_rect(MvCollisionWorld *world, size_t id)
+{
+    if (!world || !valid_world_id(id))
+        return -1;
+    for (size_t i = 0; i < world->count; ++i) {
+        if (world->rects[i].id != id)
+            continue;
+        if (!world_revision_can_advance(world))
+            return -1;
+        memmove(world->rects + i, world->rects + i + 1,
+                (world->count - i - 1) * sizeof(*world->rects));
+        --world->count;
+        ++world->revision;
+        return 1;
+    }
+    return 0;
+}
+
+/* Keep both overlap queries on the legacy strict broadphase and predicate. */
+static const WorldRect *
+next_world_overlap(const MvCollisionWorld *world, MvCollisionShape shape,
+                   MvCollisionTransform transform, const WorldShape *bounds, size_t *cursor)
+{
+    while (*cursor < world->count) {
+        const WorldRect *item = &world->rects[(*cursor)++];
+        MvRect rect = item->rect;
+        if (rect.x >= bounds->x + bounds->bound_x)
+            break;
+        if (rect.x + rect.width <= bounds->x - bounds->bound_x ||
+            rect.y >= bounds->y + bounds->bound_y ||
+            rect.y + rect.height <= bounds->y - bounds->bound_y)
+            continue;
+        if (mv_collision_overlap(shape, transform, world_rect_shape(rect), world_rect_transform(rect)) == 1)
+            return item;
+    }
+    return NULL;
+}
+
+static int
+compare_ids(const void *left, const void *right)
+{
+    const size_t *a = left, *b = right;
+    return (*a > *b) - (*a < *b);
+}
+
+MvResult
+mv_collision_world_overlap_all(const MvCollisionWorld *world, MvCollisionShape shape,
+                               MvCollisionTransform transform, size_t *out,
+                               size_t capacity, size_t *total)
+{
+    WorldShape bounds;
+    if (!world || !total || (capacity && !out) ||
+        !malvado_collision_geometry(shape, transform, &bounds))
+        return MV_INVALID_ARGUMENT;
+    size_t count = 0, cursor = 0;
+    while (next_world_overlap(world, shape, transform, &bounds, &cursor))
+        ++count;
+    if (!capacity || !count) {
+        *total = count;
+        return MV_OK;
+    }
+    size_t *ordered = malloc(count * sizeof(*ordered));
+    if (!ordered)
+        return MV_OUT_OF_MEMORY;
+    const WorldRect *item;
+    cursor = 0;
+    size_t i = 0;
+    while ((item = next_world_overlap(world, shape, transform, &bounds, &cursor)))
+        ordered[i++] = item->id;
+    qsort(ordered, count, sizeof(*ordered), compare_ids);
+    size_t amount = count < capacity ? count : capacity;
+    memcpy(out, ordered, amount * sizeof(*ordered));
+    *total = count;
+    free(ordered);
+    return MV_OK;
+}
+
+int
+mv_collision_world_raycast(const MvCollisionWorld *world, MvCollisionPoint start,
+                           MvCollisionPoint end, MvCollisionRayHit *out)
+{
+    MvCollisionSegment segment;
+    if (!world || !out || !malvado_collision_segment(start, end, &segment))
+        return -1;
+    MvCollisionRayHit best = {0};
+    const WorldShape axes = {.ux = 1};
+    for (size_t i = 0; i < world->count; ++i) {
+        WorldRect item = world->rects[i];
+        const double low[2] = {item.rect.x, item.rect.y};
+        const double high[2] = {item.rect.x + item.rect.width, item.rect.y + item.rect.height};
+        if (fmax(start.x, end.x) < low[0])
+            break;
+        if (fmin(start.x, end.x) > high[0] ||
+            fmax(start.y, end.y) < low[1] || fmin(start.y, end.y) > high[1])
+            continue;
+        MvCollisionRayHit hit = {.hit = 1};
+        int rc = ray_rect_edges(&axes, start, end, low, high, &hit);
+        if (rc < 0)
+            return -1;
+        if (rc) {
+            if (!ray_hit_position(&segment, &hit))
+                return -1;
+            if (hit.fraction > 0) {
+                double tx = (high[0] - low[0]) / 1024, ty = (high[1] - low[1]) / 1024;
+                if (hit.point_x < low[0] - tx || hit.point_x > high[0] + tx ||
+                    hit.point_y < low[1] - ty || hit.point_y > high[1] + ty ||
+                    (hit.normal_x && fabs(hit.point_x - (hit.normal_x < 0 ? low[0] : high[0])) > tx) ||
+                    (hit.normal_y && fabs(hit.point_y - (hit.normal_y < 0 ? low[1] : high[1])) > ty))
+                    return -1;
+            }
+        }
+        if (rc && (!best.hit || hit.fraction < best.fraction ||
+                   (hit.fraction == best.fraction && item.id < best.id))) {
+            best = hit;
+            best.id = item.id;
+        }
+    }
+    if (best.hit)
+        *out = best;
+    return best.hit;
 }
 
 int
@@ -220,20 +758,11 @@ mv_collision_world_query(const MvCollisionWorld *world, MvCollisionShape shape,
     if (!world || !id || !malvado_collision_geometry(shape, transform, &bounds))
         return -1;
     size_t first = SIZE_MAX;
-    for (size_t i = 0; i < world->count; ++i) {
-        WorldRect item = world->rects[i];
-        if (item.rect.x >= bounds.x + bounds.bound_x)
-            break;
-        if (item.rect.x + item.rect.width <= bounds.x - bounds.bound_x ||
-            item.rect.y >= bounds.y + bounds.bound_y ||
-            item.rect.y + item.rect.height <= bounds.y - bounds.bound_y)
-            continue;
-        MvCollisionShape obstacle = {.kind = MV_COLLISION_RECT, .width = item.rect.width,
-                                     .height = item.rect.height};
-        MvCollisionTransform location = {item.rect.x + item.rect.width / 2,
-                                         item.rect.y + item.rect.height / 2, 0, 1};
-        if (mv_collision_overlap(shape, transform, obstacle, location) == 1 && item.id < first)
-            first = item.id;
+    size_t cursor = 0;
+    const WorldRect *item;
+    while ((item = next_world_overlap(world, shape, transform, &bounds, &cursor))) {
+        if (item->id < first)
+            first = item->id;
     }
     if (first == SIZE_MAX)
         return 0;

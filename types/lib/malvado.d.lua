@@ -94,6 +94,8 @@
 ---@field retained_commands? integer Present only when the standard presentation service is composed.
 
 ---@class MvProcessNamespace
+---@field query fun(shape: MvCollisionShape, options?: MvProcessQueryOptions):MvProcess[]
+---@field raycast fun(from: MvCollisionPoint, to: MvCollisionPoint, options?: MvProcessRayFilter):MvProcessRayHit?
 ---@field __call fun(_self: MvProcessNamespace, body: fun(self: MvProcess), options?: MvProcessDefineOptions):MvProcessConstructor Define a process. Returns a constructor; calling the constructor spawns the process and returns its handle. The body runs as a coroutine and receives `self`. Use `frame()` to yield until the next activation.
 ---@field define fun(body: fun(self: MvProcess), options?: MvProcessDefineOptions):MvProcessConstructor
 ---@field spawn fun(constructor: MvProcessConstructor, fields?: table, options?: MvSpawnOptions):MvProcess
@@ -215,6 +217,8 @@
 ---@field animation_finished (fun():boolean)|(fun(handle: MvProcess):boolean) The no-argument form requires the scheduled process coroutine.
 
 ---@class MvCollisionNamespace
+---@field contains fun(shape: MvCollisionShape, point: MvCollisionPoint, transform?: MvCollisionTransform):boolean
+---@field raycast fun(shape: MvCollisionShape, from: MvCollisionPoint, to: MvCollisionPoint, transform?: MvCollisionTransform):MvRayHit?
 ---@operator call(MvProcess|MvProcessConstructor): MvProcess|nil
 ---@field circle fun(options: MvCollisionCircleOptions):MvCollisionShape
 ---@field rect fun(options: MvCollisionRectOptions):MvCollisionShape
@@ -255,6 +259,7 @@
 ---@field graphics MvGraphicsNamespace
 ---@field colors MvColorPalette
 ---@field collision MvCollisionNamespace
+---@field world MvWorldNamespace
 ---@field fpg MvFpgNamespace Requires asset support.
 ---@field window MvWindowNamespace
 ---@field game_size fun():integer, integer
@@ -683,6 +688,27 @@ function malvado.camera_destroy(camera) end
 ---Create a static collision world.
 ---@return MvCollisionWorld world
 function malvado.world_create() end
+
+---@type fun(shape: MvCollisionShape, point: MvCollisionPoint, transform?: MvCollisionTransform):boolean
+function malvado.collision_contains(shape, point, transform) end
+---@type fun(shape: MvCollisionShape, from: MvCollisionPoint, to: MvCollisionPoint, transform?: MvCollisionTransform):MvRayHit?
+function malvado.collision_raycast(shape, from, to, transform) end
+---@type fun(shape: MvCollisionShape, options?: MvProcessQueryOptions):MvProcess[]
+function malvado.process_query(shape, options) end
+---@type fun(from: MvCollisionPoint, to: MvCollisionPoint, options?: MvProcessRayFilter):MvProcessRayHit?
+function malvado.process_raycast(from, to, options) end
+---@type fun(world: MvCollisionWorld, from: MvCollisionPoint, to: MvCollisionPoint):MvWorldRayHit?
+function malvado.world_raycast(world, from, to) end
+---@type fun(world: MvCollisionWorld, shape: MvCollisionShape, transform?: MvCollisionTransform):integer[]
+function malvado.world_overlap_all(world, shape, transform) end
+---@type fun(world: MvCollisionWorld, id: integer):MvWorldRect?
+function malvado.world_get_rect(world, id) end
+---@type fun(world: MvCollisionWorld, id: integer, options: MvWorldRectUpdate)
+function malvado.world_update_rect(world, id, options) end
+---@type fun(world: MvCollisionWorld, id: integer):boolean
+function malvado.world_remove_rect(world, id) end
+---@type fun(world: MvCollisionWorld):MvWorldRectEntry[]
+function malvado.world_rects(world) end
 
 ---Add a rectangle to the world and return its ID.
 ---@param world MvCollisionWorld

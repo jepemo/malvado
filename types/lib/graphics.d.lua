@@ -52,13 +52,64 @@
 ---@field dx number Horizontal displacement.
 ---@field dy number Vertical displacement.
 
----Static collision world returned by `world_create`.
+---@class MvCollisionPoint
+---@field x number
+---@field y number
+
+---@class MvRayHit: MvCollisionPoint
+---@field normal_x number
+---@field normal_y number
+---@field distance number
+---@field fraction number
+
+---@class MvWorldRayHit: MvRayHit
+---@field id integer
+
+---@class MvProcessRayHit: MvRayHit
+---@field process MvProcess
+
+---@class MvProcessRayFilter
+---@field type? MvProcessConstructor
+---@field exclude? MvProcess
+
+---@class MvProcessQueryOptions: MvCollisionTransform
+---@field type? MvProcessConstructor
+---@field exclude? MvProcess
+
+---@class MvWorldRectUpdate
+---@field x? number
+---@field y? number
+---@field width? number
+---@field height? number
+
+---@class MvWorldRectEntry: MvWorldRect
+---@field id integer
+
+---Editable collision world returned by `world_create`.
 ---@class MvCollisionWorld
 ---@field add_rect fun(self: MvCollisionWorld, rect: MvWorldRect):integer
 ---@field overlap fun(self: MvCollisionWorld, shape: MvCollisionShape, transform?: MvCollisionTransform):integer|nil
 ---@field sweep fun(self: MvCollisionWorld, shape: MvCollisionShape, options: MvWorldSweepOptions):MvSweepResult
 ---@field collision fun(self: MvCollisionWorld, process: MvProcess, options?: MvWorldCollisionOptions):integer|nil
 ---@field move fun(self: MvCollisionWorld, process: MvProcess, dx: number, dy: number):MvMoveResult
+---@field raycast fun(self: MvCollisionWorld, from: MvCollisionPoint, to: MvCollisionPoint):MvWorldRayHit?
+---@field overlap_all fun(self: MvCollisionWorld, shape: MvCollisionShape, transform?: MvCollisionTransform):integer[]
+---@field get_rect fun(self: MvCollisionWorld, id: integer):MvWorldRect?
+---@field update_rect fun(self: MvCollisionWorld, id: integer, options: MvWorldRectUpdate)
+---@field remove_rect fun(self: MvCollisionWorld, id: integer):boolean
+---@field rects fun(self: MvCollisionWorld):MvWorldRectEntry[]
+
+---@class MvWorldNamespace
+---@field create fun():MvCollisionWorld
+---@field add_rect fun(world: MvCollisionWorld, rect: MvWorldRect):integer
+---@field overlap fun(world: MvCollisionWorld, shape: MvCollisionShape, transform?: MvCollisionTransform):integer?
+---@field sweep fun(world: MvCollisionWorld, shape: MvCollisionShape, options: MvWorldSweepOptions):MvSweepResult
+---@field raycast fun(world: MvCollisionWorld, from: MvCollisionPoint, to: MvCollisionPoint):MvWorldRayHit?
+---@field overlap_all fun(world: MvCollisionWorld, shape: MvCollisionShape, transform?: MvCollisionTransform):integer[]
+---@field get_rect fun(world: MvCollisionWorld, id: integer):MvWorldRect?
+---@field update_rect fun(world: MvCollisionWorld, id: integer, options: MvWorldRectUpdate)
+---@field remove_rect fun(world: MvCollisionWorld, id: integer):boolean
+---@field rects fun(world: MvCollisionWorld):MvWorldRectEntry[]
 
 ---Axis-aligned rectangle table for rectangle queries and `world_add_rect`.
 ---@class MvWorldRect

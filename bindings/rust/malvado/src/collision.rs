@@ -1,8 +1,8 @@
 // Malvado 2; SPDX-License-Identifier: Apache-2.0
-//! Native collision math and owned static worlds. These explicit shape/value
+//! Native collision math and owned rectangular worlds. These explicit shape/value
 //! operations share native primitive-graph collider selection and transforms.
 use crate::engine::{acquire, collect_native, result};
-use crate::{Error, Handle};
+use crate::{Error, Game, Handle};
 use malvado_sys as sys;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
@@ -69,6 +69,32 @@ pub struct Shape {
     pub(crate) native: sys::MvCollisionShape,
 }
 impl Shape {
+    pub fn contains(self, point: impl Into<Point>, at: Transform) -> Result<bool, Error> {
+        // SAFETY: copied inputs; native code validates the geometry.
+        predicate(unsafe {
+            sys::mv_collision_contains(self.native, at.native(), point.into().native())
+        })
+    }
+
+    pub fn raycast(
+        self,
+        from: impl Into<Point>,
+        to: impl Into<Point>,
+        at: Transform,
+    ) -> Result<Option<RayHit>, Error> {
+        let mut hit = sys::MvCollisionRayHit::default();
+        // SAFETY: copied inputs and exclusive output.
+        let found = predicate(unsafe {
+            sys::mv_collision_raycast(
+                self.native,
+                at.native(),
+                from.into().native(),
+                to.into().native(),
+                &mut hit,
+            )
+        })?;
+        Ok(found.then(|| hit.into()))
+    }
     /// Local cropped sprite geometry. Pivots may be outside the image.
     /// Importers supply pivots already adjusted for trim. No image is retained.
     pub fn sprite(size: (i32, i32), pivot: (f64, f64)) -> Result<Self, Error> {
@@ -138,6 +164,156 @@ fn predicate(status: i32) -> Result<bool, Error> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+impl From<(f64, f64)> for Point {
+    fn from((x, y): (f64, f64)) -> Self {
+        Self { x, y }
+    }
+}
+impl Point {
+    fn native(self) -> sys::MvCollisionPoint {
+        sys::MvCollisionPoint {
+            x: self.x,
+            y: self.y,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RayHit {
+    pub point: Point,
+    pub normal_x: f64,
+    pub normal_y: f64,
+    pub distance: f64,
+    pub fraction: f64,
+}
+impl From<sys::MvCollisionRayHit> for RayHit {
+    fn from(hit: sys::MvCollisionRayHit) -> Self {
+        Self {
+            point: (hit.point_x, hit.point_y).into(),
+            normal_x: hit.normal_x,
+            normal_y: hit.normal_y,
+            distance: hit.distance,
+            fraction: hit.fraction,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldRayHit {
+    pub id: usize,
+    pub hit: RayHit,
+}
+
+pub struct ProcessRayHit {
+    pub process: Handle,
+    pub hit: RayHit,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ProcessFilter<'a> {
+    pub type_id: u64,
+    pub exclude: Option<&'a Handle>,
+}
+impl ProcessFilter<'_> {
+    fn native(self) -> sys::MvCollisionFilter {
+        sys::MvCollisionFilter {
+            type_id: self.type_id,
+            exclude: self.exclude.map(|p| p.inner.reference).unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldRect {
+    pub id: usize,
+    pub rect: Rect,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RectUpdate {
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+impl From<sys::MvRect> for Rect {
+    fn from(rect: sys::MvRect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    }
+}
+
+impl Game {
+    pub fn process_query(
+        &self,
+        shape: Shape,
+        at: Transform,
+        filter: ProcessFilter<'_>,
+    ) -> Result<Vec<Handle>, Error> {
+        let ctx = self.runtime.live()?;
+        // SAFETY: live context and bounded outputs supplied by collect_native.
+        let refs = collect_native(|out, capacity, total| unsafe {
+            sys::mv_process_query(
+                ctx,
+                shape.native,
+                at.native(),
+                filter.native(),
+                out,
+                capacity,
+                total,
+            )
+        })?;
+        let mut handles = Vec::new();
+        handles
+            .try_reserve_exact(refs.len())
+            .map_err(|_| Error::OutOfMemory)?;
+        for r in refs {
+            handles.push(acquire(&self.runtime, r.id)?);
+        }
+        Ok(handles)
+    }
+
+    pub fn process_raycast(
+        &self,
+        from: impl Into<Point>,
+        to: impl Into<Point>,
+        filter: ProcessFilter<'_>,
+    ) -> Result<Option<ProcessRayHit>, Error> {
+        let ctx = self.runtime.live()?;
+        let mut process = sys::MvProcessRef::default();
+        let mut hit = sys::MvCollisionRayHit::default();
+        // SAFETY: live context and exclusive outputs; the filter is copied.
+        let code = unsafe {
+            sys::mv_process_raycast(
+                ctx,
+                from.into().native(),
+                to.into().native(),
+                filter.native(),
+                &mut process,
+                &mut hit,
+            )
+        };
+        if code == sys::MV_NOT_FOUND {
+            return Ok(None);
+        }
+        result(code)?;
+        Ok(Some(ProcessRayHit {
+            process: acquire(&self.runtime, process.id)?,
+            hit: hit.into(),
+        }))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sweep {
     pub hit: Option<usize>,
     pub fraction: f64,
@@ -163,6 +339,87 @@ pub struct World {
     owner_thread: PhantomData<Rc<()>>,
 }
 impl World {
+    pub fn raycast(
+        &self,
+        from: impl Into<Point>,
+        to: impl Into<Point>,
+    ) -> Result<Option<WorldRayHit>, Error> {
+        let mut hit = sys::MvCollisionRayHit::default();
+        // SAFETY: borrowed live world and exclusive hit output.
+        let found = predicate(unsafe {
+            sys::mv_collision_world_raycast(
+                self.native.as_ptr(),
+                from.into().native(),
+                to.into().native(),
+                &mut hit,
+            )
+        })?;
+        Ok(found.then(|| WorldRayHit {
+            id: hit.id,
+            hit: hit.into(),
+        }))
+    }
+
+    pub fn overlap_all(&self, shape: Shape, at: Transform) -> Result<Vec<usize>, Error> {
+        collect_native(|out, capacity, total| {
+            // SAFETY: borrowed live world and bounded outputs.
+            unsafe {
+                sys::mv_collision_world_overlap_all(
+                    self.native.as_ptr(),
+                    shape.native,
+                    at.native(),
+                    out,
+                    capacity,
+                    total,
+                )
+            }
+        })
+    }
+
+    pub fn rects(&self) -> Result<Vec<WorldRect>, Error> {
+        let records = collect_native(|out, capacity, total| {
+            // SAFETY: borrowed live world and bounded outputs.
+            unsafe { sys::mv_collision_world_rects(self.native.as_ptr(), out, capacity, total) }
+        })?;
+        let mut rects = Vec::new();
+        rects
+            .try_reserve_exact(records.len())
+            .map_err(|_| Error::OutOfMemory)?;
+        rects.extend(records.into_iter().map(|r| WorldRect {
+            id: r.id,
+            rect: r.rect.into(),
+        }));
+        Ok(rects)
+    }
+
+    pub fn get_rect(&self, id: usize) -> Result<Option<Rect>, Error> {
+        let mut rect = sys::MvRect::default();
+        // SAFETY: borrowed live world and exclusive rectangle output.
+        let found = predicate(unsafe {
+            sys::mv_collision_world_get_rect(self.native.as_ptr(), id, &mut rect)
+        })?;
+        Ok(found.then(|| rect.into()))
+    }
+
+    pub fn update_rect(&mut self, id: usize, patch: RectUpdate) -> Result<(), Error> {
+        let rect = self.get_rect(id)?.ok_or(Error::NotFound)?;
+        let updated = Rect {
+            x: patch.x.unwrap_or(rect.x),
+            y: patch.y.unwrap_or(rect.y),
+            width: patch.width.unwrap_or(rect.width),
+            height: patch.height.unwrap_or(rect.height),
+        };
+        // SAFETY: exclusive world access; native code copies and validates the rectangle.
+        let found = predicate(unsafe {
+            sys::mv_collision_world_update_rect(self.native.as_ptr(), id, updated.native())
+        })?;
+        if found { Ok(()) } else { Err(Error::NotFound) }
+    }
+
+    pub fn remove_rect(&mut self, id: usize) -> Result<bool, Error> {
+        // SAFETY: exclusive world access, with an ID passed by value.
+        predicate(unsafe { sys::mv_collision_world_remove_rect(self.native.as_ptr(), id) })
+    }
     pub fn new() -> Result<Self, Error> {
         sys::check_abi().map_err(Error::Abi)?;
         // SAFETY: native create takes no input and returns caller ownership.

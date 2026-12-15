@@ -1948,6 +1948,12 @@ read_process_collider(lua_State *L, int fields, int pending, int legacy,
                     !collider_number(L, fields, "angle", 0, &transform.angle) ||
                     !collider_number(L, fields, "size", 1, &transform.scale)))
         invalid = 1;
+    /* A Lua-derived image collider can have a different pivot than the native
+     * graph. Copy that local shape, but still follow the native transform. */
+    if (present && !invalid && !bound && native_process_transform(L, fields)) {
+        bound = 1;
+        override = 1;
+    }
     *collider = (ProcessCollider){shape, transform, present, invalid,
         present && bound && !invalid && native_process_transform(L, fields), override, automatic};
 }
@@ -6876,6 +6882,9 @@ static const char *const global_names[] = {
     "set_debug", "debug_config",
     "camera_create", "camera_set", "camera_move", "camera_follow", "camera_position", "camera_destroy",
     "collision", "world_create", "world_add_rect", "world_overlap", "world_sweep",
+    "collision_contains", "collision_raycast", "process_query", "process_raycast",
+    "world_raycast", "world_overlap_all", "world_get_rect", "world_update_rect",
+    "world_remove_rect", "world_rects",
     "world_collision", "world_move",
     "rect", "circle", "region", "scroll",
     "rect_overlaps",
@@ -7311,6 +7320,60 @@ world_gc(lua_State *L)
     return 0;
 }
 
+static MvCollisionPoint
+check_collision_point(lua_State *L, int index)
+{
+    static const char *const fields[] = {"x", "y", NULL};
+    validate_collision_fields(L, index, fields, "collision point");
+    return (MvCollisionPoint){number_field(L, index, "x", 0, 1),
+                              number_field(L, index, "y", 0, 1)};
+}
+
+static void
+set_collision_number(lua_State *L, const char *key, double value)
+{
+    lua_pushnumber(L, value);
+    lua_setfield(L, -2, key);
+}
+
+static void
+push_ray_hit(lua_State *L, MvCollisionRayHit hit)
+{
+    lua_createtable(L, 0, 7);
+    set_collision_number(L, "x", hit.point_x);
+    set_collision_number(L, "y", hit.point_y);
+    set_collision_number(L, "normal_x", hit.normal_x);
+    set_collision_number(L, "normal_y", hit.normal_y);
+    set_collision_number(L, "distance", hit.distance);
+    set_collision_number(L, "fraction", hit.fraction);
+}
+
+static int
+collision_contains(lua_State *L)
+{
+    check_arity(L, 2, 3, "collision_contains(shape, point, transform?)");
+    MvCollisionShape *shape = luaL_checkudata(L, 1, "malvado.collision_shape");
+    MvCollisionPoint point = check_collision_point(L, 2);
+    int rc = mv_collision_contains(*shape, collision_transform(L, 3), point);
+    if (rc < 0) return luaL_error(L, "invalid collision geometry or point");
+    lua_pushboolean(L, rc);
+    return 1;
+}
+
+static int
+collision_raycast(lua_State *L)
+{
+    check_arity(L, 3, 4, "collision_raycast(shape, from, to, transform?)");
+    MvCollisionShape *shape = luaL_checkudata(L, 1, "malvado.collision_shape");
+    MvCollisionPoint from = check_collision_point(L, 2), to = check_collision_point(L, 3);
+    MvCollisionRayHit hit;
+    int rc = mv_collision_raycast(*shape, collision_transform(L, 4), from, to, &hit);
+    if (rc < 0) return luaL_error(L, "invalid collision geometry or ray");
+    if (rc) push_ray_hit(L, hit);
+    else lua_pushnil(L);
+    return 1;
+}
+
 static MvCollisionWorld *
 check_world(lua_State *L)
 {
@@ -7361,6 +7424,147 @@ world_overlap(lua_State *L)
         lua_pushnil(L);
     else
         lua_pushinteger(L, (lua_Integer)id);
+    return 1;
+}
+
+static int
+world_raycast(lua_State *L)
+{
+    check_arity(L, 3, 3, "world_raycast(world, from, to)");
+    MvCollisionWorld *world = check_world(L);
+    MvCollisionPoint from = check_collision_point(L, 2), to = check_collision_point(L, 3);
+    MvCollisionRayHit hit;
+    int rc = mv_collision_world_raycast(world, from, to, &hit);
+    if (rc < 0) return luaL_error(L, "invalid world ray");
+    if (!rc) lua_pushnil(L);
+    else {
+        push_ray_hit(L, hit);
+        lua_pushinteger(L, (lua_Integer)hit.id);
+        lua_setfield(L, -2, "id");
+    }
+    return 1;
+}
+
+static void *
+collision_result_buffer(lua_State *L, size_t count, size_t element_size)
+{
+    if (count > INT_MAX || count > SIZE_MAX / element_size)
+        luaL_error(L, "too many collision results");
+    return lua_newuserdatauv(L, count * element_size, 0);
+}
+
+static int
+world_overlap_all(lua_State *L)
+{
+    check_arity(L, 2, 3, "world_overlap_all(world, shape, transform?)");
+    MvCollisionWorld *world = check_world(L);
+    MvCollisionShape *shape = luaL_checkudata(L, 2, "malvado.collision_shape");
+    MvCollisionTransform at = collision_transform(L, 3);
+    size_t capacity, total;
+    MvResult rc = mv_collision_world_overlap_all(world, *shape, at, NULL, 0, &capacity);
+    if (rc != MV_OK)
+        return luaL_error(L, "invalid collision transform");
+    size_t *ids = collision_result_buffer(L, capacity, sizeof(*ids));
+    rc = mv_collision_world_overlap_all(world, *shape, at, ids, capacity, &total);
+    if (rc == MV_OUT_OF_MEMORY)
+        return luaL_error(L, "out of memory collecting world overlaps");
+    if (rc != MV_OK || total > capacity)
+        return luaL_error(L, "cannot collect world overlaps");
+    lua_createtable(L, (int)total, 0);
+    for (size_t i = 0; i < total; ++i) {
+        lua_pushinteger(L, (lua_Integer)ids[i]);
+        lua_seti(L, -2, (lua_Integer)i + 1);
+    }
+    return 1;
+}
+
+static size_t
+check_world_rect_id(lua_State *L)
+{
+    luaL_checktype(L, 2, LUA_TNUMBER);
+    lua_Integer id = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, id > 0 && id <= INT_MAX, 2, "invalid world obstacle ID");
+    return (size_t)id;
+}
+
+static void
+push_world_rect(lua_State *L, MvRect rect, size_t id)
+{
+    lua_createtable(L, 0, id ? 5 : 4);
+    set_collision_number(L, "x", rect.x);
+    set_collision_number(L, "y", rect.y);
+    set_collision_number(L, "width", rect.width);
+    set_collision_number(L, "height", rect.height);
+    if (id) {
+        lua_pushinteger(L, (lua_Integer)id);
+        lua_setfield(L, -2, "id");
+    }
+}
+
+static int
+world_get_rect(lua_State *L)
+{
+    check_arity(L, 2, 2, "world_get_rect(world, id)");
+    MvCollisionWorld *world = check_world(L);
+    MvRect rect;
+    int rc = mv_collision_world_get_rect(world, check_world_rect_id(L), &rect);
+    if (rc < 0) return luaL_error(L, "invalid world obstacle ID");
+    if (rc) push_world_rect(L, rect, 0);
+    else lua_pushnil(L);
+    return 1;
+}
+
+static int
+world_update_rect(lua_State *L)
+{
+    static const char *const fields[] = {"x", "y", "width", "height", NULL};
+    check_arity(L, 3, 3, "world_update_rect(world, id, options)");
+    MvCollisionWorld *world = check_world(L);
+    size_t id = check_world_rect_id(L);
+    validate_collision_fields(L, 3, fields, "world rectangle update");
+    MvRect rect;
+    if (mv_collision_world_get_rect(world, id, &rect) != 1)
+        return luaL_error(L, "world obstacle not found");
+    rect.x = optional_number_field(L, 3, "x", rect.x);
+    rect.y = optional_number_field(L, 3, "y", rect.y);
+    rect.width = optional_number_field(L, 3, "width", rect.width);
+    rect.height = optional_number_field(L, 3, "height", rect.height);
+    if (mv_collision_world_update_rect(world, id, rect) != 1)
+        return luaL_error(L, "cannot update world rectangle");
+    return 0;
+}
+
+static int
+world_remove_rect(lua_State *L)
+{
+    check_arity(L, 2, 2, "world_remove_rect(world, id)");
+    MvCollisionWorld *world = check_world(L);
+    int rc = mv_collision_world_remove_rect(world, check_world_rect_id(L));
+    if (rc < 0) return luaL_error(L, "cannot remove world rectangle");
+    lua_pushboolean(L, rc);
+    return 1;
+}
+
+static int
+world_rects(lua_State *L)
+{
+    check_arity(L, 1, 1, "world_rects(world)");
+    MvCollisionWorld *world = check_world(L);
+    size_t capacity, total;
+    MvResult rc = mv_collision_world_rects(world, NULL, 0, &capacity);
+    if (rc != MV_OK)
+        return luaL_error(L, "cannot count world rectangles");
+    MvCollisionWorldRect *items = collision_result_buffer(L, capacity, sizeof(*items));
+    rc = mv_collision_world_rects(world, items, capacity, &total);
+    if (rc == MV_OUT_OF_MEMORY)
+        return luaL_error(L, "out of memory collecting world rectangles");
+    if (rc != MV_OK || total > capacity)
+        return luaL_error(L, "cannot collect world rectangles");
+    lua_createtable(L, (int)total, 0);
+    for (size_t i = 0; i < total; ++i) {
+        push_world_rect(L, items[i].rect, items[i].id);
+        lua_seti(L, -2, (lua_Integer)i + 1);
+    }
     return 1;
 }
 
@@ -7611,6 +7815,80 @@ world_sweep(lua_State *L)
     lua_setfield(L, -2, "normal_x");
     lua_pushnumber(L, result.normal_y);
     lua_setfield(L, -2, "normal_y");
+    return 1;
+}
+
+static MvCollisionFilter
+spatial_process_filter(lua_State *L, int index, int area)
+{
+    static const char *const query_fields[] = {"x", "y", "angle", "scale", "type", "exclude", NULL};
+    static const char *const ray_fields[] = {"type", "exclude", NULL};
+    MvCollisionFilter filter = {0};
+    if (lua_isnoneornil(L, index)) return filter;
+    validate_collision_fields(L, index, area ? query_fields : ray_fields, "process spatial query");
+    raw_option(L, index, "type");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_iscfunction(L, -1) || lua_tocfunction(L, -1) != create_process ||
+            !lua_getupvalue(L, -1, 2))
+            luaL_error(L, "expected a process definition");
+        filter.type = (uint64_t)lua_tointeger(L, -1);
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    raw_option(L, index, "exclude");
+    if (!lua_isnil(L, -1)) {
+        LuaSelf *self = luaL_checkudata(L, -1, "malvado.process");
+        (void)check_process_id(L, -1);
+        filter.exclude = self->reference;
+    }
+    lua_pop(L, 1);
+    return filter;
+}
+
+static int
+process_query(lua_State *L)
+{
+    check_arity(L, 1, 2, "process_query(shape, options?)");
+    MvCollisionShape *shape = luaL_checkudata(L, 1, "malvado.collision_shape");
+    MvCollisionFilter filter = spatial_process_filter(L, 2, 1);
+    MvCollisionTransform at = lua_isnoneornil(L, 2) ? (MvCollisionTransform){0, 0, 0, 1} :
+        collision_transform_fields(L, 2);
+    size_t capacity, total;
+    if (mv_process_query(engine.context, *shape, at, filter, NULL, 0, &capacity) != MV_OK)
+        return luaL_error(L, "invalid process query");
+    MvProcessRef *refs = collision_result_buffer(L, capacity, sizeof(*refs));
+    if (mv_process_query(engine.context, *shape, at, filter, refs, capacity, &total) != MV_OK || total > capacity)
+        return luaL_error(L, "cannot collect process query results");
+    lua_createtable(L, (int)total, 0);
+    lua_Integer count = 0;
+    for (size_t i = 0; i < total; ++i) {
+        MvProcessInfo info;
+        if (mv_process_info(engine.context, refs[i], &info) == MV_OK) {
+            push_process_handle(L, &info);
+            lua_seti(L, -2, ++count);
+        }
+    }
+    return 1;
+}
+
+static int
+process_raycast(lua_State *L)
+{
+    check_arity(L, 2, 3, "process_raycast(from, to, options?)");
+    MvCollisionPoint from = check_collision_point(L, 1), to = check_collision_point(L, 2);
+    MvCollisionFilter filter = spatial_process_filter(L, 3, 0);
+    MvCollisionRayHit hit;
+    MvProcessRef ref;
+    MvResult rc = mv_process_raycast(engine.context, from, to, filter, &ref, &hit);
+    MvProcessInfo info;
+    if (rc == MV_NOT_FOUND) lua_pushnil(L);
+    else if (rc != MV_OK || mv_process_info(engine.context, ref, &info) != MV_OK)
+        return luaL_error(L, "invalid process raycast");
+    else {
+        push_ray_hit(L, hit);
+        push_process_handle(L, &info);
+        lua_setfield(L, -2, "process");
+    }
     return 1;
 }
 
@@ -8283,6 +8561,16 @@ open_module(lua_State *L)
         {"camera_position", camera_position},
         {"camera_destroy", camera_destroy},
         {"world_create", world_create},
+        {"collision_contains", collision_contains},
+        {"collision_raycast", collision_raycast},
+        {"process_query", process_query},
+        {"process_raycast", process_raycast},
+        {"world_raycast", world_raycast},
+        {"world_overlap_all", world_overlap_all},
+        {"world_get_rect", world_get_rect},
+        {"world_update_rect", world_update_rect},
+        {"world_remove_rect", world_remove_rect},
+        {"world_rects", world_rects},
         {"world_add_rect", world_add_rect},
         {"world_overlap", world_overlap},
         {"world_sweep", world_sweep},
@@ -8449,6 +8737,12 @@ open_module(lua_State *L)
     lua_pop(L, 1);
     static const luaL_Reg collision_world_methods[] = {
         {"add_rect", world_add_rect},
+        {"raycast", world_raycast},
+        {"overlap_all", world_overlap_all},
+        {"get_rect", world_get_rect},
+        {"update_rect", world_update_rect},
+        {"remove_rect", world_remove_rect},
+        {"rects", world_rects},
         {"overlap", world_overlap},
         {"sweep", world_sweep},
         {"collision", world_method_collision},
@@ -8772,11 +9066,24 @@ open_module(lua_State *L)
     lua_setfield(L, -2, "rect");
     lua_pushcfunction(L, collision_overlap);
     lua_setfield(L, -2, "overlap");
+    lua_pushcfunction(L, collision_contains);
+    lua_setfield(L, -2, "contains");
+    lua_pushcfunction(L, collision_raycast);
+    lua_setfield(L, -2, "raycast");
     lua_newtable(L);
     lua_pushcfunction(L, call_collision_namespace);
     lua_setfield(L, -2, "__call");
     lua_setmetatable(L, -2);
     lua_setfield(L, -2, "collision");
+    lua_newtable(L);
+    for (const luaL_Reg *method = collision_world_methods; method->name; ++method) {
+        if (method->func == world_method_collision || method->func == world_method_move) continue;
+        lua_pushcfunction(L, method->func);
+        lua_setfield(L, -2, method->name);
+    }
+    lua_pushcfunction(L, world_create);
+    lua_setfield(L, -2, "create");
+    lua_setfield(L, -2, "world");
     for (size_t i = 0; i < sizeof(api_constants) / sizeof(api_constants[0]); ++i) {
         lua_pushstring(L, api_constants[i].value);
         lua_setfield(L, -2, api_constants[i].name);
@@ -8804,6 +9111,10 @@ open_module(lua_State *L)
     lua_setfield(L, -2, "collision");
     lua_pushcfunction(L, process_collision_all);
     lua_setfield(L, -2, "collisions");
+    lua_pushcfunction(L, process_query);
+    lua_setfield(L, -2, "query");
+    lua_pushcfunction(L, process_raycast);
+    lua_setfield(L, -2, "raycast");
     lua_newtable(L);
     lua_pushcfunction(L, call_process_namespace);
     lua_setfield(L, -2, "__call");

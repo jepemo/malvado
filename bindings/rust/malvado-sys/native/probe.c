@@ -84,6 +84,16 @@ _Static_assert(_Generic(&mv_process_signal_creation_tree, MvResult (*)(MvContext
 _Static_assert(_Generic(&mv_rect_overlaps, int (*)(MvRect, MvRect): 1, default: 0), "mv_rect_overlaps signature");
 _Static_assert(_Generic(&mv_rect_contains, int (*)(MvRect, double, double): 1, default: 0), "mv_rect_contains signature");
 _Static_assert(_Generic(&mv_collision_overlap, int (*)(MvCollisionShape, MvCollisionTransform, MvCollisionShape, MvCollisionTransform): 1, default: 0), "mv_collision_overlap signature");
+_Static_assert(_Generic(&mv_collision_contains, int (*)(MvCollisionShape, MvCollisionTransform, MvCollisionPoint): 1, default: 0), "mv_collision_contains signature");
+_Static_assert(_Generic(&mv_collision_raycast, int (*)(MvCollisionShape, MvCollisionTransform, MvCollisionPoint, MvCollisionPoint, MvCollisionRayHit *): 1, default: 0), "mv_collision_raycast signature");
+_Static_assert(_Generic(&mv_process_query, MvResult (*)(MvContext *, MvCollisionShape, MvCollisionTransform, MvCollisionFilter, MvProcessRef *, size_t, size_t *): 1, default: 0), "mv_process_query signature");
+_Static_assert(_Generic(&mv_process_raycast, MvResult (*)(MvContext *, MvCollisionPoint, MvCollisionPoint, MvCollisionFilter, MvProcessRef *, MvCollisionRayHit *): 1, default: 0), "mv_process_raycast signature");
+_Static_assert(_Generic(&mv_collision_world_raycast, int (*)(const MvCollisionWorld *, MvCollisionPoint, MvCollisionPoint, MvCollisionRayHit *): 1, default: 0), "mv_collision_world_raycast signature");
+_Static_assert(_Generic(&mv_collision_world_overlap_all, MvResult (*)(const MvCollisionWorld *, MvCollisionShape, MvCollisionTransform, size_t *, size_t, size_t *): 1, default: 0), "mv_collision_world_overlap_all signature");
+_Static_assert(_Generic(&mv_collision_world_get_rect, int (*)(const MvCollisionWorld *, size_t, MvRect *): 1, default: 0), "mv_collision_world_get_rect signature");
+_Static_assert(_Generic(&mv_collision_world_update_rect, int (*)(MvCollisionWorld *, size_t, MvRect): 1, default: 0), "mv_collision_world_update_rect signature");
+_Static_assert(_Generic(&mv_collision_world_remove_rect, int (*)(MvCollisionWorld *, size_t): 1, default: 0), "mv_collision_world_remove_rect signature");
+_Static_assert(_Generic(&mv_collision_world_rects, MvResult (*)(const MvCollisionWorld *, MvCollisionWorldRect *, size_t, size_t *): 1, default: 0), "mv_collision_world_rects signature");
 _Static_assert(_Generic(&mv_process_collider_bind, MvResult (*)(MvContext *, MvProcessRef, const MvCollisionShape *): 1, default: 0), "mv_process_collider_bind signature");
 _Static_assert(_Generic(&mv_process_collider_set, MvResult (*)(MvContext *, MvProcessRef, MvCollisionShape, MvCollisionTransform): 1, default: 0), "mv_process_collider_set signature");
 _Static_assert(_Generic(&mv_process_collider_clear, MvResult (*)(MvContext *, MvProcessRef): 1, default: 0), "mv_process_collider_clear signature");
@@ -329,6 +339,18 @@ int main(void) {
     printf("%zu ", offsetof(MvCollisionSweep, fraction));
     printf("%zu ", offsetof(MvCollisionSweep, normal_x));
     printf("%zu ", offsetof(MvCollisionSweep, normal_y));
+    printf("%zu %zu %zu %zu ", sizeof(MvCollisionPoint), _Alignof(MvCollisionPoint),
+           offsetof(MvCollisionPoint, x), offsetof(MvCollisionPoint, y));
+    printf("%zu %zu ", sizeof(MvCollisionRayHit), _Alignof(MvCollisionRayHit));
+    printf("%zu %zu %zu %zu %zu %zu %zu %zu ", offsetof(MvCollisionRayHit, hit),
+           offsetof(MvCollisionRayHit, id), offsetof(MvCollisionRayHit, fraction),
+           offsetof(MvCollisionRayHit, distance), offsetof(MvCollisionRayHit, point_x),
+           offsetof(MvCollisionRayHit, point_y), offsetof(MvCollisionRayHit, normal_x),
+           offsetof(MvCollisionRayHit, normal_y));
+    printf("%zu %zu %zu %zu ", sizeof(MvCollisionFilter), _Alignof(MvCollisionFilter),
+           offsetof(MvCollisionFilter, type), offsetof(MvCollisionFilter, exclude));
+    printf("%zu %zu %zu %zu ", sizeof(MvCollisionWorldRect), _Alignof(MvCollisionWorldRect),
+           offsetof(MvCollisionWorldRect, id), offsetof(MvCollisionWorldRect, rect));
     _Static_assert(sizeof(MvCollisionKind) == sizeof(int), "collision enum size");
     printf("%u %u ", (unsigned)MV_COLLISION_CIRCLE, (unsigned)MV_COLLISION_RECT);
     printf("%zu %zu ", sizeof(MvCameraViewport), _Alignof(MvCameraViewport));

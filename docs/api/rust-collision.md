@@ -1,4 +1,4 @@
-# Native collision and static worlds in Rust
+# Native collision and rectangular worlds in Rust
 
 `malvado::collision` wraps the delivered C collision API without another
 collision algorithm or physics scheduler. It works without Lua, raylib, or a
@@ -216,3 +216,37 @@ explicit move. Failed movement preserves position; native errors return
 within the native `DBL_MAX / 16` limit. World can still outlive the engine;
 using a closed process handle returns `Closed`. Shape-independent movement
 ignores angle/scale, including nonpositive scale.
+## Spatial queries and world edits
+
+`Shape::contains` and `Shape::raycast` take a `Point` or `(f64, f64)` and a
+`Transform`. Raycasts return `Result<Option<RayHit>, Error>`. `Game::process_query`
+returns an owned `Vec<Handle>` in creation order. `Game::process_raycast`
+returns the nearest hit with its process handle. `ProcessFilter::default()`
+selects all types and excludes no process.
+Both process queries skip missing, disabled, or invalid colliders. If a valid
+collider has a contact that the raycast cannot represent reliably,
+`Game::process_raycast` returns `Error::InvalidArgument`, even if it already
+found another hit.
+
+`World::raycast` returns the nearest hit with its stable ID. `World::overlap_all`
+and `World::rects` return owned vectors in ID order. `World::get_rect` returns
+an optional rectangle copy. Use `RectUpdate` with `World::update_rect` to set
+only the fields you need; it returns `Error::NotFound` for an absent ID.
+`World::remove_rect` returns whether the obstacle was present. Results do not
+borrow the world and remain usable after the next edit. Invalid shape or
+transform inputs return `Error::InvalidArgument`; native temporary-buffer
+allocation failures return `Error::OutOfMemory`.
+
+```rust
+use malvado::collision::{Rect, RectUpdate, World};
+let mut world = World::new()?;
+let door = world.add_rect(Rect { x: 4.0, y: 0.0, width: 2.0, height: 10.0 })?;
+world.update_rect(door, RectUpdate { x: Some(8.0), ..Default::default() })?;
+if let Some(contact) = world.raycast((0.0, 5.0), (20.0, 5.0))? {
+    assert_eq!(contact.id, door);
+    assert_eq!(contact.hit.distance, 8.0);
+}
+assert!(world.remove_rect(door)?);
+assert!(world.raycast((0.0, 5.0), (20.0, 5.0))?.is_none());
+# Ok::<(), malvado::Error>(())
+```
