@@ -75,7 +75,7 @@ renamed to [E1: live inspection and built-in property editing](tools/live-editin
 | #41 | Timing (pending) |
 | #40 | Advanced audio (pending) |
 | #39 | API candidates, asset formats, live editing, persistence (pending), project tools |
-| #38 | Advanced collision (pending), API candidates, navigation (pending), physics |
+| #38 | [Advanced collision](advanced-collision.md), API candidates, navigation (pending), physics |
 | #37 | API candidates, navigation (pending) |
 | #36 | API candidates, physics, spatial attachments |
 | #35 | API candidates, graphics modes, live editing, visual effects |

@@ -554,6 +554,92 @@ mv_process_collider_find(MvContext *ctx, MvProcessRef source, uint64_t type,
     return scan_colliders(ctx, source, type, out, capacity, total, 0);
 }
 
+static MvResult
+validate_filter(MvContext *ctx, MvCollisionFilter filter)
+{
+    MvRuntimeId runtime;
+    if (mv_context_runtime_id(ctx, &runtime) != MV_OK)
+        return MV_INVALID_ARGUMENT;
+    MvProcessRef exclude = filter.exclude;
+    if (!exclude.id)
+        return (!exclude.runtime.high && !exclude.runtime.low && !exclude.runtime.sequence) ?
+            MV_OK : MV_INVALID_ARGUMENT;
+    MvProcessId id;
+    return mv_process_ref_resolve(ctx, exclude, &id) == MV_OK ? MV_OK : MV_INVALID_ARGUMENT;
+}
+
+MvResult
+mv_process_query(MvContext *ctx, MvCollisionShape shape, MvCollisionTransform transform,
+                 MvCollisionFilter filter, MvProcessRef *out, size_t capacity, size_t *total)
+{
+    if (!total || (capacity && !out))
+        return MV_INVALID_ARGUMENT;
+    MvResult result = validate_filter(ctx, filter);
+    if (result != MV_OK)
+        return result;
+    MvCollisionGeometry checked;
+    if (!malvado_collision_geometry(shape, transform, &checked))
+        return MV_INVALID_ARGUMENT;
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot)
+        return MV_INVALID_ARGUMENT;
+    SelectedCollider source = {.present = 1, .shape = shape, .transform = transform, .geometry = checked};
+    size_t count = 0, cursor = 0;
+    MvLiveProcess live;
+    while (malvado_process_live_next(ctx, &cursor, &live)) {
+        if ((filter.type && live.type != filter.type) || live.ref.id == filter.exclude.id)
+            continue;
+        SelectedCollider candidate;
+        if (select_collider(lookup(*slot, live.ref.id), live, &candidate) != MV_OK ||
+            !colliders_overlap(&source, &candidate))
+            continue;
+        if (count < capacity)
+            out[count] = live.ref;
+        ++count;
+    }
+    *total = count;
+    return MV_OK;
+}
+
+MvResult
+mv_process_raycast(MvContext *ctx, MvCollisionPoint start, MvCollisionPoint end,
+                   MvCollisionFilter filter, MvProcessRef *process, MvCollisionRayHit *out)
+{
+    MvCollisionSegment segment;
+    if (!process || !out || !malvado_collision_segment(start, end, &segment))
+        return MV_INVALID_ARGUMENT;
+    MvResult result = validate_filter(ctx, filter);
+    if (result != MV_OK)
+        return result;
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot)
+        return MV_INVALID_ARGUMENT;
+    size_t cursor = 0;
+    MvLiveProcess live;
+    MvProcessRef found = {0};
+    MvCollisionRayHit best = {0};
+    while (malvado_process_live_next(ctx, &cursor, &live)) {
+        if ((filter.type && live.type != filter.type) || live.ref.id == filter.exclude.id)
+            continue;
+        SelectedCollider collider;
+        if (select_collider(lookup(*slot, live.ref.id), live, &collider) != MV_OK || !collider.present)
+            continue;
+        MvCollisionRayHit hit;
+        int rc = malvado_collision_raycast(&collider.geometry, &segment, &hit);
+        if (rc < 0)
+            return MV_INVALID_ARGUMENT;
+        if (rc && (!best.hit || hit.fraction < best.fraction)) {
+            best = hit;
+            found = live.ref;
+        }
+    }
+    if (!best.hit)
+        return MV_NOT_FOUND;
+    *process = found;
+    *out = best;
+    return MV_OK;
+}
+
 MvResult
 mv_process_world_query(MvContext *ctx, MvProcessRef ref, const MvCollisionWorld *world,
                         const MvCollisionShape *shape, size_t *out)

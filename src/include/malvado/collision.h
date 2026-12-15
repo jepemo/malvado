@@ -36,11 +36,32 @@ typedef struct {
 } MvCollisionShape;
 typedef struct { double x, y, angle, scale; } MvCollisionTransform;
 
+typedef struct { double x, y; } MvCollisionPoint;
+typedef struct {
+    int hit;
+    size_t id;
+    double fraction, distance, point_x, point_y, normal_x, normal_y;
+} MvCollisionRayHit;
+typedef struct { uint64_t type; MvProcessRef exclude; } MvCollisionFilter;
+
 /* Return 1 for overlap, 0 for separation or tangency, and -1 for invalid
  * geometry or transform. World centers and bounding half-extents must not exceed
  * DBL_MAX / 16 in magnitude. Rotation is clockwise in screen space. */
 int mv_collision_overlap(MvCollisionShape a, MvCollisionTransform transform_a,
                          MvCollisionShape b, MvCollisionTransform transform_b);
+/* Test a finite segment. Return 1 on hit, 0 on miss and -1 on invalid input
+ * or when the contact cannot be represented reliably.
+ * Segment endpoints are included. A hit writes a fraction in [0,1], point,
+ * and outward unit normal. A segment starting strictly inside reports fraction
+ * 0 and zero normal. At a rectangle corner, the local X face takes priority.
+ * Output is unchanged on miss or error. */
+int mv_collision_raycast(MvCollisionShape shape, MvCollisionTransform transform,
+                         MvCollisionPoint start, MvCollisionPoint end,
+                         MvCollisionRayHit *out);
+/* Return 1 when the point is inside or on the boundary, 0 when outside,
+ * and -1 for invalid geometry or point coordinates. */
+int mv_collision_contains(MvCollisionShape shape, MvCollisionTransform transform,
+                          MvCollisionPoint point);
 
 /* New processes derive colliders from their native primitive graph and current
  * x/y, angle and scale. No graph means no collider. Bind a copied local override
@@ -68,21 +89,60 @@ MvResult mv_process_collider_first(MvContext *ctx, MvProcessRef source, uint64_t
  * returns no results. Sleeping and frozen processes are included. Invalid bound
  * sources fail without changing outputs; invalid bound candidates are skipped. */
 MvResult mv_process_collider_find(MvContext *ctx, MvProcessRef source, uint64_t type,
-                                 MvProcessRef *out, size_t capacity, size_t *total);
+                                  MvProcessRef *out, size_t capacity, size_t *total);
+/* Query explicit geometry against live process colliders. The filter's type 0
+ * selects all types. A fully zero exclude reference excludes nothing; a live
+ * same-context reference excludes that process. Dead same-context refs are
+ * harmless; malformed or foreign refs are invalid. Return MV_OK and copy up
+ * to capacity results in creation order; total is the full count. On error no
+ * output or total is changed. Invalid candidates are skipped. */
+MvResult mv_process_query(MvContext *ctx, MvCollisionShape shape,
+                          MvCollisionTransform transform, MvCollisionFilter filter,
+                          MvProcessRef *out, size_t capacity, size_t *total);
+/* Raycast every eligible live process collider. Returns MV_OK on hit and
+ * MV_NOT_FOUND on miss. The result is nearest, with creation order breaking
+ * ties. Invalid colliders are skipped, but an unreliable contact with a valid
+ * collider returns MV_INVALID_ARGUMENT. Outputs are unchanged on miss or error. */
+MvResult mv_process_raycast(MvContext *ctx, MvCollisionPoint start,
+                            MvCollisionPoint end, MvCollisionFilter filter,
+                            MvProcessRef *process, MvCollisionRayHit *out);
 
 /* A world owns its rectangles. IDs are one-based and follow insertion order.
  * Create returns NULL on allocation failure; destroy accepts NULL. */
 typedef struct MvCollisionWorld MvCollisionWorld;
+typedef struct { size_t id; MvRect rect; } MvCollisionWorldRect;
 MvCollisionWorld *mv_collision_world_create(void);
 void mv_collision_world_destroy(MvCollisionWorld *world);
 /* Return 1 and write the ID, or 0 on invalid input, allocation failure, or
- * if the world already contains INT_MAX rectangles.
+ * exhaustion of IDs or the internal mutation counter. IDs never exceed INT_MAX
+ * and are never reused, even after removal.
  * On failure, the world and output are unchanged. */
 int mv_collision_world_add_rect(MvCollisionWorld *world, MvRect rect, size_t *id);
 /* Return 1 and write the first overlapping ID, 0 for none, or -1 on invalid
  * input. Output is unchanged when no hit or on error. */
 int mv_collision_world_query(const MvCollisionWorld *world, MvCollisionShape shape,
                              MvCollisionTransform transform, size_t *id);
+/* These operations return 1 for an existing ID, 0 for an absent ID, or -1
+ * for an error. IDs outside [1, INT_MAX] are invalid. Get copies the rectangle
+ * only on success. Update validates a complete replacement and preserves its
+ * ID; an unchanged rectangle is a successful no-op. Remove is idempotent. */
+int mv_collision_world_update_rect(MvCollisionWorld *world, size_t id, MvRect rect);
+int mv_collision_world_remove_rect(MvCollisionWorld *world, size_t id);
+int mv_collision_world_get_rect(const MvCollisionWorld *world, size_t id, MvRect *out);
+/* Copy up to capacity stored rectangles in ascending stable ID order. total
+ * receives the full count. A NULL buffer is allowed only at capacity zero,
+ * which counts without allocating. Invalid arguments and allocation failure leave
+ * both output storage and total unchanged. */
+int mv_collision_world_rects(const MvCollisionWorld *world, MvCollisionWorldRect *out,
+                             size_t capacity, size_t *total);
+/* Copy matching IDs in ascending ID order. Return 1 on success, -1 on invalid
+ * input or allocation failure; total is the full match count. A short buffer
+ * receives a prefix. Outputs are unchanged on error. */
+int mv_collision_world_overlap_all(const MvCollisionWorld *world, MvCollisionShape shape,
+                                   MvCollisionTransform transform, size_t *out,
+                                   size_t capacity, size_t *total);
+int mv_collision_world_raycast(const MvCollisionWorld *world, MvCollisionPoint start,
+                               MvCollisionPoint end, MvCollisionRayHit *out);
 
 typedef struct {
     int hit;

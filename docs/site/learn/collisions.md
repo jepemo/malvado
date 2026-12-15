@@ -60,3 +60,13 @@ See the [Lua collision](../../reference/lua/collision/) and
 guide](../../concepts/collision/) covers transforms and C queries. The
 [experimental Rust guide](../../concepts/rust-collision/) covers native
 colliders and static worlds.
+## Raycasts and editable obstacles
+
+Use `mv.collision.raycast` to test a shape, `mv.process.raycast` to find the
+closest process collider, or `world:raycast` to find the closest obstacle.
+Compare hit fractions to see which contact comes first. Use
+`mv.process.query` to find every process collider in an area.
+
+To move a door without changing its ID, call `world:update_rect(door, {x = 400})`.
+To open it by removing the obstacle, call `world:remove_rect(door)`. The next
+raycast, overlap or sweep sees the change.

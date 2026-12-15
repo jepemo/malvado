@@ -607,7 +607,8 @@ add_test(NAME installed_core_sdk COMMAND ${CMAKE_COMMAND}
 set_tests_properties(installed_core_sdk PROPERTIES TIMEOUT 60)
 add_library(collision-allocation-core OBJECT src/core/collision.c)
 target_include_directories(collision-allocation-core PRIVATE src/include)
-target_compile_definitions(collision-allocation-core PRIVATE calloc=test_collision_calloc realloc=test_collision_realloc)
+target_compile_definitions(collision-allocation-core PRIVATE malloc=test_collision_malloc
+  calloc=test_collision_calloc realloc=test_collision_realloc MALVADO_TEST_WORLD_COUNTERS)
 add_executable(collision-allocation-test tests/collision_allocation.c $<TARGET_OBJECTS:collision-allocation-core>)
 target_include_directories(collision-allocation-test PRIVATE src/include)
 if(UNIX)

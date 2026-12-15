@@ -1,5 +1,8 @@
 # malvado-gui live editing, scenes and reload
 
+For provisional collision inspection and query recording, see
+[advanced collision C5](../advanced-collision.md#c5-spatial-acceleration-and-inspection).
+
 See the [diagnostics roadmap](diagnostics.md) for profiling and bounded copied
 inventory. Live editing can reuse the local opt-in [DBG3 protocol](runtime-protocol.md)
 through [DBG6 GUI integration](diagnostics.md#dbg6--gui-integration). The DBG3

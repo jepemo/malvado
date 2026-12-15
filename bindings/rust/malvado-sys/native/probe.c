@@ -84,6 +84,16 @@ _Static_assert(_Generic(&mv_process_signal_creation_tree, MvResult (*)(MvContext
 _Static_assert(_Generic(&mv_rect_overlaps, int (*)(MvRect, MvRect): 1, default: 0), "mv_rect_overlaps signature");
 _Static_assert(_Generic(&mv_rect_contains, int (*)(MvRect, double, double): 1, default: 0), "mv_rect_contains signature");
 _Static_assert(_Generic(&mv_collision_overlap, int (*)(MvCollisionShape, MvCollisionTransform, MvCollisionShape, MvCollisionTransform): 1, default: 0), "mv_collision_overlap signature");
+_Static_assert(_Generic(&mv_collision_contains, int (*)(MvCollisionShape, MvCollisionTransform, MvCollisionPoint): 1, default: 0), "mv_collision_contains signature");
+_Static_assert(_Generic(&mv_collision_raycast, int (*)(MvCollisionShape, MvCollisionTransform, MvCollisionPoint, MvCollisionPoint, MvCollisionRayHit *): 1, default: 0), "mv_collision_raycast signature");
+_Static_assert(_Generic(&mv_process_query, MvResult (*)(MvContext *, MvCollisionShape, MvCollisionTransform, MvCollisionFilter, MvProcessRef *, size_t, size_t *): 1, default: 0), "mv_process_query signature");
+_Static_assert(_Generic(&mv_process_raycast, MvResult (*)(MvContext *, MvCollisionPoint, MvCollisionPoint, MvCollisionFilter, MvProcessRef *, MvCollisionRayHit *): 1, default: 0), "mv_process_raycast signature");
+_Static_assert(_Generic(&mv_collision_world_raycast, int (*)(const MvCollisionWorld *, MvCollisionPoint, MvCollisionPoint, MvCollisionRayHit *): 1, default: 0), "mv_collision_world_raycast signature");
+_Static_assert(_Generic(&mv_collision_world_overlap_all, int (*)(const MvCollisionWorld *, MvCollisionShape, MvCollisionTransform, size_t *, size_t, size_t *): 1, default: 0), "mv_collision_world_overlap_all signature");
+_Static_assert(_Generic(&mv_collision_world_get_rect, int (*)(const MvCollisionWorld *, size_t, MvRect *): 1, default: 0), "mv_collision_world_get_rect signature");
+_Static_assert(_Generic(&mv_collision_world_update_rect, int (*)(MvCollisionWorld *, size_t, MvRect): 1, default: 0), "mv_collision_world_update_rect signature");
+_Static_assert(_Generic(&mv_collision_world_remove_rect, int (*)(MvCollisionWorld *, size_t): 1, default: 0), "mv_collision_world_remove_rect signature");
+_Static_assert(_Generic(&mv_collision_world_rects, int (*)(const MvCollisionWorld *, MvCollisionWorldRect *, size_t, size_t *): 1, default: 0), "mv_collision_world_rects signature");
 _Static_assert(_Generic(&mv_process_collider_bind, MvResult (*)(MvContext *, MvProcessRef, const MvCollisionShape *): 1, default: 0), "mv_process_collider_bind signature");
 _Static_assert(_Generic(&mv_process_collider_set, MvResult (*)(MvContext *, MvProcessRef, MvCollisionShape, MvCollisionTransform): 1, default: 0), "mv_process_collider_set signature");
 _Static_assert(_Generic(&mv_process_collider_clear, MvResult (*)(MvContext *, MvProcessRef): 1, default: 0), "mv_process_collider_clear signature");

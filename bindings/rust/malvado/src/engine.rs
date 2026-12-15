@@ -160,7 +160,7 @@ impl Runtime {
 /// remaining processes. Process tokens cannot tick or destroy the game and
 /// may safely outlive shutdown.
 pub struct Game {
-    runtime: Rc<Runtime>,
+    pub(crate) runtime: Rc<Runtime>,
     #[cfg(feature = "graphics")]
     pub(crate) window: Option<Rc<crate::window::Window>>,
     #[cfg(feature = "graphics")]

@@ -177,6 +177,40 @@ pub struct MvCollisionTransform {
     pub angle: f64,
     pub scale: f64,
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvCollisionPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvCollisionRayHit {
+    pub hit: c_int,
+    pub id: usize,
+    pub fraction: f64,
+    pub distance: f64,
+    pub point_x: f64,
+    pub point_y: f64,
+    pub normal_x: f64,
+    pub normal_y: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvCollisionFilter {
+    pub type_id: u64,
+    pub exclude: MvProcessRef,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvCollisionWorldRect {
+    pub id: usize,
+    pub rect: MvRect,
+}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MvCollisionSweep {
@@ -264,6 +298,66 @@ unsafe extern "C" {
         at: MvCollisionTransform,
         b: MvCollisionShape,
         bt: MvCollisionTransform,
+    ) -> c_int;
+    pub fn mv_collision_contains(
+        shape: MvCollisionShape,
+        transform: MvCollisionTransform,
+        point: MvCollisionPoint,
+    ) -> c_int;
+    pub fn mv_collision_raycast(
+        shape: MvCollisionShape,
+        transform: MvCollisionTransform,
+        start: MvCollisionPoint,
+        end: MvCollisionPoint,
+        out: *mut MvCollisionRayHit,
+    ) -> c_int;
+    pub fn mv_process_query(
+        ctx: *mut MvContext,
+        shape: MvCollisionShape,
+        transform: MvCollisionTransform,
+        filter: MvCollisionFilter,
+        out: *mut MvProcessRef,
+        capacity: usize,
+        total: *mut usize,
+    ) -> c_int;
+    pub fn mv_process_raycast(
+        ctx: *mut MvContext,
+        start: MvCollisionPoint,
+        end: MvCollisionPoint,
+        filter: MvCollisionFilter,
+        process: *mut MvProcessRef,
+        out: *mut MvCollisionRayHit,
+    ) -> c_int;
+    pub fn mv_collision_world_raycast(
+        world: *const MvCollisionWorld,
+        start: MvCollisionPoint,
+        end: MvCollisionPoint,
+        out: *mut MvCollisionRayHit,
+    ) -> c_int;
+    pub fn mv_collision_world_overlap_all(
+        world: *const MvCollisionWorld,
+        shape: MvCollisionShape,
+        transform: MvCollisionTransform,
+        out: *mut usize,
+        capacity: usize,
+        total: *mut usize,
+    ) -> c_int;
+    pub fn mv_collision_world_get_rect(
+        world: *const MvCollisionWorld,
+        id: usize,
+        out: *mut MvRect,
+    ) -> c_int;
+    pub fn mv_collision_world_update_rect(
+        world: *mut MvCollisionWorld,
+        id: usize,
+        rect: MvRect,
+    ) -> c_int;
+    pub fn mv_collision_world_remove_rect(world: *mut MvCollisionWorld, id: usize) -> c_int;
+    pub fn mv_collision_world_rects(
+        world: *const MvCollisionWorld,
+        out: *mut MvCollisionWorldRect,
+        capacity: usize,
+        total: *mut usize,
     ) -> c_int;
     pub fn mv_process_collider_bind(
         ctx: *mut MvContext,

@@ -29,6 +29,32 @@ assert(not pcall(rect_overlaps, 0, 0, 10, 10, 9, 9, 2, 2))
 assert(not pcall(rect_contains, 0, 0, 10, 10, 0, 0))
 local collision = mv.collision
 local circle = collision.circle {radius = 1}
+local function point(x, y) return {x = x, y = y} end
+assert(collision_contains == collision.contains and process_query == mv.process.query)
+assert(collision.contains(circle, point(1, 0)))
+local tangent = assert(collision.raycast(circle, point(-2, 1), point(2, 1)))
+assert(tangent.x == 0 and tangent.y == 1 and tangent.normal_y == 1 and tangent.distance == 2)
+assert(not pcall(collision.raycast, circle, point(0, 0), point(0, 0)))
+local editable = mv.world.create()
+local far = editable:add_rect {x = 10, y = -1, width = 2, height = 2}
+local near = editable:add_rect {x = 4, y = -1, width = 2, height = 2}
+assert(world_raycast(editable, point(0, 0), point(20, 0)).id == near)
+assert(editable:rects()[1].id == far)
+editable:update_rect(far, {x = 4})
+assert(editable:raycast(point(0, 0), point(20, 0)).id == far)
+local both = editable:overlap_all(circle, {x = 5})
+assert(#both == 2 and both[1] == far and both[2] == near)
+local copy = editable:get_rect(far)
+copy.x = 100
+assert(editable:get_rect(far).x == 4)
+assert(not pcall(world_update_rect, editable, far, {width = 0}))
+assert(editable:remove_rect(far) and not editable:remove_rect(far))
+assert(editable:get_rect(far) == nil)
+assert(not pcall(world_update_rect, editable, far, {}))
+assert(not pcall(world_get_rect, editable, 1.5))
+assert(editable:add_rect {x = 30, y = 0, width = 2, height = 2} > near)
+assert(#mv.process.query(circle) == 0)
+assert(mv.process.raycast(point(-2, 0), point(2, 0)) == nil)
 local box = collision.rect {width = 4, height = 2}
 local shifted = collision.circle {radius = 1, offset_x = 2}
 local top_left = collision.rect {width = 4, height = 2, offset_x = 2, offset_y = 1}

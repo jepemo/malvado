@@ -9,6 +9,19 @@ const cameraExample = referenceExample('cameras',
 const worldExample = referenceExample('world',
   'The program builds a wall and first sweeps a test shape toward it. It reports first contact at 92 pixels, moves a process to the wall and exits.');
 
+const endpoints = [['from', 'Start point with finite `x` and `y`.'], ['to', 'Distinct end point with finite `x` and `y`.']];
+const rayHit = 'A table with `x`, `y`, `normal_x`, `normal_y`, `distance`, and `fraction`, or nil on a miss. Invalid inputs or insufficient precision raise an error.';
+
+function worldEdit(name, args, description, params, returns) {
+  return {
+    description,
+    signatures: [`mv.world.${name}(world${args ? `, ${args}` : ''})`,
+      `mv.world_${name}(world${args ? `, ${args}` : ''})`,
+      `world_${name}(world${args ? `, ${args}` : ''})`, `world:${name}(${args})`],
+    params: [['world', 'A live collision world.'], ...params], returns, ...worldExample,
+  };
+}
+
 const cameraArgument = 'A live camera from `camera_create`. Use the form without a camera to select the main camera.';
 
 const cameraCoordinate = 'Finite Lua number in world pixels, with magnitude at most `FLT_MAX / 64`.';
@@ -182,8 +195,8 @@ export default {
   },
 
   'world/world_create': {
-    description: 'Create an empty static collision world. Use this for walls or other obstacles that stay fixed.',
-    signatures: ['mv.world_create()', 'world_create()'],
+    description: 'Create an empty rectangular collision world.',
+    signatures: ['mv.world_create()', 'world_create()', 'mv.world.create()'],
     params: [],
     returns: 'One managed collision world handle. Extra arguments or allocation failure raise a Lua error.',
     ...worldExample,
@@ -192,7 +205,7 @@ export default {
   },
   'world/world_add_rect': {
     description: 'Add an axis-aligned obstacle to a static collision world.',
-    signatures: ['mv.world_add_rect(world, rect)', 'world_add_rect(world, rect)', 'world:add_rect(rect)'],
+    signatures: ['mv.world_add_rect(world, rect)', 'world_add_rect(world, rect)', 'world:add_rect(rect)', 'mv.world.add_rect(world, rect)'],
     params: [['world', worldParameter], ['rect', 'Required rectangle table in world pixels.'],
       ...fields('rect', rectangle)],
     returns: 'One positive integer obstacle ID, assigned in insertion order starting at 1. Invalid fields or handles, out-of-range geometry, capacity exhaustion or allocation failure raise a Lua error.',
@@ -202,7 +215,7 @@ export default {
   },
   'world/world_overlap': {
     description: 'Find the first static obstacle that overlaps a placed collider.',
-    signatures: ['mv.world_overlap(world, shape, transform?)', 'world_overlap(world, shape, transform?)', 'world:overlap(shape, transform?)'],
+    signatures: ['mv.world_overlap(world, shape, transform?)', 'world_overlap(world, shape, transform?)', 'world:overlap(shape, transform?)', 'mv.world.overlap(world, shape, transform?)'],
     params: [['world', worldParameter], ['shape', shapeParameter],
       ['transform', 'Optional table. Omission or nil uses the identity transform.'],
       ...fields('transform', transform)],
@@ -213,7 +226,7 @@ export default {
   },
   'world/world_sweep': {
     description: 'Find first contact along a straight path. Use a sweep to see how far a collider can travel before it touches a wall.',
-    signatures: ['mv.world_sweep(world, shape, options)', 'world_sweep(world, shape, options)', 'world:sweep(shape, options)'],
+    signatures: ['mv.world_sweep(world, shape, options)', 'world_sweep(world, shape, options)', 'world:sweep(shape, options)', 'mv.world.sweep(world, shape, options)'],
     params: [['world', worldParameter], ['shape', shapeParameter],
       ['options', 'Required table with displacement and start transform fields.'],
       ['options.dx', worldDelta + ' Horizontal.'], ['options.dy', worldDelta + ' Vertical.'],
@@ -247,4 +260,41 @@ export default {
     notes: 'The operation updates x and y and then stops at contact without sliding. A disabled collider or a process with neither a collider nor a graph moves freely. When no explicit collider is set, a supported graph supplies one.',
     related: ['world_create', 'world_sweep', 'world_collision'],
   },
+  'collision/collision_contains': {
+    description: 'Test whether a point is inside a shape or on its boundary.',
+    signatures: ['mv.collision.contains(shape, point, transform?)', 'collision.contains(shape, point, transform?)', 'mv.collision_contains(shape, point, transform?)', 'collision_contains(shape, point, transform?)'],
+    params: [['shape', shapeParameter], ['point', 'Finite `x` and `y`.'], ['transform', 'Optional placement. Defaults to identity.']],
+    returns: 'True inside or on the boundary, false outside. Invalid inputs raise an error.', ...collisionExample,
+  },
+  'collision/collision_raycast': {
+    description: 'Find the first contact with a shape along a finite segment.',
+    signatures: ['mv.collision.raycast(shape, from, to, transform?)', 'collision.raycast(shape, from, to, transform?)', 'mv.collision_raycast(shape, from, to, transform?)', 'collision_raycast(shape, from, to, transform?)'],
+    params: [['shape', shapeParameter], ...endpoints, ['transform', 'Optional placement. Defaults to identity.']],
+    returns: rayHit, ...collisionExample,
+    notes: 'Includes tangency and both endpoints. A ray that starts inside has zero normal and distance.',
+  },
+  'processes/process_query': {
+    description: 'Find live process colliders that overlap a placed shape.',
+    signatures: ['mv.process.query(shape, options?)', 'process.query(shape, options?)', 'mv.process_query(shape, options?)', 'process_query(shape, options?)'],
+    params: [['shape', shapeParameter], ['options', 'Optional transform fields, `type` (process definition), and `exclude` (process handle).']],
+    returns: 'An array of process handles in creation order. Invalid options raise an error.', ...collisionExample,
+  },
+  'processes/process_raycast': {
+    description: 'Find the closest live process collider along a segment.',
+    signatures: ['mv.process.raycast(from, to, options?)', 'process.raycast(from, to, options?)', 'mv.process_raycast(from, to, options?)', 'process_raycast(from, to, options?)'],
+    params: [...endpoints, ['options', 'Optional `type` (process definition) and `exclude` (process handle).']],
+    returns: rayHit + ' Hits also include `process`. Creation order breaks ties.', ...collisionExample,
+  },
+  'world/world_raycast': worldEdit('raycast', 'from, to', 'Find the nearest obstacle on a segment.', endpoints,
+    rayHit + ' Hits also include `id`. The lowest ID wins a tie.'),
+  'world/world_overlap_all': worldEdit('overlap_all', 'shape, transform?', 'List all obstacles that overlap a placed shape.',
+    [['shape', shapeParameter], ['transform', 'Optional placement. Defaults to identity.']], 'An array of IDs in ascending order.'),
+  'world/world_get_rect': worldEdit('get_rect', 'id', 'Copy a rectangle by ID.',
+    [['id', 'Positive integer obstacle ID.']], 'A rectangle copy, or nil if absent. Invalid IDs raise an error.'),
+  'world/world_update_rect': worldEdit('update_rect', 'id, options', 'Edit a rectangle without changing its ID.',
+    [['id', 'Existing obstacle ID.'], ['options', 'Supply any of `x`, `y`, `width` and `height`.']], 'No values. Invalid geometry or a missing ID raises an error.'),
+  'world/world_remove_rect': worldEdit('remove_rect', 'id', 'Remove an obstacle by its stable ID.',
+    [['id', 'Positive integer obstacle ID.']], 'True if removed, false if absent. Invalid IDs raise an error.'),
+  'world/world_rects': worldEdit('rects', '', 'List copies of all obstacles.', [],
+    'An array of rectangles with `id`, `x`, `y`, `width` and `height` in ascending ID order.'),
 };

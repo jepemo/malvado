@@ -44,7 +44,7 @@ for name in globals:gmatch("| `([%w_]+)` | `mv%.[%w_]+` |") do
   end
 end
 
-assert(mv.camera == nil and mv.world == nil)
+assert(mv.camera == nil and mv.world.create == mv.world_create)
 local objects = {
   world = mv.world_create(),
   camera = mv.camera_create {},

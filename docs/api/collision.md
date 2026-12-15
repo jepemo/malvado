@@ -99,7 +99,72 @@ and assigns a one-based ID in insertion order. It returns 1 on success, or 0
 for invalid geometry, arguments, allocation failure, or when the world already
 contains `INT_MAX` rectangles. On failure it leaves
 the world and output unchanged. Rectangles must also satisfy the transformed
-shape limits above. There is no removal operation yet.
+shape limits above. IDs start at one, increase up to `INT_MAX`, and are never
+reused, including after removal.
+
+## Spatial queries and world edits
+
+`mv.collision.contains(shape, point, transform?)` includes the shape boundary.
+This differs from half-open `rect_contains` and from positive-area overlap.
+`mv.collision.raycast(shape, from, to, transform?)` tests a finite, nonzero
+segment, including both endpoints and tangent contact. Points are finite
+`{x, y}` tables. Missing transforms use position and angle zero and scale one.
+A miss returns `nil`. A hit returns a fresh table with `x`, `y`, `normal_x`,
+`normal_y`, `distance` (world units), and `fraction` (0 through 1). A ray
+starting strictly inside has zero distance, fraction and normal. A boundary
+start returns a surface normal; the local X face wins at rectangle corners.
+Unsupported precision and invalid inputs raise errors.
+
+`mv.process.query(shape, options?)` returns a fresh array in creation order.
+It accepts transform fields, `type` (a process definition), and `exclude` (one
+process handle). `mv.process.raycast(from, to, options?)` accepts only `type`
+and `exclude` and returns the nearest hit with a `process` field. Creation
+order breaks ties. Both work without an active source process; neither excludes
+the caller by default. A dead same-runtime exclusion has no effect; a foreign
+handle is invalid. The queries include sleeping, frozen and invisible processes
+with valid selected colliders. Fixed colliders use their registered transforms.
+
+| Lua world method | Result |
+| --- | --- |
+| `world:raycast(from, to)` | Nearest hit with an `id` field, or `nil`. Lowest ID wins ties. |
+| `world:overlap_all(shape, transform?)` | Fresh array of overlapping IDs, lowest first. Tangency does not count. |
+| `world:get_rect(id)` | Copied `{x, y, width, height}`, or `nil` if absent. |
+| `world:update_rect(id, options)` | Updates only supplied fields and returns no values. Missing ID or invalid result is an error. Empty or unchanged updates do nothing. |
+| `world:remove_rect(id)` | `true` if removed, `false` if absent. |
+| `world:rects()` | Fresh array of rectangle copies with `id` fields in ascending ID order. |
+
+Use the same names under `mv.world` with the world as the first argument, or
+use the `world_` flat functions. The collision and process operations also have
+flat aliases with the `collision_` and `process_` prefixes. Edits take effect
+immediately and do not move any actors. Existing sweep and movement rules still
+apply, including the error when starting in positive-area overlap.
+
+Run the [three spatial query examples](../../examples/spatial-queries/README.md)
+to see ray contacts, area sensors and a door that moves and opens.
+
+In C, use `MvCollisionPoint` and `MvCollisionRayHit` for segments and hits.
+World and geometry raycasts return `1` for a hit, `0` for a miss and `-1` for
+an error. `mv_process_raycast` instead returns `MV_OK` or `MV_NOT_FOUND` for
+those two outcomes. A miss or error leaves raycast outputs unchanged. For
+enumeration, pass `NULL` and capacity zero to count, or supply storage for a
+prefix; `total` receives the full count. The caller owns all buffers. C rectangle
+updates take a full replacement and return `0` for a valid ID that is absent.
+See [Rust collision](rust-collision.md) for safe Rust equivalents.
+
+```c
+MvCollisionWorld *world = mv_collision_world_create();
+size_t door;
+MvCollisionRayHit hit;
+MvCollisionPoint from = {0, 5}, to = {20, 5};
+if (world && mv_collision_world_add_rect(world, (MvRect){4, 0, 2, 10}, &door) &&
+    mv_collision_world_raycast(world, from, to, &hit) == 1) {
+    printf("Door %zu blocks the ray at %.1f\n", hit.id, hit.distance);
+    if (mv_collision_world_remove_rect(world, door) == 1 &&
+        mv_collision_world_raycast(world, from, to, &hit) == 0)
+        puts("The way is clear");
+}
+mv_collision_world_destroy(world);
+```
 
 `mv_collision_world_query(world, shape, transform, &id)` returns 1 and the
 lowest inserted overlapping ID, 0 if none overlap, or -1 for invalid arguments

@@ -53,6 +53,46 @@ main(void)
     assert(count == 2 && out[0].id == ids[1]);
     MvProcessRef first;
     assert(mv_process_collider_first(ctx, refs[0], 1, &first) == MV_OK && first.id == ids[1]);
+    size_t spatial_count = 0;
+    MvProcessRef spatial_hits[4];
+    MvCollisionFilter filter = {.type = 1};
+    assert(mv_process_query(ctx, circle, position, filter, spatial_hits, 1, &spatial_count) == MV_OK);
+    assert(spatial_count == 2 && spatial_hits[0].id == ids[1]);
+    filter.exclude = refs[1];
+    assert(mv_process_query(ctx, circle, position, filter, spatial_hits, 4, &spatial_count) == MV_OK);
+    assert(spatial_count == 1 && spatial_hits[0].id == ids[2]);
+    MvCollisionFilter invalid_filter = {.exclude = refs[0]};
+    invalid_filter.exclude.runtime.low++;
+    spatial_count = 91;
+    spatial_hits[0] = refs[3];
+    assert(mv_process_query(ctx, circle, position, invalid_filter, spatial_hits, 4, &spatial_count) == MV_INVALID_ARGUMENT);
+    assert(spatial_count == 91 && spatial_hits[0].id == ids[3]);
+    invalid_filter = (MvCollisionFilter){.exclude = {.runtime = {1, 0, 0}, .id = 0}};
+    assert(mv_process_query(ctx, circle, position, invalid_filter, spatial_hits, 4, &spatial_count) == MV_INVALID_ARGUMENT);
+    assert(spatial_count == 91 && spatial_hits[0].id == ids[3]);
+    filter = (MvCollisionFilter){.type = 1};
+    assert(mv_process_query(ctx, circle, (MvCollisionTransform){100, 100, 0, 1}, filter,
+                            spatial_hits, 4, &spatial_count) == MV_OK && spatial_count == 0);
+    MvCollisionRayHit ray_hit = {0};
+    filter = (MvCollisionFilter){.type = 1, .exclude = refs[0]};
+    assert(mv_process_raycast(ctx,
+                              (MvCollisionPoint){-5, 0}, (MvCollisionPoint){5, 0},
+                              filter, &spatial_hits[0], &ray_hit) == MV_OK);
+    assert(spatial_hits[0].id == ids[1] && ray_hit.hit && ray_hit.normal_x == -1 && ray_hit.distance == 3);
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){-2, 0}, (MvCollisionPoint){-3, 0},
+                              filter, &spatial_hits[0], &ray_hit) == MV_OK);
+    assert(spatial_hits[0].id == ids[1] && ray_hit.fraction == 0 && ray_hit.normal_x == -1);
+    unsigned char ray_before[sizeof(ray_hit)], process_before[sizeof(spatial_hits[0])];
+    memcpy(ray_before, &ray_hit, sizeof(ray_hit));
+    memcpy(process_before, &spatial_hits[0], sizeof(spatial_hits[0]));
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){-5, 5}, (MvCollisionPoint){5, 5},
+                              filter, &spatial_hits[0], &ray_hit) == MV_NOT_FOUND);
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){0, 0}, (MvCollisionPoint){0, 0},
+                              filter, &spatial_hits[0], &ray_hit) == MV_INVALID_ARGUMENT);
+    assert(mv_process_raycast(ctx, (MvCollisionPoint){-1e100, 0}, (MvCollisionPoint){1e100, 0},
+                              filter, &spatial_hits[0], &ray_hit) == MV_INVALID_ARGUMENT);
+    assert(memcmp(&ray_hit, ray_before, sizeof(ray_hit)) == 0);
+    assert(memcmp(&spatial_hits[0], process_before, sizeof(spatial_hits[0])) == 0);
     first = refs[0];
     assert(mv_process_collider_first(other, refs[0], 1, &first) == MV_INVALID_ARGUMENT);
     assert(first.id == ids[0]);
@@ -98,6 +138,9 @@ main(void)
     assert(mv_process_collider_set(other, refs[0], circle, position) == MV_INVALID_ARGUMENT);
     int killed;
     assert(mv_process_kill(ctx, refs[3], &killed) == MV_OK && killed);
+    filter = (MvCollisionFilter){.exclude = refs[3]};
+    assert(mv_process_query(ctx, circle, position, filter, spatial_hits, 4, &spatial_count) == MV_OK);
+    assert(spatial_count == 1 && spatial_hits[0].id == ids[0]);
     assert(mv_process_info(ctx, refs[3], &info) == MV_NOT_FOUND);
     assert(memcmp(&info, before, sizeof(info)) == 0);
     assert(mv_process_collider_find(ctx, refs[0], 0, out, 3, &count) == MV_OK && count == 0);
