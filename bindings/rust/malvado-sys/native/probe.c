@@ -21,6 +21,11 @@
 #include "malvado/text.h"
 #include "malvado/color.h"
 #include "malvado/palette.h"
+#include "malvado/timing.h"
+_Static_assert(_Generic(&mv_game_ticks, MvResult (*)(MvContext *, uint64_t *): 1, default: 0), "mv_game_ticks signature");
+_Static_assert(_Generic(&mv_game_time_ms, MvResult (*)(MvContext *, double *): 1, default: 0), "mv_game_time_ms signature");
+_Static_assert(_Generic(&mv_process_wait_deferred, MvResult (*)(MvContext *, MvProcessId, double, uint64_t *): 1, default: 0), "mv_process_wait_deferred signature");
+_Static_assert(_Generic(&mv_timer_create, MvResult (*)(MvContext *, double, MvTimer **): 1, default: 0), "mv_timer_create signature");
 #include <stdio.h>
 #include <string.h>
 _Static_assert(_Generic(&mv_abi_version, uint32_t (*)(void): 1, default: 0), "mv_abi_version signature");

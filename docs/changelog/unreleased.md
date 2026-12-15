@@ -1,5 +1,9 @@
 # Unreleased
 
+- C, Lua and Rust games can read the executed game clock, suspend a process
+  for a logical duration, and use one-shot countdowns for cooldowns and timed
+  challenges. See [Game timing](../api/timing.md).
+
 - C, Lua and Rust support point containment, finite raycasts and process area
   queries. Rectangular worlds can list, update and remove obstacles without
   changing the IDs of other obstacles.

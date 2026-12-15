@@ -19,7 +19,7 @@ const groups = [
   {
     id: 'processes', label: 'Processes', ns: 'process', guide: 'lua-processes',
     summary: 'Start, control and inspect processes.',
-    flat: ['process', 'spawn', 'find', 'children', 'descendants', 'snapshot', 'frame',
+    flat: ['process', 'spawn', 'find', 'children', 'descendants', 'snapshot', 'frame', 'wait',
       'signal', 'signal_tree', 'set_priority', 'get_priority', 'kill', 'alive',
       'kill_tree', 'status', 'send', 'recv', 'advance', 'move', 'move_towards',
       'turn', 'turn_towards', 'distance', 'angle_between', 'direction', 'process_query', 'process_raycast'],
@@ -119,9 +119,16 @@ const groups = [
       'manifest_palette', 'manifest_gamma', 'manifest_sprite', 'manifest_point', 'manifest_transparent_zero'],
   },
   {
-    id: 'platform', label: 'Platform', guide: 'runner-timing',
+    id: 'timer', label: 'Timers', ns: 'timer', guide: 'timing',
+    summary: 'Start and control one-shot game timers.',
+    flat: ['timer_create', 'timer_elapsed', 'timer_remaining', 'timer_finished',
+      'timer_reset', 'timer_pause', 'timer_resume', 'timer_paused'],
+  },
+  {
+    id: 'platform', label: 'Platform', ns: 'time', guide: 'runner-timing',
+    aliases: { time_seconds: 'seconds', game_time_ms: 'game_ms', game_ticks: 'ticks' },
     summary: 'Start the game, change the window and read the clock.',
-    flat: ['start', 'set_fps', 'set_title', 'set_window_size', 'window_size', 'game_size', 'window_to_game', 'set_window_mode', 'window_mode', 'time_seconds', 'fade_to', 'fade_off',
+    flat: ['start', 'set_fps', 'set_title', 'set_window_size', 'window_size', 'game_size', 'window_to_game', 'set_window_mode', 'window_mode', 'time_seconds', 'time_ms', 'game_time_ms', 'game_ticks', 'fade_to', 'fade_off',
       'fade_on', 'fade_active', 'fade_color', 'rand', 'rand_seed'],
     constants: ['SCALE_INTEGER', 'SCALE_FIT'],
   },
@@ -238,6 +245,8 @@ function parseGlobals(markdown) {
 const namespaceFunctions = parseNamespaceFunctions(await read('docs/api/lua-namespaces.md'));
 const globalInventory = await read('docs/api/lua-globals.md');
 const globals = parseGlobals(globalInventory);
+const hasTiming = globals.some(({ name }) => name === 'game_ticks');
+if (!hasTiming) groups.splice(groups.findIndex(({ id }) => id === 'timer'), 1);
 if (namespaceFunctions.length < 40 || globals.length < 100)
   throw new Error('Unexpected Lua inventory shape; check docs/api/lua-*.md');
 
@@ -247,10 +256,11 @@ for (const group of groups) {
   for (const fn of namespaceFunctions.filter((item) => item.ns === group.ns))
     entries.set(fn.name, { name: fn.name, title: `mv.${group.ns}.${fn.name}`, summary: fn.summary, flat: [] });
   for (const global of group.flat ?? []) {
+    if (!hasTiming && ['game_ticks', 'game_time_ms', 'time_ms', 'wait'].includes(global)) continue;
     if (revision && !globals.some(({name}) => name === global) &&
         /^(collision_(contains|raycast)|process_(query|raycast)|world_(raycast|overlap_all|get_rect|update_rect|remove_rect|rects))$/.test(global)) continue;
     const alias = [...entries.values()].find((entry) =>
-      entry.name === global || entry.name === global.replace(`${group.ns}_`, ''));
+      entry.name === global || entry.name === (group.aliases?.[global] ?? global.replace(`${group.ns}_`, '')));
     if (alias) {
       alias.title = global;
       alias.flat.push(global);

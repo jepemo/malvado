@@ -20,6 +20,7 @@
 #endif
 #include "context_internal.h"
 #include "process_manager.h"
+#include "malvado/timing.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -54,6 +55,33 @@ malvado_monotonic_time_ms(uint64_t *milliseconds)
     *milliseconds = base + fraction;
 #endif
     return 1;
+}
+
+int
+malvado_monotonic_seconds(double *out)
+{
+    if (!out) return 0;
+#ifdef _WIN32
+    LARGE_INTEGER counter, frequency;
+    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0 ||
+        !QueryPerformanceCounter(&counter)) return 0;
+    *out = (double)counter.QuadPart / (double)frequency.QuadPart;
+#else
+    struct timespec value;
+    if (clock_gettime(CLOCK_MONOTONIC, &value) != 0) return 0;
+    *out = (double)value.tv_sec + (double)value.tv_nsec / 1e9;
+#endif
+    return 1;
+}
+
+MvResult
+mv_time_ms(double *out)
+{
+    if (!out) return MV_INVALID_ARGUMENT;
+    double seconds;
+    if (!malvado_monotonic_seconds(&seconds)) return MV_IO_ERROR;
+    *out = seconds * 1000.0;
+    return MV_OK;
 }
 
 MvResult

@@ -167,6 +167,18 @@ pub struct Game {
     pub(crate) audio: Option<Rc<crate::audio::Audio>>,
 }
 impl Game {
+    /// Number of executed scheduler ticks, independent of planned steps.
+    pub fn game_ticks(&self) -> Result<u64, Error> {
+        crate::timing::ticks(&self.runtime)
+    }
+    /// Logical simulation time in fractional milliseconds.
+    pub fn game_time_ms(&self) -> Result<f64, Error> {
+        crate::timing::game_ms(&self.runtime)
+    }
+    /// Start an independent, one-shot game timer.
+    pub fn timer(&self, duration: std::time::Duration) -> Result<crate::Timer, Error> {
+        crate::timing::Timer::new(&self.runtime, duration)
+    }
     /// Read a regular file from this game's current asset directory.
     /// Files are limited to 64 MiB. The returned bytes own their storage and
     /// remain valid independently of the game. A missing file returns
@@ -1107,8 +1119,31 @@ impl Handle {
 pub struct ProcessContext {
     pub(crate) current: Handle,
     delta: Rc<Cell<f64>>,
+    wait: Rc<WaitState>,
 }
 impl ProcessContext {
+    /// Number of executed scheduler ticks.
+    pub fn game_ticks(&self) -> Result<u64, Error> {
+        crate::timing::ticks(&self.current.inner.runtime)
+    }
+    /// Logical simulation time in fractional milliseconds.
+    pub fn game_time_ms(&self) -> Result<f64, Error> {
+        crate::timing::game_ms(&self.current.inner.runtime)
+    }
+    /// Start an independent, one-shot game timer.
+    pub fn timer(&self, duration: std::time::Duration) -> Result<crate::Timer, Error> {
+        crate::timing::Timer::new(&self.current.inner.runtime, duration)
+    }
+    /// Suspend until the deadline and the next eligible activation.
+    /// Poll this future only from the process that created it.
+    pub fn wait(&self, duration: std::time::Duration) -> Wait {
+        Wait {
+            process: self.clone(),
+            duration,
+            token: 0,
+            finished: false,
+        }
+    }
     /// Return a fresh owned copy of the game's immutable project identity.
     pub fn game_info(&self) -> Result<GameInfo, Error> {
         game_info_snapshot(&self.current.inner.runtime)
@@ -1361,6 +1396,69 @@ fn signal_in(
     })
 }
 
+#[derive(Default)]
+struct WaitState {
+    token: Cell<u64>,
+    cancel: Cell<u64>,
+}
+
+/// A checked wait on the current process's logical clock.
+#[must_use = "a wait does nothing until polled"]
+pub struct Wait {
+    process: ProcessContext,
+    duration: std::time::Duration,
+    token: u64,
+    finished: bool,
+}
+
+impl Future for Wait {
+    type Output = Result<(), Error>;
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        use std::task::Poll;
+        let current = &self.process.current;
+        let ctx = current.inner.runtime.live()?;
+        let id = current.id();
+        if self.token != 0 || self.finished {
+            // SAFETY: token zero never matches; only check callback identity.
+            result(unsafe { sys::mv_process_wait_cancel(ctx, id, 0) })?;
+            if self.finished || self.process.wait.token.get() != self.token {
+                self.finished = true;
+                return Poll::Ready(Ok(()));
+            }
+            return Poll::Pending;
+        }
+        let ms = crate::timing::duration_ms(self.duration)?;
+        let mut token = 0;
+        // SAFETY: checked live context, output and native callback identity.
+        result(unsafe { sys::mv_process_wait_deferred(ctx, id, ms, &mut token) })?;
+        self.process.wait.token.set(token);
+        self.token = token;
+        Poll::Pending
+    }
+}
+
+impl Drop for Wait {
+    fn drop(&mut self) {
+        if self.token != 0 && self.process.wait.token.get() == self.token {
+            let current = &self.process.current;
+            // Dropping from the owner callback cancels immediately. If dropped
+            // elsewhere, hand the token back to the next owner callback.
+            let cancelled = current.inner.runtime.live().is_ok_and(|ctx| {
+                // SAFETY: native validates current callback before mutation.
+                unsafe { sys::mv_process_wait_cancel(ctx, current.id(), self.token) == sys::MV_OK }
+            });
+            if cancelled {
+                self.process.wait.token.set(0);
+            } else {
+                self.process.wait.cancel.set(self.token);
+            }
+        }
+    }
+}
+
 struct NativeTask {
     task: Task,
     runtime: Rc<Runtime>,
@@ -1369,6 +1467,7 @@ struct NativeTask {
     cadence: sys::MvCadence,
     fps: u32,
     first: bool,
+    wait: Rc<WaitState>,
 }
 unsafe extern "C" fn step(ctx: *mut sys::MvContext, id: u64, user: *mut c_void) -> i32 {
     let outcome = contain(|| {
@@ -1381,7 +1480,28 @@ unsafe extern "C" fn step(ctx: *mut sys::MvContext, id: u64, user: *mut c_void) 
         else if unsafe { sys::mv_cadence_step(&mut process.cadence, process.fps) } == 0 {
             return Step::Yield;
         }
-        process.task.poll_with(|| {
+        let cancel = process.wait.cancel.replace(0);
+        if cancel != 0 {
+            // SAFETY: this is the owner callback; native checks the token.
+            if unsafe { sys::mv_process_wait_cancel(ctx, id, cancel) } != sys::MV_OK {
+                return Step::Error;
+            }
+            if process.wait.token.get() == cancel {
+                process.wait.token.set(0);
+            }
+        }
+        let mut ready = -1;
+        // SAFETY: this is the owner callback, after cadence has advanced.
+        if unsafe { sys::mv_process_wait_ready(ctx, id, &mut ready) } != sys::MV_OK {
+            return Step::Error;
+        }
+        if ready == 0 {
+            return Step::Yield;
+        }
+        if ready == 1 {
+            process.wait.token.set(0);
+        }
+        process.task.poll_due(ready == 1, || {
             let tick = process.runtime.tick.get();
             let delta = process
                 .last_poll
@@ -1434,6 +1554,7 @@ where
     validate_fps(fps)?;
     let ctx = runtime.live()?;
     let delta = Rc::new(Cell::new(0.0));
+    let wait = Rc::new(WaitState::default());
     let task = Box::new(NativeTask {
         task: Task::empty(),
         runtime: runtime.clone(),
@@ -1442,6 +1563,7 @@ where
         cadence: sys::MvCadence::default(),
         fps,
         first: true,
+        wait: wait.clone(),
     });
     let user = Box::into_raw(task);
     let mut id = 0;
@@ -1499,6 +1621,7 @@ where
     let process = ProcessContext {
         current: handle.clone(),
         delta,
+        wait,
     };
     // SAFETY: spawn cannot run until the next tick, so C has no active borrow.
     // Lazy construction puts factory panics inside the poll panic boundary.

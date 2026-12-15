@@ -45,6 +45,17 @@ After sleep or freeze, the next delta includes ticks spent suspended. If a
 character should stay still during that time, skip movement on the first turn
 after waking. Applying the full delta can otherwise cause a jump.
 
+## Wait or count down
+
+Use `mv.wait(500)` in a process to yield for 500 simulation milliseconds.
+The process resumes on its next eligible turn after the deadline. The next
+`self.delta` includes the wait, so skip movement on that turn if the actor
+should stay still. To keep moving during a cooldown, use `mv.timer.create(0)`
+and test `cooldown:finished()`. Call `cooldown:reset(500)` after each shot.
+
+Use `mv.time.ticks()` and `mv.time.game_ms()` to trace executed simulation
+steps. See the [timing API](https://github.com/jepemo/malvado/blob/main/docs/api/timing.md).
+
 ## Try a change
 
 Change the second mover's `fps` from 30 to 20. It takes a turn every three

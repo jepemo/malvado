@@ -52,6 +52,7 @@ RECEIVERS = {
     "animation": "MvAnimation", "handle": "MvProcess", "sound": "MvSound",
     "voice": "MvVoice", "music": "MvMusic", "atlas": "MvAtlas",
     "fpg": "MvFpg", "manifest": "MvFpgManifest", "palette": "MvPalette",
+    "timer": "MvTimer",
 }
 
 

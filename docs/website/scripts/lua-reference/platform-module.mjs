@@ -185,7 +185,7 @@ const reference = {
   },
   'platform/time_seconds': {
     description: 'Read a monotonic clock. Subtract two readings to measure elapsed wall time.',
-    signatures: ['mv.time_seconds()', 'time_seconds()'],
+    signatures: ['mv.time_seconds()', 'time_seconds()', 'mv.time.seconds()'],
     params: [],
     returns: 'One Lua number in seconds. Extra arguments or an unavailable clock raise a Lua error.',
     ...startup,

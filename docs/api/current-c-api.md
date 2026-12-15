@@ -443,3 +443,22 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_text_read`
 - `mv_text_update`
 
+## [timing.h](../../src/include/malvado/timing.h)
+
+- `mv_game_ticks`
+- `mv_game_time_ms`
+- `mv_process_wait`
+- `mv_process_wait_cancel`
+- `mv_process_wait_deferred`
+- `mv_process_wait_ready`
+- `mv_time_ms`
+- `mv_timer_create`
+- `mv_timer_destroy`
+- `mv_timer_elapsed`
+- `mv_timer_finished`
+- `mv_timer_pause`
+- `mv_timer_paused`
+- `mv_timer_remaining`
+- `mv_timer_reset`
+- `mv_timer_resume`
+

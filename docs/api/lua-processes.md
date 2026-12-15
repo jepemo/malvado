@@ -85,7 +85,7 @@ retain the Lua-local visual override and collision rules described in the
 | Geometry precision | Immediate primitive positions and region edges use integer coordinates. Reusable shapes and transforms can take real values. See the [drawing geometry and rounding rules](drawing.md) for each primitive and backend. |
 | Rotation and scale | Clockwise degrees. Scale 1 is the identity. Use `self.size` on a process and `scale` in explicit transform options. Rectangles default to a center pivot. [Image and atlas pivots](images.md) depend on the operation and metadata. |
 | Color and volume | Color channels are integers from 0 to 255. Volume is a number from 0 to 1. |
-| Time | Modern fade durations and animation times are in milliseconds. `self.delta` is in logical seconds. `time_seconds()` reads the monotonic wall clock in seconds. |
+| Time | [Game clocks, waits and countdowns](timing.md) use milliseconds. Fade durations and animation times also use milliseconds. `self.delta` is in logical seconds. `time_seconds()` reads the monotonic wall clock in seconds. |
 | Cadence | Process `fps` controls activations per 60 eligible logical ticks. The default is 0. Both 0 and 60 run on every eligible tick. `set_fps` changes the default for later spawns. Simulation ticks and render frequency have their own [timing rules](runner-timing.md). |
 
 Each run shares the main camera, background, fade queue, and default primitive

@@ -1,5 +1,8 @@
 # Shared runner timing
 
+[Game timing](timing.md) reports executed ticks and their logical elapsed time.
+Those clocks do not advance when the runner only plans steps.
+
 Diagnostics snapshots expose tick totals and a monotonic time sample, not
 per-process timing. See the [diagnostics guide](diagnostics.md).
 

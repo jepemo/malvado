@@ -106,6 +106,7 @@ export default defineConfig({
         { label: 'Technical contracts', items: [
           { label: 'Process cleanup', slug: 'docs/concepts/process-cleanup' },
           { label: 'Shared runner timing', slug: 'docs/concepts/runner-timing' },
+          { label: 'Game timing', slug: 'docs/concepts/timing' },
           { label: 'Resource lifetime', slug: 'docs/concepts/resource-lifetime' },
           { label: 'C and Lua boundaries', link: repoLink('docs/development/architecture.md') + '#process-adapters' },
           { label: 'Rust FFI and ownership', link: repoLink('bindings/rust/README.md') },

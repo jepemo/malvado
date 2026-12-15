@@ -50,6 +50,7 @@
 #include "core/process_graphics.h"
 #include "core/schedule.h"
 #include "malvado/malvado.h"
+#include "malvado/timing.h"
 #include "malvado/graphic.h"
 #include "malvado/color.h"
 #include "malvado/palette.h"
@@ -5953,6 +5954,13 @@ lua_process_step_protected(lua_State *L)
         lua_pushinteger(L, MV_STEP_YIELD);
         return 1;
     }
+    int ready;
+    if (mv_process_wait_ready(engine.context, (MvProcessId)id, &ready) != MV_OK)
+        return luaL_error(L, "cannot check process wait");
+    if (ready == 0) {
+        lua_pushinteger(L, MV_STEP_YIELD);
+        return 1;
+    }
     lua_State *co = process->thread;
     int draw_resources_ref = process->draw_resources_ref;
     int first = process->first;
@@ -6742,6 +6750,136 @@ time_seconds(lua_State *L)
     return 1;
 }
 
+static int game_ticks(lua_State *L)
+{
+    check_arity(L, 0, 0, "game_ticks()");
+    uint64_t ticks;
+    if (mv_game_ticks(engine.context, &ticks) != MV_OK)
+        return luaL_error(L, "game clock requires a configured game");
+    if (ticks > (uint64_t)LUA_MAXINTEGER) return luaL_error(L, "game tick count overflow");
+    lua_pushinteger(L, (lua_Integer)ticks);
+    return 1;
+}
+
+static int game_time_ms(lua_State *L)
+{
+    check_arity(L, 0, 0, "game_time_ms()");
+    double ms;
+    if (mv_game_time_ms(engine.context, &ms) != MV_OK)
+        return luaL_error(L, "game clock unavailable");
+    lua_pushnumber(L, ms);
+    return 1;
+}
+
+static int time_ms(lua_State *L)
+{
+    check_arity(L, 0, 0, "time_ms()");
+    double ms;
+    if (mv_time_ms(&ms) != MV_OK) return luaL_error(L, "monotonic clock unavailable");
+    lua_pushnumber(L, ms);
+    return 1;
+}
+
+static double timing_duration(lua_State *L, int index)
+{
+    luaL_checktype(L, index, LUA_TNUMBER);
+    double ms = lua_tonumber(L, index);
+    if (!isfinite(ms) || ms < 0 ||
+        (lua_isinteger(L, index) && lua_tointeger(L, index) > INT64_C(9007199254740992)))
+        luaL_argerror(L, index, "expected a finite nonnegative duration in milliseconds within numeric bounds");
+    return ms;
+}
+
+static int timing_wait(lua_State *L)
+{
+    check_arity(L, 1, 1, "wait(milliseconds)");
+    if (!engine.active || L != engine.active_thread || !lua_isyieldable(L))
+        return luaL_error(L, "wait() requires a yieldable process coroutine");
+    double ms = timing_duration(L, 1);
+    uint64_t token;
+    MvResult result = mv_process_wait_deferred(engine.context, (MvProcessId)engine.active_id, ms, &token);
+    if (result != MV_OK) return luaL_error(L, "cannot wait (error %d)", (int)result);
+    return lua_yield(L, 0);
+}
+
+static MvTimer **timer_slot(lua_State *L)
+{
+    return luaL_checkudata(L, 1, "malvado.timer");
+}
+
+static int timer_gc(lua_State *L)
+{
+    MvTimer **slot = timer_slot(L);
+    mv_timer_destroy(*slot);
+    *slot = NULL;
+    return 0;
+}
+
+static int timer_create(lua_State *L)
+{
+    check_arity(L, 1, 1, "timer_create(milliseconds)");
+    double ms = timing_duration(L, 1);
+    MvTimer **slot = lua_newuserdatauv(L, sizeof(*slot), 0);
+    *slot = NULL;
+    luaL_setmetatable(L, "malvado.timer");
+    MvResult result = mv_timer_create(engine.context, ms, slot);
+    if (result != MV_OK) return luaL_error(L, "cannot create timer (error %d)", (int)result);
+    return 1;
+}
+
+static int timer_reset(lua_State *L)
+{
+    check_arity(L, 1, 2, "timer_reset(timer, milliseconds?)");
+    MvTimer *timer = *timer_slot(L);
+    double ms;
+    const double *duration = NULL;
+    if (lua_gettop(L) == 2) {
+        ms = timing_duration(L, 2);
+        duration = &ms;
+    }
+    MvResult result = mv_timer_reset(engine.context, timer, duration);
+    if (result != MV_OK) return luaL_error(L, "cannot reset timer (error %d)", (int)result);
+    return 0;
+}
+
+#define TIMER_QUERY(name, type, push) \
+static int timer_##name(lua_State *L) \
+{ \
+    check_arity(L, 1, 1, "timer_" #name "(timer)"); \
+    type value; \
+    if (mv_timer_##name(engine.context, *timer_slot(L), &value) != MV_OK) \
+        return luaL_error(L, "invalid timer for this game"); \
+    push(L, value); \
+    return 1; \
+}
+TIMER_QUERY(elapsed, double, lua_pushnumber)
+TIMER_QUERY(remaining, double, lua_pushnumber)
+TIMER_QUERY(finished, int, lua_pushboolean)
+TIMER_QUERY(paused, int, lua_pushboolean)
+#undef TIMER_QUERY
+
+static int timer_pause(lua_State *L)
+{
+    check_arity(L, 1, 1, "timer_pause(timer)");
+    if (mv_timer_pause(engine.context, *timer_slot(L)) != MV_OK)
+        return luaL_error(L, "invalid timer for this game");
+    return 0;
+}
+
+static int timer_resume(lua_State *L)
+{
+    check_arity(L, 1, 1, "timer_resume(timer)");
+    MvResult result = mv_timer_resume(engine.context, *timer_slot(L));
+    if (result != MV_OK) return luaL_error(L, "cannot resume timer (error %d)", (int)result);
+    return 0;
+}
+
+static const luaL_Reg timer_methods[] = {
+    {"elapsed", timer_elapsed}, {"remaining", timer_remaining}, {"finished", timer_finished},
+    {"reset", timer_reset}, {"pause", timer_pause}, {"resume", timer_resume}, {"paused", timer_paused},
+    {NULL, NULL}
+};
+
 static int
 random_range(lua_State *L)
 {
@@ -6925,6 +7063,9 @@ static const char *const global_names[] = {
     "fade_active",
     "fade_color",
     "time_seconds",
+    "game_time_ms", "game_ticks", "time_ms", "wait",
+    "timer_create", "timer_elapsed", "timer_remaining", "timer_finished",
+    "timer_reset", "timer_pause", "timer_resume", "timer_paused",
     "clear_screen",
     "key",
     "key_pressed",
@@ -8608,6 +8749,11 @@ open_module(lua_State *L)
         {"fade_active", fade_active},
         {"fade_color", fade_color},
         {"time_seconds", time_seconds},
+        {"game_time_ms", game_time_ms}, {"game_ticks", game_ticks}, {"time_ms", time_ms},
+        {"wait", timing_wait}, {"timer_create", timer_create}, {"timer_elapsed", timer_elapsed},
+        {"timer_remaining", timer_remaining}, {"timer_finished", timer_finished},
+        {"timer_reset", timer_reset}, {"timer_pause", timer_pause}, {"timer_resume", timer_resume},
+        {"timer_paused", timer_paused},
         {"clear_screen", clear_screen},
         {"key", key},
         {"key_pressed", key_pressed},
@@ -9093,7 +9239,7 @@ open_module(lua_State *L)
     lua_setfield(L, -2, "define");
     static const char *const process_functions[] = {
         "advance", "move", "move_towards", "turn", "turn_towards", "distance", "angle_between", "direction",
-        "spawn", "find", "children", "descendants", "snapshot", "frame", "signal", "signal_tree", "set_priority",
+        "spawn", "find", "children", "descendants", "snapshot", "frame", "wait", "signal", "signal_tree", "set_priority",
         "get_priority", "kill", "alive", "kill_tree", "status", "send", "recv"
     };
     for (size_t i = 0; i < sizeof(process_functions) / sizeof(process_functions[0]); ++i) {
@@ -9120,6 +9266,27 @@ open_module(lua_State *L)
     lua_setfield(L, -2, "__call");
     lua_setmetatable(L, -2);
     lua_setfield(L, -2, "process");
+    luaL_newmetatable(L, "malvado.timer");
+    lua_pushcfunction(L, timer_gc);
+    lua_setfield(L, -2, "__gc");
+    lua_pushliteral(L, "malvado.timer");
+    lua_setfield(L, -2, "__metatable");
+    lua_newtable(L);
+    luaL_setfuncs(L, timer_methods, 0);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
+    lua_newtable(L);
+    luaL_setfuncs(L, timer_methods, 0);
+    lua_pushcfunction(L, timer_create);
+    lua_setfield(L, -2, "create");
+    lua_setfield(L, -2, "timer");
+    lua_newtable(L);
+    static const luaL_Reg time_functions[] = {
+        {"game_ms", game_time_ms}, {"ticks", game_ticks}, {"ms", time_ms},
+        {"seconds", time_seconds}, {NULL, NULL}
+    };
+    luaL_setfuncs(L, time_functions, 0);
+    lua_setfield(L, -2, "time");
     static const char *const math_names[] = {"lerp", "inverse_lerp", "clamp", "wrap", "remap",
         "approach", "normalize_angle", "lerp_angle", "angle_difference", "angle_towards", "displacement"};
     lua_newtable(L);

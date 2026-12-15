@@ -1,5 +1,7 @@
 # API candidate catalog
 
+See the [timing roadmap](../timing.md) for timer, clock, and scheduling candidates.
+
 Current logging and copied runtime statistics are documented in the
 [diagnostics API guide](../../api/diagnostics.md); future profiling,
 visualization, inventory history, and tooling are in the

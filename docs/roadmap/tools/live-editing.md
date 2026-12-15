@@ -356,3 +356,4 @@ basic process editing or flat scenes.
 Palette asset reload and indexed-image editing are future consumers, not current
 E2 behavior. See the [dynamic palettes proposal](../dynamic-palettes.md) for
 format validation, last-good replacement, and palette sharing questions.
+For timed sequences and authored tracks, see [the T5 proposal](../timing.md#t5-timelines-and-sequences).
