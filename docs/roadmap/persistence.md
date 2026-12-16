@@ -1,6 +1,6 @@
 # Persistence roadmap
 
-Status: D1 passed macOS and Linux tests and a Lua APK restart test on Android. Windows runtime verification remains pending. D2–D5 are proposals, not contracts or promises.
+Status: D1 passed macOS, Linux, and Windows storage tests and a Lua APK restart test on Android. D2–D5 are proposals, not contracts or promises.
 
 Storage is for player/game state, not executable code or bundled assets. Each phase must retain explicit ownership and error reporting across C, Lua and Rust. The current [storage API](../api/storage.md) is the source of truth for implemented behavior.
 

@@ -23,20 +23,19 @@
 #include <wchar.h>
 #include <windows.h>
 
-static MvStorage *concurrent_storage;
 static volatile LONG concurrent_failed;
 static HANDLE concurrent_start;
 
 static DWORD WINAPI
-replace_repeatedly(void *unused)
+replace_repeatedly(void *argument)
 {
-    (void)unused;
+    MvStorage *storage = argument;
     assert(WaitForSingleObject(concurrent_start, INFINITE) == WAIT_OBJECT_0);
     static const char old_value[] = "old-complete-value";
     static const char new_value[] = "new-complete-value";
     for (unsigned i = 0; i < 500; ++i) {
         const char *value = i & 1 ? old_value : new_value;
-        if (mv_storage_write(concurrent_storage, "race.bin", value, strlen(value)) != MV_STORAGE_OK) {
+        if (mv_storage_write(storage, "race.bin", value, strlen(value)) != MV_STORAGE_OK) {
             InterlockedExchange(&concurrent_failed, 1);
             break;
         }
@@ -105,10 +104,11 @@ main(void)
     assert(length == 0);
     mv_storage_free(copy);
     assert(mv_storage_write(storage, "race.bin", "old-complete-value", 18) == MV_STORAGE_OK);
-    concurrent_storage = storage;
+    MvStorage *writer_storage = NULL;
+    assert(mv_storage_create(&config, &writer_storage) == MV_STORAGE_OK);
     concurrent_start = CreateEventW(NULL, TRUE, FALSE, NULL);
     assert(concurrent_start);
-    HANDLE writer = CreateThread(NULL, 0, replace_repeatedly, NULL, 0, NULL);
+    HANDLE writer = CreateThread(NULL, 0, replace_repeatedly, writer_storage, 0, NULL);
     assert(writer);
     static const char old_value[] = "old-complete-value";
     static const char new_value[] = "new-complete-value";
@@ -124,6 +124,7 @@ main(void)
         mv_storage_free(value);
     }
     assert(WaitForSingleObject(writer, INFINITE) == WAIT_OBJECT_0);
+    mv_storage_destroy(writer_storage);
     assert(CloseHandle(writer));
     assert(CloseHandle(concurrent_start));
     assert(!concurrent_failed);

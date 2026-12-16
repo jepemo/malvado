@@ -65,9 +65,8 @@ and fields are optional. If present, `schema_version` must be the integer `1`.
 | `debug.fps`, `debug.stats`, `debug.colliders`, `debug.world`, `debug.bounds`, `debug.pivots`, `debug.process_ids` | Boolean each. | Lua only. Partial layer settings. |
 | `logging.level` | One of `trace`, `debug`, `info`, `warn`, `error`, `off`. | Lua CLI runs only. Native projects reject it. |
 
-Persistent storage has a stricter identity rule than general project metadata:
-the ID must be lowercase ASCII dot-separated components using only `a-z`,
-`0-9`, `_`, and `-`. A managed startup context uses a portable `project.id`
+Persistent storage has [stricter identity rules](../api/storage.md#identity-and-root)
+than general project metadata. A managed startup context uses a portable `project.id`
 for its default storage service. If that default cannot be resolved, startup
 continues and storage remains unavailable; an explicit host or Lua startup
 configuration can provide storage. If the ID is absent or not portable,

@@ -1,6 +1,6 @@
 # Persistent storage
 
-Persistent storage holds small game-owned files outside the installed game directory. It is separate from bundled assets and is available through the standard context. The storage tests passed on macOS and Linux, and a Lua APK test verified persistence on an Android API 34 emulator. Windows runtime verification remains pending.
+Persistent storage holds small game-owned files outside the installed game directory. It is separate from bundled assets and is available through the standard context. Storage tests passed on macOS and Linux, and a Lua APK test verified persistence on an Android API 34 emulator. On Windows Server 2022 x64, CI passed the native storage test and five Lua storage tests. The native test checks symlink rejection only if it can create a symlink.
 
 ## Identity and root
 
