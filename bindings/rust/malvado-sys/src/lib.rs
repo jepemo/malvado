@@ -36,6 +36,11 @@ pub struct MvGameInfo {
 pub struct MvProcessHandle {
     _private: [u8; 0],
 }
+
+#[repr(C)]
+pub struct MvTimer {
+    _private: [u8; 0],
+}
 #[repr(C)]
 pub struct MvResource {
     _private: [u8; 0],
@@ -492,6 +497,27 @@ unsafe extern "C" {
     pub fn mv_context_destroy(ctx: *mut MvContext) -> ();
     pub fn mv_context_runtime_id(ctx: *mut MvContext, out: *mut MvRuntimeId) -> c_int;
     pub fn mv_context_advance(ctx: *mut MvContext, elapsed: f64, steps: *mut u32) -> c_int;
+    pub fn mv_game_ticks(ctx: *mut MvContext, out: *mut u64) -> c_int;
+    pub fn mv_game_time_ms(ctx: *mut MvContext, out: *mut f64) -> c_int;
+    pub fn mv_time_ms(out: *mut f64) -> c_int;
+    pub fn mv_process_wait(ctx: *mut MvContext, id: u64, ms: f64) -> c_int;
+    pub fn mv_process_wait_deferred(
+        ctx: *mut MvContext,
+        id: u64,
+        ms: f64,
+        token: *mut u64,
+    ) -> c_int;
+    pub fn mv_process_wait_ready(ctx: *mut MvContext, id: u64, ready: *mut c_int) -> c_int;
+    pub fn mv_process_wait_cancel(ctx: *mut MvContext, id: u64, token: u64) -> c_int;
+    pub fn mv_timer_create(ctx: *mut MvContext, ms: f64, out: *mut *mut MvTimer) -> c_int;
+    pub fn mv_timer_elapsed(ctx: *mut MvContext, timer: *const MvTimer, out: *mut f64) -> c_int;
+    pub fn mv_timer_remaining(ctx: *mut MvContext, timer: *const MvTimer, out: *mut f64) -> c_int;
+    pub fn mv_timer_finished(ctx: *mut MvContext, timer: *const MvTimer, out: *mut c_int) -> c_int;
+    pub fn mv_timer_paused(ctx: *mut MvContext, timer: *const MvTimer, out: *mut c_int) -> c_int;
+    pub fn mv_timer_reset(ctx: *mut MvContext, timer: *mut MvTimer, ms: *const f64) -> c_int;
+    pub fn mv_timer_pause(ctx: *mut MvContext, timer: *mut MvTimer) -> c_int;
+    pub fn mv_timer_resume(ctx: *mut MvContext, timer: *mut MvTimer) -> c_int;
+    pub fn mv_timer_destroy(timer: *mut MvTimer);
     pub fn mv_context_ticks(ctx: *const MvContext) -> u64;
     pub fn mv_diagnostic_set_level(ctx: *mut MvContext, level: c_int) -> c_int;
     pub fn mv_diagnostic_get_level(ctx: *mut MvContext, out: *mut c_int) -> c_int;

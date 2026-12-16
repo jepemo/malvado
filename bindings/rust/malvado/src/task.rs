@@ -73,10 +73,10 @@ impl Task {
     }
     #[cfg(test)]
     pub(crate) fn poll(&mut self) -> Step {
-        self.poll_with(|| true)
+        self.poll_due(false, || true)
     }
-    pub(crate) fn poll_with(&mut self, before: impl FnOnce() -> bool) -> Step {
-        if !self.readiness.ready.swap(false, Ordering::AcqRel) {
+    pub(crate) fn poll_due(&mut self, due: bool, before: impl FnOnce() -> bool) -> Step {
+        if !self.readiness.ready.swap(false, Ordering::AcqRel) && !due {
             return Step::Yield;
         }
         if !before() {

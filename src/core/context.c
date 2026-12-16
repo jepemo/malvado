@@ -202,6 +202,14 @@ mv_resolve_asset_path(const MvContext *ctx, const char *path, char *out,
 
 MvProcesses *mv_context_processes(MvContext *ctx) { return ctx ? ctx->processes : NULL; }
 
+/* The configured simulation rate in hertz. Zero for no context; context
+ * creation always validates a finite positive rate. */
+double
+malvado_context_rate(const MvContext *ctx)
+{
+    return ctx ? ctx->clock.rate : 0;
+}
+
 MvResult
 mv_context_advance(MvContext *ctx, double elapsed_seconds, unsigned *steps)
 {

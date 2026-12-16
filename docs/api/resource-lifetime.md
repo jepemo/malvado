@@ -23,6 +23,11 @@ In C, `mv_resource_create` registers data and a destructor with a context. A nul
 
 ## Resource families
 
+[Timers](timing.md#one-shot-timers) belong to one game clock, not a process.
+A Lua timer is collected when its last reference is gone. A Rust timer owns
+its native handle and drops it automatically. In C, release it with
+`mv_timer_destroy`, even after context shutdown.
+
 | Family | Acquisition and assignment | Retention and release |
 | --- | --- | --- |
 | Image | Load a PNG with a window. A Lua image wrapper can be shared by assignment. | A queued image draw retains the image until the draw is replaced or removed. The owner and Lua wrapper references are separate. |

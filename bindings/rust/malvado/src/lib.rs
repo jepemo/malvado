@@ -58,6 +58,9 @@ pub mod commands;
 #[cfg(feature = "graphics")]
 pub mod drawing;
 mod engine;
+mod timing;
+pub use engine::Wait;
+pub use timing::{Timer, time_ms};
 #[cfg(feature = "graphics")]
 pub mod fade;
 #[cfg(feature = "graphics")]

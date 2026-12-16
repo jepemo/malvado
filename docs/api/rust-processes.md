@@ -150,6 +150,10 @@ repeated kill of an ended process in a live context returns false.
 
 ## Activation and cancellation
 
+Use `process.wait(Duration::from_millis(500)).await?` to yield until a
+logical deadline. Use `process.timer(duration)?` for an independent countdown.
+See the [timing API](timing.md#c-and-rust) for ownership and precision limits.
+
 `SpawnOptions` controls native priority, FPS, type and attachment. Defaults
 are priority/type zero, inherited FPS, and attached children. Root spawns have no
 creator or owner. `game.set_fps(fps)` sets the default for future root and child

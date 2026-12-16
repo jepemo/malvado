@@ -20,27 +20,14 @@
 #include <windows.h>
 #endif
 #include "malvado/platform.h"
+#include "../core/context_internal.h"
 #include <limits.h>
 #include <math.h>
 
 int
 mv_monotonic_time(double *seconds)
 {
-    if (!seconds)
-        return 0;
-#ifdef _WIN32
-    LARGE_INTEGER counter, frequency;
-    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0 ||
-        !QueryPerformanceCounter(&counter))
-        return 0;
-    *seconds = (double)counter.QuadPart / (double)frequency.QuadPart;
-#else
-    struct timespec value;
-    if (clock_gettime(CLOCK_MONOTONIC, &value) != 0)
-        return 0;
-    *seconds = (double)value.tv_sec + (double)value.tv_nsec / 1e9;
-#endif
-    return 1;
+    return malvado_monotonic_seconds(seconds);
 }
 
 double

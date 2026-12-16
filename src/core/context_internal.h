@@ -64,10 +64,12 @@ MvContext *malvado_context_create_with_game_info(double ticks_per_second, unsign
     const MvContextLifecycle *lifecycle, MvContextComposition *composition);
 int malvado_game_info_from_environment(MvGameInfo *info, char **storage);
 MvContextComposition *malvado_context_composition(MvContext *ctx);
+double malvado_context_rate(const MvContext *ctx);
 int malvado_diagnostic_callback_process(MvContext *ctx, MvProcessId *process);
 int malvado_context_diagnostic_level(const MvContext *ctx);
 MvResult malvado_context_diagnostic_set_level(MvContext *ctx, MvDiagnosticLevel level);
 int malvado_monotonic_time_ms(uint64_t *milliseconds);
+int malvado_monotonic_seconds(double *seconds);
 typedef void (*MvDiagnosticSink)(const char *record, size_t length, void *user);
 void malvado_diagnostic_backend_emit(MvDiagnosticLevel level,
     const void *bytes, size_t length, MvDiagnosticSink sink, void *user);

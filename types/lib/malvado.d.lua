@@ -104,6 +104,7 @@
 ---@field descendants fun(handle: MvProcess, options?: MvTreeQueryOptions):MvProcess[]
 ---@field snapshot fun():MvSnapshot
 ---@field frame fun()
+---@field wait fun(milliseconds: number)
 ---@field signal (fun(handle: MvProcess, signal: "kill"):boolean)|(fun(handle: MvProcess, signal: MvSignal))
 ---@field signal_tree fun(handle: MvProcess, signal: MvSignal, options?: MvTreeSignalOptions)
 ---@field set_priority (fun(priority: integer))|(fun(handle: MvProcess, priority: integer)) The one-argument form requires the scheduled process coroutine.
@@ -255,6 +256,8 @@
 ---@field LOG_ERROR "error"
 ---@field LOG_OFF "off"
 ---@field process MvProcessNamespace
+---@field time MvTimeNamespace
+---@field timer MvTimerNamespace
 ---@field input MvInputNamespace
 ---@field graphics MvGraphicsNamespace
 ---@field colors MvColorPalette
@@ -1163,6 +1166,62 @@ function malvado.window_mode() end
 ---Read the monotonic clock in seconds for elapsed wall time.
 ---@return number seconds
 function malvado.time_seconds() end
+
+---@class MvTimeNamespace
+---@field game_ms fun():number
+---@field ticks fun():integer
+---@field ms fun():number
+---@field seconds fun():number
+
+---@class MvTimer
+---@field elapsed fun(self: MvTimer):number
+---@field remaining fun(self: MvTimer):number
+---@field finished fun(self: MvTimer):boolean
+---@field reset fun(self: MvTimer, milliseconds?: number) Omit the duration or pass nil to reuse it.
+---@field pause fun(self: MvTimer)
+---@field resume fun(self: MvTimer)
+---@field paused fun(self: MvTimer):boolean
+
+---@class MvTimerNamespace
+---@field create fun(milliseconds: number):MvTimer
+---@field elapsed fun(timer: MvTimer):number
+---@field remaining fun(timer: MvTimer):number
+---@field finished fun(timer: MvTimer):boolean
+---@field reset fun(timer: MvTimer, milliseconds?: number) Omit the duration or pass nil to reuse it.
+---@field pause fun(timer: MvTimer)
+---@field resume fun(timer: MvTimer)
+---@field paused fun(timer: MvTimer):boolean
+
+---@return integer
+function malvado.game_ticks() end
+---@return number
+function malvado.game_time_ms() end
+---@return number
+function malvado.time_ms() end
+---@param milliseconds number
+function malvado.wait(milliseconds) end
+---@param milliseconds number
+---@return MvTimer
+function malvado.timer_create(milliseconds) end
+---@param timer MvTimer
+---@return number
+function malvado.timer_elapsed(timer) end
+---@param timer MvTimer
+---@return number
+function malvado.timer_remaining(timer) end
+---@param timer MvTimer
+---@return boolean
+function malvado.timer_finished(timer) end
+---@param timer MvTimer
+---@param milliseconds? number Omit the duration or pass nil to reuse it.
+function malvado.timer_reset(timer, milliseconds) end
+---@param timer MvTimer
+function malvado.timer_pause(timer) end
+---@param timer MvTimer
+function malvado.timer_resume(timer) end
+---@param timer MvTimer
+---@return boolean
+function malvado.timer_paused(timer) end
 
 ---Return a pseudorandom integer in [min, max] from Lua's shared generator.
 ---@param min integer

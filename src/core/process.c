@@ -15,6 +15,8 @@
 #include "process_manager.h"
 #include "entropy.h"
 #include "schedule.h"
+#include "clock.h"
+#include "malvado/timing.h"
 #include <stdint.h>
 #include <limits.h>
 #include <math.h>
@@ -53,6 +55,10 @@ typedef struct {
     MvEndReason reason;
     MessageNode *head, *tail;
     size_t messages;
+    /* Game timing state. A deadline is an absolute scheduler tick count;
+     * zero wait ticks still wait one tick, so a zero deadline is unused. */
+    uint64_t wait_deadline;
+    uint64_t deferred_deadline, deferred_token;
 } Process;
 
 typedef struct {
@@ -89,6 +95,7 @@ struct MvProcesses {
     MvContextComposition *composition;
     MvProcessHandle *handles;
     size_t count, capacity;
+    size_t callback_slot;
     MvProcessId next_id;
     MvRuntimeId runtime_id;
     uint64_t ticks;
@@ -549,6 +556,10 @@ created_under(const Genealogy *node, MvProcessId ancestor)
 void mv_processes_destroy(MvProcesses *p)
 {
     if (!p) return;
+    MvContext *previous_context = callback_context;
+    MvProcessId previous_process = callback_process;
+    callback_context = NULL;
+    callback_process = 0;
     p->closing = 1;
     for (size_t i = 0; i < p->count; ++i)
         if (!p->items[i].killed) {
@@ -589,6 +600,8 @@ void mv_processes_destroy(MvProcesses *p)
         p->lineage = next;
     }
     free(p);
+    callback_context = previous_context;
+    callback_process = previous_process;
 }
 
 static MvResult spawn_related(MvContext *ctx, MvProcessId creator_id, MvProcessId parent,
@@ -1329,6 +1342,81 @@ mv_process_signal_creation_tree(MvContext *ctx, MvProcessId ancestor, MvSignal s
     return signal_tree_snapshot(p, ancestor, signal, 1);
 }
 
+static MvResult
+current_wait_process(MvContext *ctx, MvProcessId id, Process **out)
+{
+    if (!ctx || !id || ctx != callback_context || id != callback_process)
+        return MV_INVALID_ARGUMENT;
+    MvProcesses *p = mv_context_processes(ctx);
+    if (p->closing || p->preparing) return MV_BUSY;
+    Process *item = &p->items[p->callback_slot];
+    if (item->killed || item->id != id) return MV_NOT_FOUND;
+    *out = item;
+    return MV_OK;
+}
+
+static MvResult
+wait_deadline(MvContext *ctx, double ms, uint64_t *deadline)
+{
+    uint64_t span;
+    MvResult result = malvado_clock_duration_ticks(malvado_context_rate(ctx), ms, &span);
+    if (result != MV_OK) return result;
+    if (!span) span = 1;
+    uint64_t now = malvado_process_ticks(ctx);
+    if (span > UINT64_MAX - now) return MV_OVERFLOW;
+    *deadline = now + span;
+    return MV_OK;
+}
+
+MvResult
+mv_process_wait(MvContext *ctx, MvProcessId id, double ms)
+{
+    Process *item;
+    MvResult result = current_wait_process(ctx, id, &item);
+    return result == MV_OK ? wait_deadline(ctx, ms, &item->wait_deadline) : result;
+}
+
+MvResult
+mv_process_wait_deferred(MvContext *ctx, MvProcessId id, double ms, uint64_t *token)
+{
+    if (!token) return MV_INVALID_ARGUMENT;
+    Process *item;
+    MvResult result = current_wait_process(ctx, id, &item);
+    if (result != MV_OK) return result;
+    if (item->deferred_deadline) return MV_BUSY;
+    if (item->deferred_token == UINT64_MAX) return MV_OVERFLOW;
+    result = wait_deadline(ctx, ms, &item->deferred_deadline);
+    if (result == MV_OK) *token = ++item->deferred_token;
+    return result;
+}
+
+MvResult
+mv_process_wait_ready(MvContext *ctx, MvProcessId id, int *ready)
+{
+    if (!ready) return MV_INVALID_ARGUMENT;
+    Process *item;
+    MvResult result = current_wait_process(ctx, id, &item);
+    if (result != MV_OK) return result;
+    *ready = -1;
+    if (item->deferred_deadline) {
+        *ready = 0;
+        if (malvado_process_ticks(ctx) >= item->deferred_deadline) {
+            *ready = 1;
+            item->deferred_deadline = 0;
+        }
+    }
+    return MV_OK;
+}
+
+MvResult
+mv_process_wait_cancel(MvContext *ctx, MvProcessId id, uint64_t token)
+{
+    Process *item;
+    MvResult result = current_wait_process(ctx, id, &item);
+    if (result == MV_OK && token == item->deferred_token) item->deferred_deadline = 0;
+    return result;
+}
+
 MvResult mv_process_tick(MvContext *ctx)
 {
     MvProcesses *p = mv_context_processes(ctx);
@@ -1341,6 +1429,10 @@ MvResult mv_process_tick(MvContext *ctx)
     if (count && !order) return MV_OUT_OF_MEMORY;
     p->busy = 1;
     ++p->ticks;
+    MvContext *previous_context = callback_context;
+    MvProcessId previous_process = callback_process;
+    callback_context = NULL;
+    callback_process = 0;
     p->ended_count = 0;
     for (size_t i = 0; i < count; ++i) order[i] = (MalvadoScheduleItem){i, p->items[i].priority};
     malvado_schedule_sort(order, count);
@@ -1349,16 +1441,19 @@ MvResult mv_process_tick(MvContext *ctx)
         size_t slot = order[i].slot;
         Process *item = &p->items[slot];
         if (item->killed || item->status != MV_PROCESS_RUNNING) continue;
+        if (item->wait_deadline > p->ticks) continue;
+        item->wait_deadline = 0;
         MvProcessStep step = item->step;
         MvProcessId id = item->id;
         void *user = item->user;
-        MvContext *previous_context = callback_context;
-        MvProcessId previous_process = callback_process;
+        /* Spawning can move the array but cannot change slot indices until
+         * cleanup. The wait gate can use this index without searching. */
+        p->callback_slot = slot;
         callback_context = ctx;
         callback_process = id;
         MvStepResult outcome = step(ctx, id, user);
-        callback_context = previous_context;
-        callback_process = previous_process;
+        callback_context = NULL;
+        callback_process = 0;
         sat_inc(&p->native_callbacks);
         /* A callback may spawn and reallocate the array. */
         if (outcome != MV_STEP_YIELD) {
@@ -1417,6 +1512,8 @@ MvResult mv_process_tick(MvContext *ctx)
         if (end_result != MV_OK) result = end_result;
     }
     p->busy = 0;
+    callback_context = previous_context;
+    callback_process = previous_process;
     return result;
 }
 

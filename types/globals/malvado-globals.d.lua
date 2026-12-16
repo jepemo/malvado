@@ -720,6 +720,37 @@ WINDOW_MODE_FULLSCREEN = "fullscreen"
 ---@return number seconds
 function time_seconds() end
 
+---@return integer
+function game_ticks() end
+---@return number
+function game_time_ms() end
+---@return number
+function time_ms() end
+---@param milliseconds number
+function wait(milliseconds) end
+---@param milliseconds number
+---@return MvTimer
+function timer_create(milliseconds) end
+---@param timer MvTimer
+---@return number
+function timer_elapsed(timer) end
+---@param timer MvTimer
+---@return number
+function timer_remaining(timer) end
+---@param timer MvTimer
+---@return boolean
+function timer_finished(timer) end
+---@param timer MvTimer
+---@param milliseconds? number Omit the duration or pass nil to reuse it.
+function timer_reset(timer, milliseconds) end
+---@param timer MvTimer
+function timer_pause(timer) end
+---@param timer MvTimer
+function timer_resume(timer) end
+---@param timer MvTimer
+---@return boolean
+function timer_paused(timer) end
+
 ---Return a pseudorandom integer in [min, max] from Lua's shared generator.
 ---@param min integer
 ---@param max integer

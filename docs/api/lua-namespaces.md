@@ -14,6 +14,19 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 
 | Function | Purpose | Contract and examples |
 | --- | --- | --- |
+| `mv.time.game_ms` | Read logical milliseconds | [timing](timing.md) |
+| `mv.time.ticks` | Read executed ticks | [timing](timing.md) |
+| `mv.time.ms` | Read monotonic milliseconds | [timing](timing.md) |
+| `mv.time.seconds` | Read monotonic seconds | [timing](timing.md) |
+| `mv.process.wait` | Yield until a logical deadline | [timing](timing.md) |
+| `mv.timer.create` | Start a one-shot timer | [timing](timing.md) |
+| `mv.timer.elapsed` | Read elapsed milliseconds | [timing](timing.md) |
+| `mv.timer.remaining` | Read remaining milliseconds | [timing](timing.md) |
+| `mv.timer.finished` | Check expiration | [timing](timing.md) |
+| `mv.timer.reset` | Restart the timer | [timing](timing.md) |
+| `mv.timer.pause` | Pause elapsed time | [timing](timing.md) |
+| `mv.timer.resume` | Resume elapsed time | [timing](timing.md) |
+| `mv.timer.paused` | Check explicit pause | [timing](timing.md) |
 | `mv.color.rgb` | Construct an RGB color | [color API](color.md) |
 | `mv.color.rgba` | Construct an RGBA color | [color API](color.md) |
 | `mv.color.hsv` | Construct an HSV color | [color API](color.md) |

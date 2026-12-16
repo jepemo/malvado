@@ -21,6 +21,23 @@
 #include "malvado/text.h"
 #include "malvado/color.h"
 #include "malvado/palette.h"
+#include "malvado/timing.h"
+_Static_assert(_Generic(&mv_game_ticks, MvResult (*)(MvContext *, uint64_t *): 1, default: 0), "mv_game_ticks signature");
+_Static_assert(_Generic(&mv_game_time_ms, MvResult (*)(MvContext *, double *): 1, default: 0), "mv_game_time_ms signature");
+_Static_assert(_Generic(&mv_process_wait_deferred, MvResult (*)(MvContext *, MvProcessId, double, uint64_t *): 1, default: 0), "mv_process_wait_deferred signature");
+_Static_assert(_Generic(&mv_timer_create, MvResult (*)(MvContext *, double, MvTimer **): 1, default: 0), "mv_timer_create signature");
+_Static_assert(_Generic(&mv_time_ms, MvResult (*)(double *): 1, default: 0), "mv_time_ms signature");
+_Static_assert(_Generic(&mv_process_wait, MvResult (*)(MvContext *, MvProcessId, double): 1, default: 0), "mv_process_wait signature");
+_Static_assert(_Generic(&mv_process_wait_ready, MvResult (*)(MvContext *, MvProcessId, int *): 1, default: 0), "mv_process_wait_ready signature");
+_Static_assert(_Generic(&mv_process_wait_cancel, MvResult (*)(MvContext *, MvProcessId, uint64_t): 1, default: 0), "mv_process_wait_cancel signature");
+_Static_assert(_Generic(&mv_timer_elapsed, MvResult (*)(MvContext *, const MvTimer *, double *): 1, default: 0), "mv_timer_elapsed signature");
+_Static_assert(_Generic(&mv_timer_remaining, MvResult (*)(MvContext *, const MvTimer *, double *): 1, default: 0), "mv_timer_remaining signature");
+_Static_assert(_Generic(&mv_timer_finished, MvResult (*)(MvContext *, const MvTimer *, int *): 1, default: 0), "mv_timer_finished signature");
+_Static_assert(_Generic(&mv_timer_paused, MvResult (*)(MvContext *, const MvTimer *, int *): 1, default: 0), "mv_timer_paused signature");
+_Static_assert(_Generic(&mv_timer_reset, MvResult (*)(MvContext *, MvTimer *, const double *): 1, default: 0), "mv_timer_reset signature");
+_Static_assert(_Generic(&mv_timer_pause, MvResult (*)(MvContext *, MvTimer *): 1, default: 0), "mv_timer_pause signature");
+_Static_assert(_Generic(&mv_timer_resume, MvResult (*)(MvContext *, MvTimer *): 1, default: 0), "mv_timer_resume signature");
+_Static_assert(_Generic(&mv_timer_destroy, void (*)(MvTimer *): 1, default: 0), "mv_timer_destroy signature");
 #include <stdio.h>
 #include <string.h>
 _Static_assert(_Generic(&mv_abi_version, uint32_t (*)(void): 1, default: 0), "mv_abi_version signature");

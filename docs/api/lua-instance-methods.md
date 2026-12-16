@@ -165,6 +165,19 @@ requirements.
 
 ## Other operations
 
+[Timers](timing.md#one-shot-timers) support `:elapsed()`, `:remaining()`,
+`:finished()`, `:reset(ms?)`, `:pause()`, `:resume()` and `:paused()`.
+
+| Method | Procedure | Purpose |
+| --- | --- | --- |
+| `timer:elapsed()` | `mv.timer.elapsed(timer)` | Read elapsed milliseconds. |
+| `timer:remaining()` | `mv.timer.remaining(timer)` | Read remaining milliseconds. |
+| `timer:finished()` | `mv.timer.finished(timer)` | Check expiration. |
+| `timer:reset(milliseconds?)` | `mv.timer.reset(timer, milliseconds?)` | Restart the countdown. |
+| `timer:pause()` | `mv.timer.pause(timer)` | Pause elapsed time. |
+| `timer:resume()` | `mv.timer.resume(timer)` | Continue the countdown. |
+| `timer:paused()` | `mv.timer.paused(timer)` | Check explicit pause. |
+
 Palette handles provide method syntax for each operation on an existing
 palette. Constructors remain procedural. Palette indexes are zero-based;
 `palette_colors` returns a separate table.
