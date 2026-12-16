@@ -181,8 +181,8 @@ main(void)
     assert(RemoveDirectoryW(default_root));
     WCHAR child[MAX_PATH];
     assert(swprintf(child, MAX_PATH, L"%ls\\nested", root) > 0);
-    assert(RemoveDirectoryW(child));
     assert(RemoveDirectoryW(folder_path));
+    assert(RemoveDirectoryW(child));
     assert(RemoveDirectoryW(root));
     assert(swprintf(child, MAX_PATH, L"%ls\\deep", base) > 0);
     assert(RemoveDirectoryW(child));
