@@ -741,7 +741,7 @@ function timer_remaining(timer) end
 ---@return boolean
 function timer_finished(timer) end
 ---@param timer MvTimer
----@param milliseconds? number
+---@param milliseconds? number Omit the duration or pass nil to reuse it.
 function timer_reset(timer, milliseconds) end
 ---@param timer MvTimer
 function timer_pause(timer) end

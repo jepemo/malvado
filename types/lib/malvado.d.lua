@@ -1177,7 +1177,7 @@ function malvado.time_seconds() end
 ---@field elapsed fun(self: MvTimer):number
 ---@field remaining fun(self: MvTimer):number
 ---@field finished fun(self: MvTimer):boolean
----@field reset fun(self: MvTimer, milliseconds?: number)
+---@field reset fun(self: MvTimer, milliseconds?: number) Omit the duration or pass nil to reuse it.
 ---@field pause fun(self: MvTimer)
 ---@field resume fun(self: MvTimer)
 ---@field paused fun(self: MvTimer):boolean
@@ -1187,7 +1187,7 @@ function malvado.time_seconds() end
 ---@field elapsed fun(timer: MvTimer):number
 ---@field remaining fun(timer: MvTimer):number
 ---@field finished fun(timer: MvTimer):boolean
----@field reset fun(timer: MvTimer, milliseconds?: number)
+---@field reset fun(timer: MvTimer, milliseconds?: number) Omit the duration or pass nil to reuse it.
 ---@field pause fun(timer: MvTimer)
 ---@field resume fun(timer: MvTimer)
 ---@field paused fun(timer: MvTimer):boolean
@@ -1213,7 +1213,7 @@ function malvado.timer_remaining(timer) end
 ---@return boolean
 function malvado.timer_finished(timer) end
 ---@param timer MvTimer
----@param milliseconds? number
+---@param milliseconds? number Omit the duration or pass nil to reuse it.
 function malvado.timer_reset(timer, milliseconds) end
 ---@param timer MvTimer
 function malvado.timer_pause(timer) end

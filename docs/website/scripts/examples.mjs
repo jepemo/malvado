@@ -41,6 +41,7 @@ const examples = {
   'two-workers': { directory: 'examples/features/processes/', source: 'lua/main.lua' },
   'level-teardown': { directory: 'examples/process-lesson/', source: 'level.lua' },
   'movement-time': { directory: 'examples/process-lesson/', source: 'movement.lua' },
+  'reference-timing': { directory: 'examples/timing/', source: 'timing-playground.lua' },
   mailbox: { directory: 'examples/process-lesson/', source: 'mailbox.lua' },
   'shape-coordinates': { directory: 'examples/applied-learn/', source: 'shapes.lua' },
   'input-movement': { directory: 'examples/applied-learn/', source: 'movement.lua' },

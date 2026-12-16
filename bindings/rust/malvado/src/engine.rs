@@ -4,12 +4,13 @@ use crate::resource::Resource;
 use crate::task::{Frame, Step, Task, contain};
 use crate::{EndReason, Error, Signal, Status};
 use malvado_sys as sys;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 use std::rc::Rc;
+use std::task::Waker;
 
 const SIMULATION_HZ: u32 = 60;
 
@@ -143,7 +144,6 @@ fn debug_config(runtime: &Runtime) -> Result<crate::DebugConfig, Error> {
 
 pub(crate) struct Runtime {
     native: Cell<Option<NonNull<sys::MvContext>>>,
-    tick: Cell<u64>,
     default_fps: Cell<u32>,
     #[cfg(feature = "graphics")]
     window: Option<std::rc::Weak<crate::window::Window>>,
@@ -372,7 +372,6 @@ impl Game {
         Ok(Self {
             runtime: Rc::new(Runtime {
                 native: Cell::new(Some(native)),
-                tick: Cell::new(0),
                 default_fps: Cell::new(0),
                 #[cfg(feature = "graphics")]
                 window: None,
@@ -493,15 +492,8 @@ impl Game {
     }
     pub fn tick(&mut self) -> Result<(), Error> {
         let ctx = self.runtime.live()?;
-        let previous = self.runtime.tick.get();
-        let tick = previous.checked_add(1).ok_or(Error::Overflow)?;
-        self.runtime.tick.set(tick);
         // SAFETY: the unique Game borrow prevents reentrant tick/destruction.
-        let code = unsafe { sys::mv_process_tick(ctx) };
-        if code != sys::MV_OK && code != sys::MV_PROCESS_ERROR {
-            self.runtime.tick.set(previous);
-        }
-        result(code)
+        result(unsafe { sys::mv_process_tick(ctx) })
     }
     pub fn process_count(&self) -> usize {
         // SAFETY: Game keeps the native context live on its owner thread.
@@ -1136,6 +1128,7 @@ impl ProcessContext {
     }
     /// Suspend until the deadline and the next eligible activation.
     /// Poll this future only from the process that created it.
+    /// While it is pending, the scheduler does not poll any part of the task.
     pub fn wait(&self, duration: std::time::Duration) -> Wait {
         Wait {
             process: self.clone(),
@@ -1400,6 +1393,7 @@ fn signal_in(
 struct WaitState {
     token: Cell<u64>,
     cancel: Cell<u64>,
+    waker: RefCell<Option<Waker>>,
 }
 
 /// A checked wait on the current process's logical clock.
@@ -1415,7 +1409,7 @@ impl Future for Wait {
     type Output = Result<(), Error>;
     fn poll(
         mut self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
+        cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Self::Output> {
         use std::task::Poll;
         let current = &self.process.current;
@@ -1428,14 +1422,15 @@ impl Future for Wait {
                 self.finished = true;
                 return Poll::Ready(Ok(()));
             }
-            return Poll::Pending;
+        } else {
+            let ms = crate::timing::duration_ms(self.duration)?;
+            let mut token = 0;
+            // SAFETY: checked live context, output and native callback identity.
+            result(unsafe { sys::mv_process_wait_deferred(ctx, id, ms, &mut token) })?;
+            self.process.wait.token.set(token);
+            self.token = token;
         }
-        let ms = crate::timing::duration_ms(self.duration)?;
-        let mut token = 0;
-        // SAFETY: checked live context, output and native callback identity.
-        result(unsafe { sys::mv_process_wait_deferred(ctx, id, ms, &mut token) })?;
-        self.process.wait.token.set(token);
-        self.token = token;
+        self.process.wait.waker.replace(Some(cx.waker().clone()));
         Poll::Pending
     }
 }
@@ -1443,6 +1438,7 @@ impl Future for Wait {
 impl Drop for Wait {
     fn drop(&mut self) {
         if self.token != 0 && self.process.wait.token.get() == self.token {
+            self.process.wait.waker.take();
             let current = &self.process.current;
             // Dropping from the owner callback cancels immediately. If dropped
             // elsewhere, hand the token back to the next owner callback.
@@ -1461,13 +1457,18 @@ impl Drop for Wait {
 
 struct NativeTask {
     task: Task,
-    runtime: Rc<Runtime>,
     delta: Rc<Cell<f64>>,
     last_poll: Option<u64>,
     cadence: sys::MvCadence,
     fps: u32,
     first: bool,
     wait: Rc<WaitState>,
+}
+impl Drop for NativeTask {
+    fn drop(&mut self) {
+        self.wait.token.set(0);
+        self.wait.waker.take();
+    }
 }
 unsafe extern "C" fn step(ctx: *mut sys::MvContext, id: u64, user: *mut c_void) -> i32 {
     let outcome = contain(|| {
@@ -1500,9 +1501,17 @@ unsafe extern "C" fn step(ctx: *mut sys::MvContext, id: u64, user: *mut c_void) 
         }
         if ready == 1 {
             process.wait.token.set(0);
+            let waker = process.wait.waker.take();
+            if let Some(waker) = waker {
+                waker.wake();
+            }
         }
         process.task.poll_due(ready == 1, || {
-            let tick = process.runtime.tick.get();
+            let mut tick = 0;
+            // SAFETY: native callback supplies its live context and the output is valid.
+            if unsafe { sys::mv_game_ticks(ctx, &mut tick) } != sys::MV_OK {
+                return false;
+            }
             let delta = process
                 .last_poll
                 .replace(tick)
@@ -1557,7 +1566,6 @@ where
     let wait = Rc::new(WaitState::default());
     let task = Box::new(NativeTask {
         task: Task::empty(),
-        runtime: runtime.clone(),
         delta: delta.clone(),
         last_poll: None,
         cadence: sys::MvCadence::default(),
@@ -1692,6 +1700,24 @@ pub(crate) fn acquire(runtime: &Rc<Runtime>, id: u64) -> Result<Handle, Error> {
 #[cfg(test)]
 mod query_tests {
     use super::*;
+
+    #[test]
+    fn delta_uses_native_ticks_even_when_the_host_does_not_call_game_tick() -> Result<(), Error> {
+        let mut game = Game::new()?;
+        let samples = Rc::new(RefCell::new(Vec::new()));
+        let trace = samples.clone();
+        game.spawn(move |p| async move {
+            trace.borrow_mut().push((p.game_ticks()?, p.delta()));
+            p.frame().await;
+            trace.borrow_mut().push((p.game_ticks()?, p.delta()));
+            Ok(())
+        })?;
+        // SAFETY: this test owns the context and does not tick it recursively.
+        result(unsafe { sys::mv_process_tick(game.runtime.live()?) })?;
+        game.tick()?;
+        assert_eq!(&*samples.borrow(), &[(1, 0.0), (2, 1.0 / 60.0)]);
+        Ok(())
+    }
 
     #[test]
     fn copied_query_buffers_handle_empty_shrinking_and_growing_counts() {

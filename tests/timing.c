@@ -35,8 +35,32 @@ static MvStepResult step(MvContext *ctx, MvProcessId id, void *user)
     return MV_STEP_ERROR;
 }
 
+static void check_deadline_overflow(void)
+{
+    const double duration = 281470681808895.0;
+    MvContext *game = mv_process_context_create(65537000.0, 2);
+    assert(game);
+    MvTimer *timer = NULL;
+    assert(mv_timer_create(game, duration, &timer) == MV_OK);
+    assert(mv_timer_pause(game, timer) == MV_OK);
+    assert(mv_process_tick(game) == MV_OK);
+    assert(mv_timer_reset(game, timer, NULL) == MV_OVERFLOW);
+    assert(mv_timer_reset(game, timer, &duration) == MV_OVERFLOW);
+    assert(mv_timer_resume(game, timer) == MV_OVERFLOW);
+    double ms;
+    int flag;
+    assert(mv_timer_elapsed(game, timer, &ms) == MV_OK && ms == 0);
+    assert(mv_timer_remaining(game, timer, &ms) == MV_OK && ms == duration);
+    assert(mv_timer_paused(game, timer, &flag) == MV_OK && flag);
+    assert(mv_timer_finished(game, timer, &flag) == MV_OK && !flag);
+    assert(mv_timer_create(game, duration, &timer) == MV_OVERFLOW);
+    mv_timer_destroy(timer);
+    mv_context_destroy(game);
+}
+
 int main(void)
 {
+    check_deadline_overflow();
     MvContext *game = mv_process_context_create(2.5, 2);
     MvContext *other = mv_process_context_create(60, 2);
     assert(game && other);

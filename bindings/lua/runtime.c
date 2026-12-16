@@ -79,7 +79,7 @@ typedef struct {
     lua_Integer priority;
     ProcessState state;
     MvCadence cadence;
-    lua_Integer last_activation_tick;
+    uint64_t last_activation_tick;
     double delta;
     int first;
     int legacy_frame;
@@ -101,7 +101,6 @@ typedef struct {
     lua_Integer closing_id;
     lua_Integer next_process_id;
     lua_Integer next_type_id;
-    lua_Integer tick_number;
     lua_Integer next_text_id;
     uint32_t debug_override_mask, debug_override_enabled;
     int debug_override;
@@ -508,6 +507,9 @@ malvado_debug_snapshot(MalvadoProcessInfo *out, size_t capacity,
 {
     if (!engine.L || engine.in_tick || !total || !tick || (capacity && !out))
         return 0;
+    uint64_t game_ticks;
+    if (mv_game_ticks(engine.context, &game_ticks) != MV_OK || game_ticks > INT64_MAX)
+        return 0;
     sync_processes();
     size_t count = mv_process_count(engine.context);
     if (count > SIZE_MAX / sizeof(MvProcessInfo)) return 0;
@@ -526,7 +528,7 @@ malvado_debug_snapshot(MalvadoProcessInfo *out, size_t capacity,
         };
     }
     free(items);
-    *tick = engine.tick_number;
+    *tick = (int64_t)game_ticks;
     return 1;
 }
 
@@ -5964,9 +5966,12 @@ lua_process_step_protected(lua_State *L)
     lua_State *co = process->thread;
     int draw_resources_ref = process->draw_resources_ref;
     int first = process->first;
+    uint64_t tick;
+    if (mv_game_ticks(engine.context, &tick) != MV_OK)
+        return luaL_error(L, "game clock unavailable");
     process->delta = first ? 0 :
-        (engine.tick_number - process->last_activation_tick) / (double)LUA_SIMULATION_HZ;
-    process->last_activation_tick = engine.tick_number;
+        (tick - process->last_activation_tick) / (double)LUA_SIMULATION_HZ;
+    process->last_activation_tick = tick;
     process->first = 0;
     MvProcessRef reference = {engine.runtime_id, (MvProcessId)id};
     if (mv_process_draw_clear(engine.context, reference) != MV_OK)
@@ -6074,7 +6079,6 @@ tick(void)
     if (engine.window)
         mv_input_tick();
     engine.in_tick = 1;
-    engine.tick_number++;
     MvResult result = mv_process_tick(engine.context);
     invalidate_dead_handles(engine.L);
     maintain_audio(engine.L);
@@ -6833,7 +6837,7 @@ static int timer_reset(lua_State *L)
     MvTimer *timer = *timer_slot(L);
     double ms;
     const double *duration = NULL;
-    if (lua_gettop(L) == 2) {
+    if (!lua_isnoneornil(L, 2)) {
         ms = timing_duration(L, 2);
         duration = &ms;
     }

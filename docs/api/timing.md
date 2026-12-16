@@ -69,7 +69,7 @@ A timer starts immediately. Zero duration is already finished. Elapsed and
 remaining time are in milliseconds, clamped to the configured duration and
 zero respectively. Queries do not consume progress; use `finished()` to test
 expiration independently of display rounding. Reset restarts the timer and
-clears pause. Omit the duration to reuse the current value. An invalid reset
+clears pause. Omit the duration or pass `nil` to reuse it. An invalid reset
 leaves the timer unchanged. Pause and resume are idempotent and preserve the
 elapsed time. A finished timer does not pause or restart until reset. Mutations
 return no value in Lua.
@@ -95,11 +95,90 @@ stack: store the next state, call `mv_process_wait(ctx, id, ms)`, then return
 release timers with `mv_timer_destroy`, even after context shutdown; other
 operations require a live context with the original identity.
 
+In this C callback, the wait suspends the process until the next eligible
+tick after 50 ms. The timer lets the process count each activation while
+another 50 ms passes. The host calls `mv_process_tick` to advance both.
+
+```c
+#include <malvado/process.h>
+#include <malvado/timing.h>
+
+typedef struct { int phase, polls; MvTimer *timer; } Timing;
+
+static MvStepResult timing_step(MvContext *ctx, MvProcessId id, void *user)
+{
+    Timing *state = user;
+    if (state->phase == 0) {
+        state->phase = 1;
+        return mv_process_wait(ctx, id, 50) == MV_OK ? MV_STEP_YIELD : MV_STEP_ERROR;
+    }
+    if (!state->timer && mv_timer_create(ctx, 50, &state->timer) != MV_OK)
+        return MV_STEP_ERROR;
+    int finished;
+    if (mv_timer_finished(ctx, state->timer, &finished) != MV_OK)
+        return MV_STEP_ERROR;
+    if (finished) return MV_STEP_DONE;
+    ++state->polls;
+    return MV_STEP_YIELD;
+}
+
+int main(void)
+{
+    MvContext *game = mv_process_context_create(60, 5);
+    if (!game) return 1;
+
+    Timing state = {0};
+    MvProcessId id;
+    MvResult result = mv_process_spawn(game, 0, 0, timing_step, NULL, &state, &id);
+    for (int i = 0; i < 7 && result == MV_OK; ++i)
+        result = mv_process_tick(game);
+    int ok = result == MV_OK && state.polls == 3 && mv_process_count(game) == 0;
+    mv_context_destroy(game);
+    mv_timer_destroy(state.timer);
+    return ok ? 0 : 1;
+}
+```
+
+Link this program with `Malvado::process` from the C SDK. The host owns the
+timer and can release it after the game closes.
+
 Rust provides `game_ticks()`, `game_time_ms()` and `timer(Duration)` on both
 `Game` and `ProcessContext`, and `malvado::time_ms()` without a game.
 Use `process.wait(Duration::from_secs(2)).await?` in the owning process. Only
-one wait can be pending per process; dropping it cancels that wait. Timers are
+one wait can be pending per process. While it is pending, the scheduler does
+not poll any part of the task. This also delays unrelated wakes and sibling
+futures. Use a timer with `frame().await` if the task must keep running.
+Dropping a wait cancels it. Timers are
 not cloneable, but can be shared explicitly with `Rc<RefCell<Timer>>`. Timer
 operations after shutdown return `Error::Closed`. Rust accepts up to 2^53
 nanoseconds per duration, about 104 days. Conversion rounds up when the
 requested duration is between two representable millisecond values.
+
+This Rust program uses the same wait and countdown at 60 Hz. The host
+executes seven ticks: the process starts on tick one and finishes on tick seven.
+
+```rust
+use malvado::{Error, Game};
+use std::time::Duration;
+
+fn main() -> Result<(), Error> {
+    let mut game = Game::new()?;
+    game.spawn(|process| async move {
+        let duration = Duration::from_millis(50);
+        process.wait(duration).await?;
+        let timer = process.timer(duration)?;
+        let mut polls = 0;
+        while !timer.finished()? {
+            polls += 1;
+            process.frame().await;
+        }
+        assert_eq!(polls, 3);
+        Ok(())
+    })?;
+    for _ in 0..7 {
+        game.tick()?;
+    }
+    assert_eq!(game.process_count(), 0);
+    Ok(())
+}
+```
