@@ -1,5 +1,7 @@
 # Asset format extensions
 
+The [persistence roadmap](../persistence.md) discusses read-only mounts and keeps them separate from writable save data.
+
 Status: future proposal.
 
 Use editable PNG and JSON assets. The current [image contract](../../api/images.md)

@@ -18,6 +18,27 @@
 ---@return table|string|number|boolean|nil
 function asset_read(path, format) end
 
+---@return string
+function storage_dir() end
+---@param path string
+---@return string?
+function storage_read(path) end
+---@param path string
+---@param bytes string
+function storage_write(path, bytes) end
+---@param path string
+---@return boolean
+function storage_exists(path) end
+---@param path string
+---@return boolean
+function storage_delete(path) end
+---@param path? string
+---@return MvStorageEntries?
+function storage_list(path) end
+---@param path string
+---@return boolean
+function storage_mkdir(path) end
+
 ---@param a number
 ---@param b number
 ---@param amount number

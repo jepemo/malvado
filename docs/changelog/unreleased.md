@@ -1,5 +1,12 @@
 # Unreleased
 
+- C, Lua and Rust add persistent file storage for scores, settings, and other
+  game data. Set a stable `app_id`; a trusted host can override the directory.
+  Writes replace files atomically. See
+  [persistent storage](../api/storage.md) and its [roadmap](../roadmap/persistence.md).
+  An unavailable implicit default does not prevent game startup. Rust windowed
+  games can pass startup options before opening a window.
+
 - C, Lua and Rust games can read the executed game clock, suspend a process
   for a logical duration, and use one-shot countdowns for cooldowns and timed
   challenges. Lua can reset a timer with `nil` to reuse its duration. See

@@ -89,6 +89,11 @@ install(TARGETS malvado_process_core EXPORT MalvadoTargets ARCHIVE DESTINATION $
 add_library(malvado_core STATIC $<TARGET_OBJECTS:malvado_process_objects>
   $<TARGET_OBJECTS:malvado_process_graphics_objects> src/core/indexed_image.c
   $<TARGET_OBJECTS:malvado_presentation_objects> src/core/context_process.c src/core/file_io.c src/core/asset_read.c)
+if(WIN32)
+  target_sources(malvado_core PRIVATE src/core/storage_common.c src/core/storage_windows.c)
+else()
+  target_sources(malvado_core PRIVATE src/core/storage_common.c src/core/storage.c)
+endif()
 set_property(TARGET malvado_core PROPERTY INTERFACE_MALVADO_COMPOSITION standard)
 set_property(TARGET malvado_core APPEND PROPERTY COMPATIBLE_INTERFACE_STRING MALVADO_COMPOSITION)
 add_library(malvado_process_graphics STATIC $<TARGET_OBJECTS:malvado_process_graphics_objects>)
@@ -113,7 +118,7 @@ if(UNIX)
   target_link_libraries(malvado_process_core PUBLIC m)
   target_link_libraries(malvado_process_graphics PUBLIC m)
 elseif(WIN32)
-  target_link_libraries(malvado_core PUBLIC bcrypt)
+  target_link_libraries(malvado_core PUBLIC bcrypt shell32 ole32 uuid)
   target_link_libraries(malvado_process_core PUBLIC bcrypt)
 endif()
 set_target_properties(malvado_core PROPERTIES EXPORT_NAME core)
@@ -469,6 +474,22 @@ target_link_libraries(version-test PRIVATE malvado_core)
 target_compile_definitions(version-test PRIVATE MALVADO_VERSION_STRING="${MALVADO_VERSION_STRING}")
 add_test(NAME c_version COMMAND version-test)
 set_tests_properties(c_version PROPERTIES TIMEOUT 15)
+if(WIN32)
+  add_executable(storage-test tests/storage_windows.c)
+else()
+  add_executable(storage-test tests/storage.c)
+  add_library(storage-fault-object OBJECT src/core/storage.c)
+  target_include_directories(storage-fault-object PRIVATE src/include src/core)
+  target_compile_definitions(storage-fault-object PRIVATE write=storage_test_write
+    close=storage_test_close fsync=storage_test_fsync renameat=storage_test_renameat)
+  add_executable(storage-fault-test tests/storage_fault.c $<TARGET_OBJECTS:storage-fault-object>)
+  target_link_libraries(storage-fault-test PRIVATE malvado_core)
+  add_test(NAME storage_faults COMMAND storage-fault-test)
+  set_tests_properties(storage_faults PROPERTIES TIMEOUT 20)
+endif()
+target_link_libraries(storage-test PRIVATE malvado_core)
+add_test(NAME storage COMMAND storage-test)
+set_tests_properties(storage PROPERTIES TIMEOUT 30)
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
   add_test(NAME documentation_links COMMAND ${Python3_EXECUTABLE}
@@ -1081,6 +1102,42 @@ endif()
 add_test(NAME lua_colors COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/colors.lua)
 set_tests_properties(lua_colors PROPERTIES TIMEOUT 15)
 add_test(NAME lua_start_options COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/start_options.lua)
+add_test(NAME lua_storage COMMAND malvado-run --headless
+  "--storage-dir=${CMAKE_CURRENT_BINARY_DIR}/storage-test-root"
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage.lua)
+add_test(NAME lua_storage_unavailable COMMAND malvado-run --headless
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_unavailable.lua)
+add_test(NAME lua_storage_fallback_id COMMAND malvado-run --headless
+  "--project-startup=v1;i=6d7667616d652e66616c6c6261636b"
+  "--storage-dir=${CMAKE_CURRENT_BINARY_DIR}/storage-fallback-root"
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_fallback.lua)
+add_test(NAME lua_storage_legacy_id COMMAND malvado-run --headless
+  "--project-startup=v1;i=4c65676163792e4944"
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_unavailable.lua)
+add_test(NAME lua_storage_invalid_app_id COMMAND malvado-run --headless
+  "--project-startup=v1;s=496e76616c6964"
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_unavailable.lua)
+set_tests_properties(lua_storage_invalid_app_id PROPERTIES WILL_FAIL TRUE)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME lua_storage_implicit_missing_root COMMAND malvado-run --headless
+    "--project-startup=v1;i=6f72672e6d616e6966657374"
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_no_root.lua)
+  set_tests_properties(lua_storage_implicit_missing_root PROPERTIES
+    ENVIRONMENT "HOME=;XDG_DATA_HOME=" TIMEOUT 15)
+  add_test(NAME lua_storage_lua_id_precedence COMMAND malvado-run --headless
+    "--project-startup=v1;i=6f72672e6d616e6966657374"
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_lua_id_precedence.lua)
+  set_tests_properties(lua_storage_lua_id_precedence PROPERTIES
+    ENVIRONMENT "HOME=${CMAKE_CURRENT_BINARY_DIR};XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/storage-xdg"
+    TIMEOUT 15)
+  add_test(NAME lua_storage_host_override_missing_root COMMAND malvado-run --headless
+    "--project-startup=v1;i=6f72672e6d616e6966657374"
+    "--storage-dir=${CMAKE_CURRENT_BINARY_DIR}/storage-host-override"
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_host_override.lua)
+  set_tests_properties(lua_storage_host_override_missing_root PROPERTIES
+    ENVIRONMENT "HOME=;XDG_DATA_HOME=;MALVADO_TEST_STORAGE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/storage-host-override"
+    TIMEOUT 15)
+endif()
 set_tests_properties(lua_start_options PROPERTIES TIMEOUT 15
   ENVIRONMENT "MALVADO_TEST_ANDROID=$<BOOL:${ANDROID}>")
 add_test(NAME lua_startup_debug_declared COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_debug_declared.lua)

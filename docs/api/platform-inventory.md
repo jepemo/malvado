@@ -1,6 +1,6 @@
 # Graphics and platform API inventory
 
-This map covers the delivered window, drawing, image, font, fade, and platform
+This map covers the delivered window, drawing, image, font, fade, storage, and platform
 clock APIs. Input and audio are mapped separately in the [input](input-inventory.md)
 and [audio](audio-inventory.md) inventories. The [drawing](drawing.md),
 [images](images.md), [Lua process](lua-processes.md), and [C](c-contract.md)
@@ -68,3 +68,4 @@ processes and resources before closing the window. Back does not force process
 termination. Other input events still pass to the raylib handler. The handler
 is restored when the window closes. No new public key or lifecycle API is added.
 See [Android verification](../development/android.md) for emulator evidence and limits.
+Persistent files use the separate [storage API](storage.md).

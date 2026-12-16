@@ -11,9 +11,21 @@ impl Game {
     /// Create a game and its window on the application main thread.
     /// Dimensions must be positive and fit the native signed size.
     pub fn windowed(width: u32, height: u32, title: &str) -> Result<Self, Error> {
+        Self::windowed_with_options(width, height, title, crate::GameOptions::default())
+    }
+
+    /// Create a game with startup options and its window on the application
+    /// main thread. Options configure the game context before the window opens.
+    /// Dimensions must be positive and fit the native signed size.
+    pub fn windowed_with_options(
+        width: u32,
+        height: u32,
+        title: &str,
+        options: crate::GameOptions,
+    ) -> Result<Self, Error> {
         let width = i32::try_from(width).map_err(|_| Error::InvalidArgument)?;
         let height = i32::try_from(height).map_err(|_| Error::InvalidArgument)?;
-        let mut game = Self::new()?;
+        let mut game = Self::with_options(options)?;
         game.attach_window(Window::open(width, height, title)?);
         Ok(game)
     }

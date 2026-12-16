@@ -109,6 +109,7 @@
 
 ---Options for `start()`.
 ---@class MvStartOptions
+---@field app_id? string Stable portable identity for persistent storage.
 ---@field width integer? Initial window width in logical pixels. Default 800.
 ---@field height integer? Initial window height in logical pixels. Default 600.
 ---@field title string? Window title. Default "Malvado".

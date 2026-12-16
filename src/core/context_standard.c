@@ -18,6 +18,7 @@
 #include "draw_service.h"
 #include "game_path.h"
 #include "text_service.h"
+#include "malvado/storage.h"
 #include <stdlib.h>
 
 typedef struct {
@@ -121,6 +122,12 @@ static const MvModule presentation_module = {
     .stop = stop_presentation,
 };
 
+static void
+destroy_context_storage(MvStorage *storage)
+{
+    mv_storage_destroy(storage);
+}
+
 MvContext *
 mv_context_create_with_game_dir(double ticks_per_second, unsigned max_steps, const char *directory)
 {
@@ -132,9 +139,49 @@ MvContext *
 mv_context_create_with_game_dir_and_info(double ticks_per_second,
     unsigned max_steps, const char *directory, const MvGameInfo *game_info)
 {
+    return mv_context_create_with_storage(ticks_per_second, max_steps,
+        directory, game_info, NULL, NULL);
+}
+
+MvContext *
+mv_context_create_with_storage(double ticks_per_second, unsigned max_steps,
+    const char *directory, const MvGameInfo *game_info,
+    const MvStorageConfig *config, MvStorageStatus *storage_status)
+{
+    if (storage_status) *storage_status = MV_STORAGE_UNCONFIGURED;
+    const char *app_id = config ? config->app_id : (game_info ? game_info->id : NULL);
+    if (config && mv_storage_validate_app_id(app_id) != MV_STORAGE_OK) {
+        if (storage_status) *storage_status = MV_STORAGE_INVALID_IDENTITY;
+        return NULL;
+    }
+    int fallback_id_valid = !config && app_id &&
+        mv_storage_validate_app_id(app_id) == MV_STORAGE_OK;
     static const MvModule *const plan[] = {&malvado_graphics_module, &presentation_module};
-    return malvado_composed_context_create_with_game_info(ticks_per_second,
+    MvContext *ctx = malvado_composed_context_create_with_game_info(ticks_per_second,
         max_steps, directory, game_info, plan, 2);
+    if (!ctx) return NULL;
+    if (!config && !fallback_id_valid) return ctx;
+    MvStorageConfig resolved = config ? *config : (MvStorageConfig){.app_id = app_id};
+#if defined(__ANDROID__)
+    /* This private value is installed only by the NativeActivity launcher
+     * around game startup, then restored before the launcher returns. */
+    if (!resolved.android_internal_base) {
+        const char *internal_base = getenv("MALVADO_ANDROID_INTERNAL_DATA_PATH");
+        if (internal_base && *internal_base) resolved.android_internal_base = internal_base;
+    }
+#endif
+    MvStorage *storage = NULL;
+    MvStorageStatus status = mv_storage_create(&resolved, &storage);
+    if (storage_status) *storage_status = status;
+    if (status != MV_STORAGE_OK) {
+        /* A project ID only provides a default. Games that do not use storage
+         * must still start when the platform has no usable data root. */
+        if (!config) return ctx;
+        mv_context_destroy(ctx);
+        return NULL;
+    }
+    malvado_context_set_storage(ctx, storage, destroy_context_storage);
+    return ctx;
 }
 
 MvContext *

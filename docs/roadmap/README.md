@@ -14,7 +14,7 @@ not have a proposal document yet.
 | [Research](research/) | [Research index and template](research/README.md), [BennuGD](research/bennugd.md), [Halley](research/halley.md), [Crown](research/crown.md), [Bevy](research/bevy.md), [Modular experiments](research/modular-architecture-experiments.md), [Physics libraries](research/physics-libraries.md), [API candidates](research/api-candidates.md) | Evidence and candidate review, not delivery commitments. API candidates coordinate #31–39, #43, #46; physics work #36/#38. |
 | [Graphics](graphics/) | [Visual effects](graphics/visual-effects.md), [Graphics modes](graphics/graphics-modes.md), [Dynamic palettes](dynamic-palettes.md) | V1 visual properties are delivered and documented; V2–V6 and palette stages are proposals. #35 remains open and coordinates graphics candidates. |
 | [Gameplay](gameplay/) | [Physics](gameplay/physics.md), [Spatial attachments](gameplay/spatial-attachments.md), [Input](gameplay/input.md), [Audio](gameplay/audio.md), [Timelines](gameplay/timelines.md), [Localization](gameplay/localization.md), [Observers](gameplay/observers.md) | Proposals; #36/#38 coordinate physics and attachments; #42 input, #40 audio and #41 timing remain pending. The 2D math/movement subset is documented in [gameplay math](../api/gameplay-math.md); this does not promote physics, pathfinding or collision response. |
-| [Assets](assets/) | [Asset formats](assets/asset-formats.md), [Scenes and prefabs](assets/scenes-and-prefabs.md), [Dynamic palettes](dynamic-palettes.md) | Proposals; #39, #44, #45 coordinate persistence, archives, dynamic libraries, and video. |
+| [Assets](assets/) | [Asset formats](assets/asset-formats.md), [Scenes and prefabs](assets/scenes-and-prefabs.md), [Dynamic palettes](dynamic-palettes.md) | Proposals; #39 persistence (see [phased roadmap](persistence.md)), #44 dynamic libraries, and #45 video. |
 | [Tools](tools/) | [External tool integration](tools/external-tool-integration.md), [GUI](tools/gui.md), [Live editing](tools/live-editing.md), [Runtime protocol](tools/runtime-protocol.md), [Diagnostics](tools/diagnostics.md), [Project tools](tools/project-tools.md) | #47 logging and statistics; #98 visual debug overlay; #85 live editing; #93/#55/#54 project tools, including proposed future run-option precedence. |
 | [Timing](timing.md) | Periodic timers, clock domains, simulation control, synchronization and timelines | #41 covers the T1 API and the T2–T5 proposals. |
 
@@ -31,7 +31,7 @@ Current shipped counters and logging are in the [diagnostics API guide](../api/d
 | LuaJIT evaluation | Measure a possible alternate Lua runtime | Research only; scheduler, coroutine cleanup, ABI, memory and game workloads. |
 | [External Lua module and LuaRocks](../development/distribution.md#optional-external-lua-module) | Use Malvado from an existing Lua interpreter | Proposal; loadable C binding, Lua ABI checks and tested rockspec. |
 
-Other pending coordination includes #39 persistence, #40 advanced audio,
+Other pending coordination includes #39 persistence ([D1 status and D2–D5 proposals](persistence.md)), #40 advanced audio,
 #43 [dynamic palettes](dynamic-palettes.md), and #46 networking. Do not treat an issue reference as
 evidence that a topic is implemented or documented here. Historical issue
 references are retained in the mapping below for traceability.

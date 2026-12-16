@@ -16,6 +16,7 @@
 #define MALVADO_CONTEXT_INTERNAL_H
 #include "malvado/malvado.h"
 #include "game_info_text.h"
+typedef struct MvStorage MvStorage;
 
 #ifndef MALVADO_GAME_INFO_PACKET_MAX
 #define MALVADO_GAME_INFO_PACKET_MAX 16384u
@@ -62,6 +63,8 @@ MvContext *malvado_context_create(double ticks_per_second, unsigned max_steps,
 MvContext *malvado_context_create_with_game_info(double ticks_per_second, unsigned max_steps,
     const char *directory, const MvGameInfo *game_info,
     const MvContextLifecycle *lifecycle, MvContextComposition *composition);
+void malvado_context_set_storage(MvContext *ctx, MvStorage *storage,
+    void (*destroy)(MvStorage *));
 int malvado_game_info_from_environment(MvGameInfo *info, char **storage);
 MvContextComposition *malvado_context_composition(MvContext *ctx);
 double malvado_context_rate(const MvContext *ctx);

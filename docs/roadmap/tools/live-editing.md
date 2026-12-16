@@ -1,5 +1,7 @@
 # malvado-gui live editing, scenes and reload
 
+Authored scenes and [player save data](../persistence.md) have separate lifecycles and formats.
+
 For provisional collision inspection and query recording, see
 [advanced collision C5](../advanced-collision.md#c5-spatial-acceleration-and-inspection).
 

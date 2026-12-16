@@ -14,6 +14,7 @@
  */
 
 #include "malvado/text.h"
+#include "malvado/storage.h"
 #include "platform/render_internal.h"
 #include "platform/presentation_internal.h"
 #include "platform/log_internal.h"
@@ -88,6 +89,8 @@ typedef struct {
 typedef struct {
     lua_State *L;
     MvContext *context;
+    MvStorage *storage_override;
+    int storage_used;
     MvRuntimeId runtime_id;
     Process *items;
     size_t count, capacity;
@@ -127,6 +130,7 @@ static int startup_has_window_mode;
 static MvWindowMode startup_cli_window_mode = MV_WINDOW_MODE_WINDOWED;
 static int startup_has_cli_window_mode;
 static char *startup_title, *startup_name, *startup_assets;
+static char *startup_storage_id, *startup_storage_directory;
 static void check_arity(lua_State *L, int minimum, int maximum, const char *signature);
 
 static void
@@ -135,7 +139,10 @@ clear_startup_manifest(void)
     free(startup_title);
     free(startup_name);
     free(startup_assets);
+    free(startup_storage_id);
+    free(startup_storage_directory);
     startup_title = startup_name = startup_assets = NULL;
+    startup_storage_id = startup_storage_directory = NULL;
     startup_width = startup_height = startup_fps = 0;
     startup_has_width = startup_has_height = startup_has_fps = 0;
     startup_game_resolution = (MvGameResolution){0};
@@ -3861,6 +3868,157 @@ asset_read(lua_State *L)
     return malvado_asset_read(L, engine.context);
 }
 
+static MvStorage *
+check_storage(lua_State *L)
+{
+    MvStorage *storage = engine.storage_override ? engine.storage_override : mv_context_storage(engine.context);
+    if (!storage) luaL_error(L, "persistent storage is unavailable (configure a portable app_id at startup)");
+    engine.storage_used = 1;
+    return storage;
+}
+
+typedef struct { void *value; size_t count; int list; } LuaStorageGuard;
+
+static int
+storage_guard_gc(lua_State *L)
+{
+    LuaStorageGuard *guard = luaL_checkudata(L, 1, "malvado.storage_guard");
+    if (guard->value) {
+        if (guard->list) mv_storage_list_free(guard->value, guard->count);
+        else mv_storage_free(guard->value);
+        guard->value = NULL;
+    }
+    return 0;
+}
+
+static LuaStorageGuard *
+new_storage_guard(lua_State *L, int list)
+{
+    if (luaL_newmetatable(L, "malvado.storage_guard")) {
+        lua_pushcfunction(L, storage_guard_gc);
+        lua_setfield(L, -2, "__gc");
+    }
+    lua_pop(L, 1);
+    LuaStorageGuard *guard = lua_newuserdatauv(L, sizeof(*guard), 0);
+    *guard = (LuaStorageGuard){NULL, 0, list};
+    luaL_setmetatable(L, "malvado.storage_guard");
+    return guard;
+}
+
+static const char *
+check_storage_path(lua_State *L, int index)
+{
+    luaL_checktype(L, index, LUA_TSTRING);
+    size_t length;
+    const char *path = lua_tolstring(L, index, &length);
+    if (memchr(path, '\0', length)) luaL_argerror(L, index, "storage path contains a zero byte");
+    return path;
+}
+
+static int
+storage_dir(lua_State *L)
+{
+    check_arity(L, 0, 0, "storage_dir()");
+    LuaStorageGuard *guard = new_storage_guard(L, 0);
+    char *directory = NULL;
+    MvStorageStatus status = mv_storage_dir(check_storage(L), &directory);
+    if (status != MV_STORAGE_OK) { lua_pop(L, 1); return luaL_error(L, "storage_dir: %s", mv_storage_status_message(status)); }
+    guard->value = directory;
+    lua_pushstring(L, directory);
+    mv_storage_free(directory);
+    guard->value = NULL;
+    lua_remove(L, -2);
+    return 1;
+}
+
+static int
+storage_read(lua_State *L)
+{
+    check_arity(L, 1, 1, "storage_read(path)");
+    const char *path = check_storage_path(L, 1);
+    LuaStorageGuard *guard = new_storage_guard(L, 0);
+    uint8_t *bytes = NULL; size_t length = 0;
+    MvStorageStatus status = mv_storage_read(check_storage(L), path, &bytes, &length);
+    guard->value = bytes;
+    if (status == MV_STORAGE_MISSING) { lua_pop(L, 1); lua_pushnil(L); return 1; }
+    if (status != MV_STORAGE_OK) { lua_pop(L, 1); return luaL_error(L, "storage_read: %s", mv_storage_status_message(status)); }
+    lua_pushlstring(L, (const char *)bytes, length);
+    mv_storage_free(bytes);
+    guard->value = NULL;
+    lua_remove(L, -2);
+    return 1;
+}
+
+static int
+storage_write(lua_State *L)
+{
+    check_arity(L, 2, 2, "storage_write(path, bytes)");
+    const char *path = check_storage_path(L, 1);
+    luaL_checktype(L, 2, LUA_TSTRING);
+    size_t length; const char *bytes = lua_tolstring(L, 2, &length);
+    MvStorageStatus status = mv_storage_write(check_storage(L), path, bytes, length);
+    if (status != MV_STORAGE_OK) return luaL_error(L, "storage_write: %s", mv_storage_status_message(status));
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int
+storage_exists(lua_State *L)
+{
+    check_arity(L, 1, 1, "storage_exists(path)");
+    int exists = 0;
+    MvStorageStatus status = mv_storage_exists(check_storage(L), check_storage_path(L, 1), &exists);
+    if (status == MV_STORAGE_MISSING) exists = 0;
+    else if (status != MV_STORAGE_OK) return luaL_error(L, "storage_exists: %s", mv_storage_status_message(status));
+    lua_pushboolean(L, exists);
+    return 1;
+}
+
+static int
+storage_delete(lua_State *L)
+{
+    check_arity(L, 1, 1, "storage_delete(path)");
+    MvStorageStatus status = mv_storage_delete(check_storage(L), check_storage_path(L, 1));
+    if (status != MV_STORAGE_OK && status != MV_STORAGE_MISSING)
+        return luaL_error(L, "storage_delete: %s", mv_storage_status_message(status));
+    lua_pushboolean(L, status == MV_STORAGE_OK);
+    return 1;
+}
+
+static int
+storage_mkdir(lua_State *L)
+{
+    check_arity(L, 1, 1, "storage_mkdir(path)");
+    MvStorageStatus status = mv_storage_mkdir(check_storage(L), check_storage_path(L, 1));
+    if (status != MV_STORAGE_OK) return luaL_error(L, "storage_mkdir: %s", mv_storage_status_message(status));
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int
+storage_list(lua_State *L)
+{
+    check_arity(L, 0, 1, "storage_list(path?)");
+    const char *path = lua_isnoneornil(L, 1) ? NULL : check_storage_path(L, 1);
+    LuaStorageGuard *guard = new_storage_guard(L, 1);
+    MvStorageEntry *entries = NULL; size_t count = 0;
+    MvStorageStatus status = mv_storage_list(check_storage(L), path, &entries, &count);
+    guard->value = entries; guard->count = count;
+    if (status == MV_STORAGE_MISSING) { lua_pop(L, 1); lua_pushnil(L); return 1; }
+    if (status != MV_STORAGE_OK) { lua_pop(L, 1); return luaL_error(L, "storage_list: %s", mv_storage_status_message(status)); }
+    lua_createtable(L, (int)count, 0);
+    for (size_t i = 0; i < count; ++i) {
+        lua_createtable(L, 0, 2);
+        lua_pushstring(L, entries[i].name); lua_setfield(L, -2, "name");
+        lua_pushstring(L, entries[i].kind == MV_STORAGE_KIND_DIRECTORY ? "directory" : "file"); lua_setfield(L, -2, "kind");
+        lua_rawseti(L, -2, (lua_Integer)i + 1);
+    }
+    mv_storage_list_free(entries, count);
+    guard->value = NULL;
+    lua_remove(L, -2);
+    return 1;
+}
+
 static int
 sound_gc(lua_State *L)
 {
@@ -6492,6 +6650,11 @@ validate_start_options(lua_State *L, int index, int allow_init)
             const char *title = lua_tolstring(L, -1, &title_length);
             if (strlen(title) != title_length)
                 luaL_error(L, "game title contains a zero byte");
+        } else if (strcmp(key, "app_id") == 0) {
+            size_t id_length;
+            const char *id = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &id_length) : NULL;
+            if (!id || strlen(id) != id_length || mv_storage_validate_app_id(id) != MV_STORAGE_OK)
+                luaL_error(L, "app_id must be a portable application identity");
         } else if (strcmp(key, "window_mode") == 0) {
             (void)check_window_mode(L, -1);
         } else if (strcmp(key, "game_width") == 0 || strcmp(key, "game_height") == 0) {
@@ -6607,6 +6770,21 @@ start(lua_State *L)
         engine.debug_override = 0;
         if (result != MV_OK) return luaL_error(L, "startup debug override failed (%d)", result);
     }
+    if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "app_id");
+        if (!lua_isnil(L, -1)) {
+            if (engine.storage_used)
+                return luaL_error(L, "configure app_id before accessing storage");
+            MvStorageConfig config = {.app_id = lua_tostring(L, -1), .directory = startup_storage_directory};
+#ifdef __ANDROID__
+            config.android_internal_base = getenv("MALVADO_ANDROID_INTERNAL_DATA_PATH");
+#endif
+            MvStorageStatus result = mv_storage_create(&config, &engine.storage_override);
+            if (result != MV_STORAGE_OK)
+                return luaL_error(L, "app_id storage configuration: %s", mv_storage_status_message(result));
+        }
+        lua_pop(L, 1);
+    }
     engine.started = 1;
     engine.width = w;
     engine.height = h;
@@ -6709,7 +6887,7 @@ start_declared_game(lua_State *L)
         lua_pushcfunction(L, empty_initializer);
     }
     lua_newtable(L);
-    const char *options[] = {"width", "height", "title", "fps", "debug", "window_mode",
+    const char *options[] = {"width", "height", "title", "fps", "debug", "window_mode", "app_id",
                              "game_width", "game_height", "scale_mode"};
     if (startup_has_width) { lua_pushinteger(L, startup_width); lua_setfield(L, -2, "width"); }
     if (startup_has_height) { lua_pushinteger(L, startup_height); lua_setfield(L, -2, "height"); }
@@ -7105,6 +7283,8 @@ static const char *const global_names[] = {
     "set_assets_dir",
     "get_assets_dir",
     "asset_read",
+    "storage_dir", "storage_read", "storage_write", "storage_exists",
+    "storage_delete", "storage_list", "storage_mkdir",
     "load_asset",
     "load_image",
     "load_indexed_image",
@@ -8791,6 +8971,10 @@ open_module(lua_State *L)
         {"set_assets_dir", set_assets_dir},
         {"get_assets_dir", get_assets_dir},
         {"asset_read", asset_read},
+        {"storage_dir", storage_dir}, {"storage_read", storage_read},
+        {"storage_write", storage_write}, {"storage_exists", storage_exists},
+        {"storage_delete", storage_delete}, {"storage_list", storage_list},
+        {"storage_mkdir", storage_mkdir},
         {"load_asset", load_asset},
         {"load_image", load_image},
         {"load_indexed_image", load_indexed_image},
@@ -9291,6 +9475,14 @@ open_module(lua_State *L)
     };
     luaL_setfuncs(L, time_functions, 0);
     lua_setfield(L, -2, "time");
+    lua_newtable(L);
+    static const luaL_Reg storage_functions[] = {
+        {"dir", storage_dir}, {"read", storage_read}, {"write", storage_write},
+        {"exists", storage_exists}, {"delete", storage_delete}, {"list", storage_list},
+        {"mkdir", storage_mkdir}, {NULL, NULL}
+    };
+    luaL_setfuncs(L, storage_functions, 0);
+    lua_setfield(L, -2, "storage");
     static const char *const math_names[] = {"lerp", "inverse_lerp", "clamp", "wrap", "remap",
         "approach", "normalize_angle", "lerp_angle", "angle_difference", "angle_towards", "displacement"};
     lua_newtable(L);
@@ -9595,6 +9787,17 @@ startup_game_info(const char *packet, MvGameInfo *info, char **storage)
                 free(copy); goto fail;
             }
             seen |= 1u << index;
+        } else if (strcmp(field, "s") == 0 || strcmp(field, "r") == 0) {
+            char **target = field[0] == 's' ? &startup_storage_id : &startup_storage_directory;
+            unsigned bit = field[0] == 's' ? 3u : 4u;
+            if (seen & (1u << bit) || !startup_hex(equals, target)) {
+                free(copy); goto fail;
+            }
+            seen |= 1u << bit;
+            if ((field[0] == 's' && mv_storage_validate_app_id(*target) != MV_STORAGE_OK) ||
+                (field[0] == 'r' && ((*target)[0] != '/' || strlen(*target) > 1024))) {
+                free(copy); goto fail;
+            }
         }
         if (!next) break;
         if (!*next) { free(copy); goto fail; }
@@ -9651,7 +9854,8 @@ parse_startup_packet(const char *packet, MvContext *context)
             strcmp(field, "v") == 0 ? 4 : strcmp(field, "i") == 0 ? 5 :
             strcmp(field, "m") == 0 ? 6 : strcmp(field, "f") == 0 ? 7 :
             strcmp(field, "a") == 0 ? 8 : strcmp(field, "d") == 0 ? 9 :
-            strcmp(field, "q") == 0 ? 10 : 11;
+            strcmp(field, "q") == 0 ? 10 : strcmp(field, "s") == 0 ? 12 :
+            strcmp(field, "r") == 0 ? 13 : 11;
         if (bit == 11 || (seen & (1u << bit))) { free(copy); return 0; }
         seen |= 1u << bit;
         char *end = NULL;
@@ -9665,6 +9869,9 @@ parse_startup_packet(const char *packet, MvContext *context)
             startup_fps = (int)parsed; startup_has_fps = 1;
         } else if (strcmp(field, "v") == 0 || strcmp(field, "i") == 0) {
             /* Already validated and copied into the context before startup. */
+        } else if (strcmp(field, "s") == 0 || strcmp(field, "r") == 0) {
+            /* Storage identity and optional host directory were validated
+             * before context/platform initialization. */
         } else if (strcmp(field, "t") == 0 || strcmp(field, "n") == 0 || strcmp(field, "a") == 0) {
             char *decoded = NULL;
             if (!startup_hex(value, &decoded)) { free(copy); return 0; }
@@ -9737,6 +9944,7 @@ malvado_run(int argc, char **argv)
            strncmp(argv[index], "--authoring-log-level=", 22) == 0 ||
            strncmp(argv[index], "--authoring-window-mode=", 24) == 0 ||
            strncmp(argv[index], "--project-root=", 15) == 0 ||
+           strncmp(argv[index], "--storage-dir=", 14) == 0 ||
            strncmp(argv[index], "--project-startup=", 18) == 0)) {
         if (strcmp(argv[index], "--headless") == 0) {
             if (engine.headless) return 2;
@@ -9760,6 +9968,20 @@ malvado_run(int argc, char **argv)
         } else if (strncmp(argv[index], "--project-root=", 15) == 0) {
             if (project_root || !argv[index][15]) return 2;
             project_root = argv[index] + 15;
+        } else if (strncmp(argv[index], "--storage-dir=", 14) == 0) {
+            const char *path = argv[index] + 14;
+            size_t length = strlen(path);
+#ifdef _WIN32
+            int absolute = length > 3 && path[1] == ':' && (path[2] == '/' || path[2] == '\\');
+#else
+            int absolute = path[0] == '/';
+#endif
+            if (startup_storage_directory || !absolute || length > 1024) {
+                fprintf(stderr, "Invalid host storage directory override\n");
+                return 2;
+            }
+            startup_storage_directory = strdup(path);
+            if (!startup_storage_directory) return 1;
         } else if (strncmp(argv[index], "--project-startup=", 18) == 0) {
             if (startup_packet) return 2;
             startup_packet = argv[index] + 18;
@@ -9814,11 +10036,32 @@ malvado_run(int argc, char **argv)
         free(directory);
         free(script);
         fprintf(stderr, "Invalid private project startup packet\n");
+        clear_startup_manifest();
         return 2;
     }
-    engine.context = (game_info.name || game_info.version || game_info.id) ?
-        mv_context_create_with_game_dir_and_info(LUA_SIMULATION_HZ, 5, directory, &game_info) :
-        mv_context_create_with_game_dir(LUA_SIMULATION_HZ, 5, directory);
+    const char *storage_id = startup_storage_id;
+    /* A project ID is only the implicit default. Keep it on the context's
+     * fallback path unless the host supplied a storage-root override. */
+    if (!storage_id && startup_storage_directory && game_info.id &&
+        mv_storage_validate_app_id(game_info.id) == MV_STORAGE_OK)
+        storage_id = game_info.id;
+    MvStorageConfig storage_config = {0};
+    const MvStorageConfig *storage_config_ptr = NULL;
+    if (storage_id) {
+        storage_config.app_id = storage_id;
+        storage_config.directory = startup_storage_directory;
+        storage_config_ptr = &storage_config;
+    }
+    MvStorageStatus storage_status;
+    if (storage_config_ptr) {
+        engine.context = mv_context_create_with_storage(LUA_SIMULATION_HZ, 5,
+            directory, (game_info.name || game_info.version || game_info.id) ? &game_info : NULL,
+            storage_config_ptr, &storage_status);
+    } else {
+        engine.context = (game_info.name || game_info.version || game_info.id) ?
+            mv_context_create_with_game_dir_and_info(LUA_SIMULATION_HZ, 5, directory, &game_info) :
+            mv_context_create_with_game_dir(LUA_SIMULATION_HZ, 5, directory);
+    }
     for (size_t i = 0; i < 3; ++i) free(game_info_storage[i]);
     free(directory);
     if (!engine.context) {
@@ -9890,6 +10133,8 @@ malvado_run(int argc, char **argv)
     }
     mv_context_destroy(engine.context);
     engine.context = NULL;
+    mv_storage_destroy(engine.storage_override);
+    engine.storage_override = NULL;
     invalidate_dead_handles(engine.L);
     for (size_t i = 0; i < engine.count; i++)
         cleanup(&engine.items[i]);

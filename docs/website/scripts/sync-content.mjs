@@ -46,6 +46,7 @@ const conceptNames = new Set([
   'rust-audio',
   'color',
   'palette',
+  'storage',
 ]);
 
 function githubLink(path, fragment = '') {

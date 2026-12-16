@@ -46,6 +46,38 @@ pub struct MvResource {
     _private: [u8; 0],
 }
 #[repr(C)]
+pub struct MvStorage {
+    _private: [u8; 0],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvStorageConfig {
+    pub app_id: *const c_char,
+    pub directory: *const c_char,
+    pub android_internal_base: *const c_char,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvStorageEntry {
+    pub name: *mut c_char,
+    pub kind: c_int,
+}
+pub const MV_STORAGE_OK: c_int = 0;
+pub const MV_STORAGE_INVALID_ARGUMENT: c_int = 1;
+pub const MV_STORAGE_MISSING: c_int = 2;
+pub const MV_STORAGE_INVALID_IDENTITY: c_int = 3;
+pub const MV_STORAGE_UNCONFIGURED: c_int = 4;
+pub const MV_STORAGE_INVALID_PATH: c_int = 5;
+pub const MV_STORAGE_WRONG_KIND: c_int = 6;
+pub const MV_STORAGE_UNSUPPORTED: c_int = 7;
+pub const MV_STORAGE_LIMIT: c_int = 8;
+pub const MV_STORAGE_OUT_OF_MEMORY: c_int = 9;
+pub const MV_STORAGE_PERMISSION: c_int = 10;
+pub const MV_STORAGE_IO: c_int = 11;
+pub const MV_STORAGE_POST_COMMIT: c_int = 12;
+pub const MV_STORAGE_KIND_FILE: c_int = 1;
+pub const MV_STORAGE_KIND_DIRECTORY: c_int = 2;
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MvCadence {
     pub phase: u32,
@@ -474,6 +506,47 @@ unsafe extern "C" {
         directory: *const c_char,
         game_info: *const MvGameInfo,
     ) -> *mut MvContext;
+    pub fn mv_context_create_with_storage(
+        rate: f64,
+        max_steps: u32,
+        directory: *const c_char,
+        game_info: *const MvGameInfo,
+        config: *const MvStorageConfig,
+        storage_status: *mut c_int,
+    ) -> *mut MvContext;
+    pub fn mv_storage_validate_app_id(app_id: *const c_char) -> c_int;
+    pub fn mv_storage_status_message(status: c_int) -> *const c_char;
+    pub fn mv_storage_create(config: *const MvStorageConfig, out: *mut *mut MvStorage) -> c_int;
+    pub fn mv_storage_destroy(storage: *mut MvStorage);
+    pub fn mv_context_storage(ctx: *const MvContext) -> *mut MvStorage;
+    pub fn mv_storage_dir(storage: *mut MvStorage, out: *mut *mut c_char) -> c_int;
+    pub fn mv_storage_read(
+        storage: *mut MvStorage,
+        path: *const c_char,
+        bytes: *mut *mut u8,
+        length: *mut usize,
+    ) -> c_int;
+    pub fn mv_storage_write(
+        storage: *mut MvStorage,
+        path: *const c_char,
+        bytes: *const c_void,
+        length: usize,
+    ) -> c_int;
+    pub fn mv_storage_exists(
+        storage: *mut MvStorage,
+        path: *const c_char,
+        out: *mut c_int,
+    ) -> c_int;
+    pub fn mv_storage_delete(storage: *mut MvStorage, path: *const c_char) -> c_int;
+    pub fn mv_storage_list(
+        storage: *mut MvStorage,
+        path: *const c_char,
+        entries: *mut *mut MvStorageEntry,
+        count: *mut usize,
+    ) -> c_int;
+    pub fn mv_storage_mkdir(storage: *mut MvStorage, path: *const c_char) -> c_int;
+    pub fn mv_storage_free(memory: *mut c_void);
+    pub fn mv_storage_list_free(entries: *mut MvStorageEntry, count: usize);
     pub fn mv_game_info(ctx: *const MvContext, out: *mut MvGameInfo) -> c_int;
     pub fn mv_debug_set(ctx: *mut MvContext, mask: u32, enabled: u32) -> c_int;
     pub fn mv_debug_config(ctx: *const MvContext, enabled: *mut u32) -> c_int;
@@ -1098,6 +1171,30 @@ const _: () = {
         align_of::<MvCameraRef>(),
         offset_of!(MvCameraRef, runtime),
         offset_of!(MvCameraRef, id),
+        size_of::<MvStorageConfig>(),
+        align_of::<MvStorageConfig>(),
+        offset_of!(MvStorageConfig, app_id),
+        offset_of!(MvStorageConfig, directory),
+        offset_of!(MvStorageConfig, android_internal_base),
+        size_of::<MvStorageEntry>(),
+        align_of::<MvStorageEntry>(),
+        offset_of!(MvStorageEntry, name),
+        offset_of!(MvStorageEntry, kind),
+        MV_STORAGE_OK as usize,
+        MV_STORAGE_INVALID_ARGUMENT as usize,
+        MV_STORAGE_MISSING as usize,
+        MV_STORAGE_INVALID_IDENTITY as usize,
+        MV_STORAGE_UNCONFIGURED as usize,
+        MV_STORAGE_INVALID_PATH as usize,
+        MV_STORAGE_WRONG_KIND as usize,
+        MV_STORAGE_UNSUPPORTED as usize,
+        MV_STORAGE_LIMIT as usize,
+        MV_STORAGE_OUT_OF_MEMORY as usize,
+        MV_STORAGE_PERMISSION as usize,
+        MV_STORAGE_IO as usize,
+        MV_STORAGE_POST_COMMIT as usize,
+        MV_STORAGE_KIND_FILE as usize,
+        MV_STORAGE_KIND_DIRECTORY as usize,
     ];
     assert!(
         native.len() == rust.len(),

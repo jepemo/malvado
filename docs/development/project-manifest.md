@@ -53,6 +53,15 @@ present it must be integer `1`.
 | --- | --- | --- |
 | `schema_version` | Integer; if set, exactly `1`. | All. Selects manifest format. |
 | `project.name`, `project.version`, `project.id` | Optional non-empty strings, each at most 4096 UTF-8 bytes, without Unicode control characters. | All. Supplies immutable runtime game identity and export metadata where supported; `id` is also the Android package ID input. |
+
+Persistent storage has a stricter identity rule than general project metadata:
+the ID must be lowercase ASCII dot-separated components using only `a-z`,
+`0-9`, `_`, and `-`. A managed startup context uses a portable `project.id`
+for its default storage service. If that default cannot be resolved, startup
+continues and storage remains unavailable; an explicit host or Lua startup
+configuration can provide storage. If the ID is absent or not portable,
+context storage is unavailable. See [persistent storage](../api/storage.md).
+The CLI currently has no storage-directory override option.
 | `project.language` | `"lua"`, `"c"`, or `"rust"`. | All. Explicitly selects project kind, resolving otherwise ambiguous discovery. |
 | `project.entry` | Portable UTF-8 relative path to an existing `.lua` file, at most 4095 bytes (1023 for Android export). No absolute path, empty, `.` or `..` components, hidden, `build`, `dist`, control characters, backslashes, Windows-invalid names, or symlink components. Spaces are allowed. | Lua only. Rejected for C and Rust. |
 | `game.process_fps` | Integer from 0 through 60. | Lua only. Initial process timing default. |

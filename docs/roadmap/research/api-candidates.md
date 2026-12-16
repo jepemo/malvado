@@ -1,5 +1,7 @@
 # API candidate catalog
 
+See [persistence](../persistence.md) for the proposed structured-save, archive and browser-storage APIs.
+
 See the [timing roadmap](../timing.md) for timer, clock, and scheduling candidates.
 
 Current logging and copied runtime statistics are documented in the

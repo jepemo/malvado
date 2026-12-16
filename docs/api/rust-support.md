@@ -47,11 +47,18 @@ limits, and the [language matrix](language-parity.md) for feature differences.
 
 ## Current entry points
 
-For windowed games, create a `Game::windowed`, spawn named async functions,
-and call `run`. This uses the native 60 Hz logical clock, window services,
+For windowed games, create a `Game::windowed` or `Game::windowed_with_options`,
+spawn named async functions, and call `run`. The options-aware constructor can
+set game identity, directory, and persistent storage before it opens the
+window. Both constructors use the native 60 Hz logical clock, window services,
 and scheduler. `Game::new()` remains available for headless use or manual
-hosting. See [Rust processes](rust-processes.md) and the
+hosting. See [persistent storage](storage.md), [Rust processes](rust-processes.md) and the
 [Rust migration guide](../development/rust-game-migration.md).
+
+`Game::windowed_with_options(width, height, title, options)` takes positive
+window dimensions as `u32`, a title, and `GameOptions`. It returns a ready game
+or an error if context creation or window setup fails. Use
+`GameOptions::default()` for the same configuration as `Game::windowed`.
 
 Owned state structs with an `async fn run(self, ProcessContext)` also work with
 the same spawn API. Macro declarations and typed collision queries remain

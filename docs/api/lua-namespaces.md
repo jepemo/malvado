@@ -27,6 +27,20 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.timer.pause` | Pause elapsed time | [timing](timing.md) |
 | `mv.timer.resume` | Resume elapsed time | [timing](timing.md) |
 | `mv.timer.paused` | Check explicit pause | [timing](timing.md) |
+| `mv.storage_dir` | Get resolved storage root | [persistent storage](storage.md) |
+| `mv.storage_read` | Read a stored byte string | [persistent storage](storage.md) |
+| `mv.storage_write` | Write a stored byte string | [persistent storage](storage.md) |
+| `mv.storage_exists` | Check for a stored file | [persistent storage](storage.md) |
+| `mv.storage_delete` | Delete a stored file | [persistent storage](storage.md) |
+| `mv.storage_list` | List immediate stored entries | [persistent storage](storage.md) |
+| `mv.storage_mkdir` | Create a stored directory | [persistent storage](storage.md) |
+| `mv.storage.dir` | Get resolved storage root | [persistent storage](storage.md) |
+| `mv.storage.read` | Read a stored byte string | [persistent storage](storage.md) |
+| `mv.storage.write` | Replace a stored file | [persistent storage](storage.md) |
+| `mv.storage.exists` | Check for a stored regular file | [persistent storage](storage.md) |
+| `mv.storage.delete` | Delete a stored regular file | [persistent storage](storage.md) |
+| `mv.storage.list` | List immediate stored entries | [persistent storage](storage.md) |
+| `mv.storage.mkdir` | Create a stored directory | [persistent storage](storage.md) |
 | `mv.color.rgb` | Construct an RGB color | [color API](color.md) |
 | `mv.color.rgba` | Construct an RGBA color | [color API](color.md) |
 | `mv.color.hsv` | Construct an HSV color | [color API](color.md) |

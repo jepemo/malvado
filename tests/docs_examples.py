@@ -24,6 +24,7 @@ HEADLESS = {
     'level-teardown': (r'Level complete', r'Level: returned', r'Enemy: dead',
                        r'Music: running', r'Music: killed'),
     'movement-time': (r'60 fps: 12\.00 px after 0\.10 s', r'30 fps: 12\.00 px after 0\.10 s'),
+    'persistent-high-scores': (r'No score file yet\.', r'Saved Ada 1200\.'),
     'reference-timing': (r'60 fps: tick 7, 116\.67 game ms, 0\.100 delta seconds, .+ wall ms',
                          r'Timer paused, expired, and reset',
                          r'17 fps: tick 9, 150\.00 game ms, 0\.133 delta seconds, .+ wall ms'),
@@ -241,7 +242,14 @@ def verify(cli, downloads, headless, include):
         download, = sorted((downloads / lesson).iterdir())
         with tempfile.TemporaryDirectory(prefix=f'malvado-doc-{lesson}-') as temporary:
             directory, args, lua = prepare(cli, download, Path(temporary))
-            if lesson in HEADLESS:
+            if lesson == 'persistent-high-scores':
+                suffix = cli.suffix if os.name == 'nt' else ''
+                runner = cli.parent.parent / 'libexec' / 'malvado' / f'malvado-run{suffix}'
+                root = Path(temporary).resolve() / 'scores'
+                command = [runner, '--headless', f'--storage-dir={root}', *args]
+                check_trace(run(command, directory), HEADLESS[lesson])
+                check_trace(run(command, directory), (r'Previous score: Ada 1200', r'Saved Ada 1200\.'))
+            elif lesson in HEADLESS:
                 if game_args := GAME_ARGS.get(lesson):
                     args.extend(('--', *game_args))
                 check_trace(run([cli, 'run', *(['--headless'] if lua else []), *args], directory),

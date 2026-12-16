@@ -1,5 +1,7 @@
 # Scenes and prefabs
 
+For runtime saves that reconstruct selected game state, see the [persistence roadmap](../persistence.md).
+
 ## Issue #156: read custom room JSON
 
 `asset_read(path, "json")` reads and decodes custom JSON data for game logic. It
