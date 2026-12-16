@@ -1,0 +1,4 @@
+[project]
+name = "Persistent High Scores"
+id = "org.malvado.high-scores"
+entry = "main.lua"

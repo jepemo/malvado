@@ -1,0 +1,7 @@
+[package]
+name = "persistent-high-scores"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+malvado = { path = "../../../bindings/rust/malvado" }

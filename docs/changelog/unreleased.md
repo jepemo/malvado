@@ -1,5 +1,21 @@
 # Unreleased
 
+- C, Lua and Rust add persistent file storage for scores, settings, and other
+  game data. Set a stable `app_id`; a trusted host can override the directory.
+  Writes replace files atomically. See
+  [persistent storage](../api/storage.md) and its [roadmap](../roadmap/persistence.md).
+  An unavailable implicit default does not prevent game startup. Rust windowed
+  games can pass startup options before opening a window.
+  POSIX storage now syncs newly created parent-directory entries. If a failure
+  occurs while creating nested parents, some directories can remain; retry the
+  operation to continue.
+
+- Rust games created by the native CLI now inherit its project directory and
+  project identity when startup options omit them. Explicit options still take
+  priority. Rust processes can use the context-owned storage service. Lua
+  startup `app_id` now configures that same context-owned service instead of a
+  separate service.
+
 - C, Lua and Rust games can read the executed game clock, suspend a process
   for a logical duration, and use one-shot countdowns for cooldowns and timed
   challenges. Lua can reset a timer with `nil` to reuse its duration. See

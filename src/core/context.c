@@ -32,6 +32,8 @@ struct MvContext {
     char *assets_dir;
     char *game_info_storage;
     MvGameInfo game_info;
+    MvStorage *storage;
+    void (*storage_destroy)(MvStorage *);
     atomic_int diagnostic_level;
     atomic_uint_least32_t debug_flags;
     int (*retained_commands)(MvContext *, uint64_t *);
@@ -96,6 +98,8 @@ malvado_context_create_with_game_info(double ticks_per_second, unsigned max_step
         return NULL;
     }
     ctx->assets_dir = NULL;
+    ctx->storage = NULL;
+    ctx->storage_destroy = NULL;
     ctx->game_info_storage = NULL;
     ctx->game_info = (MvGameInfo){NULL, NULL, NULL};
     size_t info_size = 0;
@@ -128,6 +132,7 @@ malvado_context_create_with_game_info(double ticks_per_second, unsigned max_step
         free(ctx->assets_dir);
         free(ctx->game_dir);
         free(ctx->game_info_storage);
+        if (ctx->storage_destroy) ctx->storage_destroy(ctx->storage);
         free(ctx);
         return NULL;
     }
@@ -136,6 +141,7 @@ malvado_context_create_with_game_info(double ticks_per_second, unsigned max_step
         free(ctx->assets_dir);
         free(ctx->game_dir);
         free(ctx->game_info_storage);
+        if (ctx->storage_destroy) ctx->storage_destroy(ctx->storage);
         free(ctx);
         return NULL;
     }
@@ -150,8 +156,26 @@ mv_context_destroy(MvContext *ctx)
         free(ctx->assets_dir);
         free(ctx->game_dir);
         free(ctx->game_info_storage);
+        if (ctx->storage_destroy) ctx->storage_destroy(ctx->storage);
         free(ctx);
     }
+}
+
+void
+malvado_context_set_storage(MvContext *ctx, MvStorage *storage,
+    void (*destroy)(MvStorage *))
+{
+    if (ctx) {
+        if (ctx->storage_destroy) ctx->storage_destroy(ctx->storage);
+        ctx->storage = storage;
+        ctx->storage_destroy = destroy;
+    }
+}
+
+MvStorage *
+mv_context_storage(const MvContext *ctx)
+{
+    return ctx ? ctx->storage : NULL;
 }
 
 MvResult

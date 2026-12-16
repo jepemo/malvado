@@ -123,7 +123,10 @@ preserves the other coordinates. `z` stays the draw depth.
 
 `ProcessContext` is an owned, cloneable context token. It can create children,
 request a frame wait, signal same-context handles, and return the current
-`Handle`. Use `p.set_graphic(rect(80.0, 16.0).color(CYAN))` for a
+`Handle`. `p.storage()` borrows the context-owned persistent storage service
+when startup options enabled it. Operations on a retained view return
+`StorageError::Closed` after game shutdown. Use
+`p.set_graphic(rect(80.0, 16.0).color(CYAN))` for a
 reusable primitive, `p.collides_with(&other)` for a checked collision, and
 `p.draw_text(...)`, `p.draw_box(...)`, or `p.draw_circle(...)` for commands.
 Commands clear before the next actual activation. Native handle methods remain

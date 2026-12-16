@@ -227,11 +227,18 @@ main(int argc, char **argv)
         return 1;
     }
     int result = 1;
-    if (chdir(directory) == 0 && stage_game(app->activity->assetManager)) {
+    const char *inherited_storage = getenv("MALVADO_ANDROID_INTERNAL_DATA_PATH");
+    char *previous_storage = inherited_storage ? strdup(inherited_storage) : NULL;
+    int storage_env_ok = (!inherited_storage || previous_storage) &&
+        setenv("MALVADO_ANDROID_INTERNAL_DATA_PATH", app->activity->internalDataPath, 1) == 0;
+    if (storage_env_ok && chdir(directory) == 0 && stage_game(app->activity->assetManager)) {
         result = run_game();
     } else {
         __android_log_print(ANDROID_LOG_ERROR, "MalvadoGame", "Cannot prepare packaged game assets");
     }
+    if (previous_storage ? setenv("MALVADO_ANDROID_INTERNAL_DATA_PATH", previous_storage, 1) :
+                           unsetenv("MALVADO_ANDROID_INTERNAL_DATA_PATH")) result = 1;
+    free(previous_storage);
     if (chdir(app->activity->internalDataPath) != 0) result = 1;
     int cleaned = nftw(directory, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0;
     if (!cleaned) result = 1;

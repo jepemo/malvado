@@ -42,6 +42,7 @@ const examples = {
   'level-teardown': { directory: 'examples/process-lesson/', source: 'level.lua' },
   'movement-time': { directory: 'examples/process-lesson/', source: 'movement.lua' },
   'reference-timing': { directory: 'examples/timing/', source: 'timing-playground.lua' },
+  'persistent-high-scores': { directory: 'examples/persistent-high-scores/', source: 'main.lua' },
   mailbox: { directory: 'examples/process-lesson/', source: 'mailbox.lua' },
   'shape-coordinates': { directory: 'examples/applied-learn/', source: 'shapes.lua' },
   'input-movement': { directory: 'examples/applied-learn/', source: 'movement.lua' },

@@ -22,6 +22,7 @@
 #include "malvado/color.h"
 #include "malvado/palette.h"
 #include "malvado/timing.h"
+#include "malvado/storage.h"
 _Static_assert(_Generic(&mv_game_ticks, MvResult (*)(MvContext *, uint64_t *): 1, default: 0), "mv_game_ticks signature");
 _Static_assert(_Generic(&mv_game_time_ms, MvResult (*)(MvContext *, double *): 1, default: 0), "mv_game_time_ms signature");
 _Static_assert(_Generic(&mv_process_wait_deferred, MvResult (*)(MvContext *, MvProcessId, double, uint64_t *): 1, default: 0), "mv_process_wait_deferred signature");
@@ -400,6 +401,22 @@ int main(void) {
     printf("%zu %zu ", sizeof(MvGraphic), _Alignof(MvGraphic));
     printf("%zu %zu ", offsetof(MvGraphic, shape), offsetof(MvGraphic, color));
     printf("%zu %zu %zu %zu ", sizeof(MvCameraRef), _Alignof(MvCameraRef), offsetof(MvCameraRef, runtime), offsetof(MvCameraRef, id));
+    printf("%zu %zu %zu %zu %zu ", sizeof(MvStorageConfig), _Alignof(MvStorageConfig),
+           offsetof(MvStorageConfig, app_id), offsetof(MvStorageConfig, directory),
+           offsetof(MvStorageConfig, android_internal_base));
+    printf("%zu %zu %zu %zu ", sizeof(MvStorageEntry), _Alignof(MvStorageEntry),
+           offsetof(MvStorageEntry, name), offsetof(MvStorageEntry, kind));
+    _Static_assert(sizeof(MvStorageStatus) == sizeof(int), "storage status enum size");
+    _Static_assert(sizeof(MvStorageKind) == sizeof(int), "storage kind enum size");
+    printf("%u %u %u %u %u %u %u %u %u %u %u %u %u %u %u ",
+           (unsigned)MV_STORAGE_OK, (unsigned)MV_STORAGE_INVALID_ARGUMENT,
+           (unsigned)MV_STORAGE_MISSING, (unsigned)MV_STORAGE_INVALID_IDENTITY,
+           (unsigned)MV_STORAGE_UNCONFIGURED, (unsigned)MV_STORAGE_INVALID_PATH,
+           (unsigned)MV_STORAGE_WRONG_KIND, (unsigned)MV_STORAGE_UNSUPPORTED,
+           (unsigned)MV_STORAGE_LIMIT, (unsigned)MV_STORAGE_OUT_OF_MEMORY,
+           (unsigned)MV_STORAGE_PERMISSION, (unsigned)MV_STORAGE_IO,
+           (unsigned)MV_STORAGE_POST_COMMIT, (unsigned)MV_STORAGE_KIND_FILE,
+           (unsigned)MV_STORAGE_KIND_DIRECTORY);
     return 0;
 }
 
@@ -424,6 +441,12 @@ _Static_assert(_Generic(&mv_text_entry_update, MvResult (*)(MvContext *, uint64_
 _Static_assert(_Generic(&mv_text_entry_read, MvResult (*)(MvContext *, uint64_t, const char **, int *, int *, int *): 1, default: 0), "mv_text_entry_read signature");
 _Static_assert(_Generic(&mv_text_entry_remove, MvResult (*)(MvContext *, uint64_t): 1, default: 0), "mv_text_entry_remove signature");
 _Static_assert(_Generic(&mv_text_entries, MvResult (*)(MvContext *, uint64_t *, size_t, size_t *): 1, default: 0), "mv_text_entries signature");
+
+_Static_assert(_Generic(&mv_storage_create, MvStorageStatus (*)(const MvStorageConfig *, MvStorage **): 1, default: 0), "mv_storage_create signature");
+_Static_assert(_Generic(&mv_storage_read, MvStorageStatus (*)(MvStorage *, const char *, uint8_t **, size_t *): 1, default: 0), "mv_storage_read signature");
+_Static_assert(_Generic(&mv_storage_write, MvStorageStatus (*)(MvStorage *, const char *, const void *, size_t): 1, default: 0), "mv_storage_write signature");
+_Static_assert(_Generic(&mv_storage_list, MvStorageStatus (*)(MvStorage *, const char *, MvStorageEntry **, size_t *): 1, default: 0), "mv_storage_list signature");
+_Static_assert(_Generic(&mv_context_create_with_storage, MvContext * (*)(double, unsigned, const char *, const MvGameInfo *, const MvStorageConfig *, MvStorageStatus *): 1, default: 0), "mv_context_create_with_storage signature");
 
 _Static_assert(_Generic(&mv_color_rgb, MvResult (*)(uint32_t, uint32_t, uint32_t, MvColor *): 1, default: 0), "mv_color_rgb signature");
 _Static_assert(_Generic(&mv_color_rgba, MvResult (*)(uint32_t, uint32_t, uint32_t, uint32_t, MvColor *): 1, default: 0), "mv_color_rgba signature");

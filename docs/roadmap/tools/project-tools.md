@@ -1,5 +1,7 @@
 # Project tools
 
+See [persistence](../persistence.md) for how a portable project ID can identify the game's saved data independently of project paths and export locations.
+
 Status: active implementation proposal. Current `malvado.toml` behavior is
 specified in the [project manifest reference](../../development/project-manifest.md).
 The CLI reference describes current commands, not proposed work.

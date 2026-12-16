@@ -1,5 +1,10 @@
 # Lua global exports
 
+Persistent file operations are also opt-in globals: `storage_dir`,
+`storage_read`, `storage_write`, `storage_exists`, `storage_delete`,
+`storage_list`, and `storage_mkdir`. See the [storage guide](storage.md) for
+returns and errors.
+
 `require("malvado").import_globals()` installs the names below. It checks all names before it changes globals. A different existing value causes an error. If installation fails, it removes the names added by that call. Repeating the import with the same values is safe. Normal `require` does not install globals.
 
 See the [namespace inventory](lua-namespaces.md) for functions that are also available through `mv` namespaces.
@@ -75,6 +80,13 @@ numeric limits, angle units and process-collider behavior.
 | `scroll` | `mv.scroll` |
 | `world_create` | `mv.world_create` |
 | `world_add_rect` | `mv.world_add_rect` |
+| `storage_dir` | `mv.storage_dir` |
+| `storage_read` | `mv.storage_read` |
+| `storage_write` | `mv.storage_write` |
+| `storage_exists` | `mv.storage_exists` |
+| `storage_delete` | `mv.storage_delete` |
+| `storage_list` | `mv.storage_list` |
+| `storage_mkdir` | `mv.storage_mkdir` |
 | `world_overlap` | `mv.world_overlap` |
 | `collision_contains` | `mv.collision_contains` |
 | `collision_raycast` | `mv.collision_raycast` |

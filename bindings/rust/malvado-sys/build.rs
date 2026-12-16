@@ -458,7 +458,9 @@ fn main() {
         .unwrap();
     }
     if windows {
-        println!("cargo:rustc-link-lib=bcrypt");
+        for library in ["bcrypt", "shell32", "ole32", "uuid"] {
+            println!("cargo:rustc-link-lib={library}");
+        }
     } else {
         println!("cargo:rustc-link-lib=m");
     }

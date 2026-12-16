@@ -75,17 +75,19 @@ pub mod palette;
 mod resource;
 #[cfg(feature = "graphics")]
 mod runner;
+pub mod storage;
 mod task;
 #[cfg(feature = "graphics")]
 pub mod window;
 
 pub use engine::{
-    Blend, Game, GameInfo, Handle, LineageEntry, PointTarget, ProcessContext, Relation, Snapshot,
-    SpawnOptions,
+    Blend, Game, GameInfo, GameOptions, Handle, LineageEntry, PointTarget, ProcessContext,
+    Relation, Snapshot, SpawnOptions,
 };
 pub use malvado_sys::ColorError;
 pub use palette::Palette;
 pub use resource::Resource;
+pub use storage::{Storage, StorageEntry, StorageEntryKind, StorageError, StorageOptions};
 pub use task::Frame;
 
 pub const MV_DEBUG_FPS: u32 = 1 << 0;
@@ -211,8 +213,8 @@ pub mod prelude {
     #[cfg(feature = "graphics")]
     pub use crate::window::{Key, MouseButton, PadAxis, PadButton};
     pub use crate::{
-        Blend, ColorError, DebugConfig, DebugPatch, Error, Game, Handle, Palette, ProcessContext,
-        Signal, SpawnOptions,
+        Blend, ColorError, DebugConfig, DebugPatch, Error, Game, GameOptions, Handle, Palette,
+        ProcessContext, Signal, SpawnOptions,
         graphic::{BLACK, BLUE, CYAN, Color, GREEN, ORANGE, RED, WHITE, circle, rect},
     };
 }
@@ -223,6 +225,7 @@ pub mod prelude {
 pub enum Error {
     Abi(&'static str),
     Color(ColorError),
+    Storage(crate::StorageError),
     /// Static diagnostic from the native asset parser.
     Asset(&'static str),
     /// Failure from an initialized or requested platform service.

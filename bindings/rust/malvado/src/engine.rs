@@ -14,6 +14,17 @@ use std::task::Waker;
 
 const SIMULATION_HZ: u32 = 60;
 
+unsafe extern "C" {
+    fn malvado_context_create_with_launcher_defaults(
+        rate: f64,
+        max_steps: u32,
+        directory: *const c_char,
+        game_info: *const sys::MvGameInfo,
+        config: *const sys::MvStorageConfig,
+        storage_status: *mut i32,
+    ) -> *mut sys::MvContext;
+}
+
 /// Owned optional project identity. Contexts copy these values at creation;
 /// snapshots returned by `Game::game_info` and `ProcessContext::game_info` are
 /// independent of the context lifetime.
@@ -22,6 +33,16 @@ pub struct GameInfo {
     pub name: Option<String>,
     pub version: Option<String>,
     pub id: Option<String>,
+}
+
+/// Safe startup settings for a standard game context.
+#[derive(Clone, Debug, Default)]
+pub struct GameOptions {
+    /// Optional game working directory. Relative paths use the host working directory.
+    pub game_dir: Option<PathBuf>,
+    pub game_info: GameInfo,
+    /// Enable context-owned persistent storage with this application identity.
+    pub storage: Option<crate::StorageOptions>,
 }
 
 fn game_info_native(info: &GameInfo) -> Result<(sys::MvGameInfo, [Option<CString>; 3]), Error> {
@@ -220,6 +241,10 @@ impl Game {
     pub fn game_info(&self) -> Result<GameInfo, Error> {
         game_info_snapshot(&self.runtime)
     }
+    /// Borrow this game's persistent storage service, when startup options enabled it.
+    pub fn storage(&self) -> Result<Option<crate::Storage<'_>>, Error> {
+        crate::Storage::from_context(&self.runtime).map_err(storage_view_error)
+    }
     /// Accumulate finite nonnegative wall time and return due logical ticks.
     /// The default clock is 60 Hz with at most five ticks per call. Excess time
     /// is recorded as dropped. Failure preserves all clock state.
@@ -316,9 +341,58 @@ impl Game {
     /// No window or host loop is created. Use the explicit window service and
     /// call `tick` or `advance_time` according to the host timing contract.
     pub fn new() -> Result<Self, Error> {
+        Self::with_options(GameOptions::default())
+    }
+
+    /// Create a game with optional game directory, identity, and context-owned storage.
+    pub fn with_options(options: GameOptions) -> Result<Self, Error> {
+        let directory = options.game_dir.as_deref().map(native_path).transpose()?;
+        if directory
+            .as_ref()
+            .is_some_and(|path| path.as_bytes().is_empty())
+        {
+            return Err(Error::InvalidArgument);
+        }
+        let (native_info, _strings) = game_info_native(&options.game_info)?;
+        let app_id = options
+            .storage
+            .as_ref()
+            .map(|storage| {
+                CString::new(storage.app_id.as_str()).map_err(|_| Error::InvalidArgument)
+            })
+            .transpose()?;
+        let storage_directory = options
+            .storage
+            .as_ref()
+            .and_then(|storage| storage.directory.as_deref())
+            .map(native_path)
+            .transpose()?;
+        let native_storage = options.storage.as_ref().map(|_| sys::MvStorageConfig {
+            app_id: app_id.as_ref().map_or(ptr::null(), |value| value.as_ptr()),
+            directory: storage_directory
+                .as_ref()
+                .map_or(ptr::null(), |value| value.as_ptr()),
+            android_internal_base: ptr::null(),
+        });
         sys::check_abi().map_err(Error::Abi)?;
-        // SAFETY: fixed valid native clock settings; this owner destroys once.
-        Self::from_native(unsafe { sys::mv_context_create(f64::from(SIMULATION_HZ), 5) })
+        let mut storage_status = sys::MV_STORAGE_UNCONFIGURED;
+        // SAFETY: all option strings remain alive for the call; native copies them. The returned context is uniquely owned.
+        let native = unsafe {
+            malvado_context_create_with_launcher_defaults(
+                f64::from(SIMULATION_HZ),
+                5,
+                directory
+                    .as_ref()
+                    .map_or(ptr::null(), |value| value.as_ptr()),
+                &native_info,
+                native_storage.as_ref().map_or(ptr::null(), |value| value),
+                &mut storage_status,
+            )
+        };
+        if native.is_null() && options.storage.is_some() {
+            crate::storage::storage_result(storage_status).map_err(Error::Storage)?;
+        }
+        Self::from_native(native)
     }
 
     /// Create a game with a host-selected directory. A relative directory is
@@ -1114,6 +1188,10 @@ pub struct ProcessContext {
     wait: Rc<WaitState>,
 }
 impl ProcessContext {
+    /// Borrow this game's persistent storage service, when startup options enabled it.
+    pub fn storage(&self) -> Result<Option<crate::Storage<'_>>, Error> {
+        crate::Storage::from_context(&self.current.inner.runtime).map_err(storage_view_error)
+    }
     /// Number of executed scheduler ticks.
     pub fn game_ticks(&self) -> Result<u64, Error> {
         crate::timing::ticks(&self.current.inner.runtime)
@@ -1357,6 +1435,12 @@ impl ProcessContext {
         }
         runtime.quit_requested.set(true);
         Ok(())
+    }
+}
+fn storage_view_error(error: crate::StorageError) -> Error {
+    match error {
+        crate::StorageError::Closed => Error::Closed,
+        error => Error::Storage(error),
     }
 }
 fn signal_in(

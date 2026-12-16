@@ -431,6 +431,24 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_process_graphics_context_create_with_game_dir_and_info`
 - `mv_process_graphics_context_create_with_game_info`
 
+## [storage.h](../../src/include/malvado/storage.h)
+
+- `mv_context_create_with_storage`
+- `mv_context_storage`
+- `mv_storage_create`
+- `mv_storage_delete`
+- `mv_storage_destroy`
+- `mv_storage_dir`
+- `mv_storage_exists`
+- `mv_storage_free`
+- `mv_storage_list`
+- `mv_storage_list_free`
+- `mv_storage_mkdir`
+- `mv_storage_read`
+- `mv_storage_status_message`
+- `mv_storage_validate_app_id`
+- `mv_storage_write`
+
 ## [text.h](../../src/include/malvado/text.h)
 
 - `mv_text_create`

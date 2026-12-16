@@ -125,6 +125,12 @@ const groups = [
       'timer_reset', 'timer_pause', 'timer_resume', 'timer_paused'],
   },
   {
+    id: 'storage', label: 'Persistent storage', ns: 'storage', guide: 'storage',
+    summary: 'Save and read small game-owned files.',
+    flat: ['storage_dir', 'storage_read', 'storage_write', 'storage_exists',
+      'storage_delete', 'storage_list', 'storage_mkdir'],
+  },
+  {
     id: 'platform', label: 'Platform', ns: 'time', guide: 'runner-timing',
     aliases: { time_seconds: 'seconds', game_time_ms: 'game_ms', game_ticks: 'ticks' },
     summary: 'Start the game, change the window and read the clock.',
@@ -247,6 +253,8 @@ const globalInventory = await read('docs/api/lua-globals.md');
 const globals = parseGlobals(globalInventory);
 const hasTiming = globals.some(({ name }) => name === 'game_ticks');
 if (!hasTiming) groups.splice(groups.findIndex(({ id }) => id === 'timer'), 1);
+if (revision && !globals.some(({name}) => name === 'storage_dir'))
+  groups.splice(groups.findIndex(({ id }) => id === 'storage'), 1);
 if (namespaceFunctions.length < 40 || globals.length < 100)
   throw new Error('Unexpected Lua inventory shape; check docs/api/lua-*.md');
 

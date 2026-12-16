@@ -257,6 +257,7 @@
 ---@field LOG_OFF "off"
 ---@field process MvProcessNamespace
 ---@field time MvTimeNamespace
+---@field storage MvStorageNamespace
 ---@field timer MvTimerNamespace
 ---@field input MvInputNamespace
 ---@field graphics MvGraphicsNamespace
@@ -389,6 +390,39 @@ function malvado.palette_rotate(palette, options) end
 ---@param format "json"
 ---@return table|string|number|boolean|nil
 function malvado.asset_read(path, format) end
+
+---@class MvStorageEntry
+---@field name string Immediate child name.
+---@field kind "file"|"directory"
+---@alias MvStorageEntries MvStorageEntry[]
+---@class MvStorageNamespace
+---@field dir fun(): string
+---@field read fun(path: string): string?
+---@field write fun(path: string, bytes: string): boolean
+---@field exists fun(path: string): boolean
+---@field delete fun(path: string): boolean
+---@field list fun(path?: string): MvStorageEntries?
+---@field mkdir fun(path: string): boolean
+---@return string
+function malvado.storage_dir() end
+---@param path string
+---@return string?
+function malvado.storage_read(path) end
+---@param path string
+---@param bytes string
+function malvado.storage_write(path, bytes) end
+---@param path string
+---@return boolean
+function malvado.storage_exists(path) end
+---@param path string
+---@return boolean True when a file was deleted.
+function malvado.storage_delete(path) end
+---@param path? string
+---@return MvStorageEntries?
+function malvado.storage_list(path) end
+---@param path string
+---@return boolean
+function malvado.storage_mkdir(path) end
 
 ---@class MvPoint
 ---@field x number

@@ -110,6 +110,7 @@ def main():
                 for name in ('atlas.json', 'red.png'):
                     shutil.copyfile(Path(__file__).resolve().parents[1]/'tests/fixtures'/name,project/name)
                 (project/'assets/value.bin').write_bytes(b'\0\r\n\xff')
+                check_storage = mode == 'declarative' and not (args.release or args.text_input or args.ime)
                 (project/'behavior.lua').write_text('''local mv = require('malvado')
     local task = mv.process(function()
      local f = assert(io.open('assets/value.bin','rb'))
@@ -176,6 +177,24 @@ def main():
                        "return {init = require('behavior')}"
                        if mode == 'declarative' else
                        "require('malvado').start(require('behavior'),{width=320,height=240})")
+                if check_storage:
+                    entry = entry.removesuffix("return {init = require('behavior')}") + '''
+local init = require('behavior')
+return {app_id = 'dev.malvado.storage-test', init = function()
+    local store = mv.storage
+    local root = store.dir()
+    assert(root:match('/files/malvado%-storage/dev%.malvado%.storage%-test$'), root)
+    assert(root:sub(1,1) == '/' and not root:find('malvado-game-', 1, true))
+    local previous = store.read('saves/score.bin')
+    if previous == nil then
+        assert(store.write('saves/score.bin', string.char(0,255)))
+        init()
+    else
+        assert(previous == string.char(0,255))
+        assert(store.write('saves/score.bin', string.char(255,0)))
+    end
+end}
+'''
                 if mode=='error': entry='MODE_ERROR=true\n'+entry
                 if args.text_input: entry='MODE_TEXT=true\n'+entry
                 if args.ime: entry='MODE_IME=true\n'+entry
@@ -282,6 +301,23 @@ level = "off"
                     else:
                         files=command(adb+['shell','run-as',package,'ls','files']).stdout
                         assert b'malvado-game-' not in files
+                    if check_storage:
+                        score = ['exec-out', 'run-as', package, 'cat',
+                                 'files/malvado-storage/dev.malvado.storage-test/saves/score.bin']
+                        assert command(adb+score).stdout == bytes((0, 255))
+                        command(adb+['shell','am','force-stop',package])
+                        command(adb+['shell','am','start','-W','-n',package+'/'+GAME_ACTIVITY])
+                        next_pid = command(adb+['shell','pidof',package]).stdout.decode().strip()
+                        assert next_pid.isdigit() and next_pid != pid
+                        deadline = time.monotonic() + 30
+                        while time.monotonic() < deadline:
+                            next_logs = command(adb+['logcat','-d','--pid='+next_pid,'-s','MalvadoGame:I','*:S']).stdout
+                            if b'game exited with status' in next_logs:
+                                break
+                            time.sleep(.2)
+                        (args.work/'storage-restart-runtime.log').write_bytes(next_logs)
+                        assert b'game session cleanup passed' in next_logs and b'game exited with status 0' in next_logs
+                        assert command(adb+score).stdout == bytes((255, 0))
                     (args.work/(mode+'-runtime.log')).write_bytes(logs)
                     results.append(dict(mode=mode,package=package,pid=pid,exit=1 if mode=='error' else 0,pixels=mode!='error',cleaned=True,release=args.release,text_input=args.text_input, ime=args.ime))
                 finally:
@@ -301,6 +337,8 @@ level = "off"
         print('PASS: both exported Lua entries open and close the IME and receive committed Unicode')
         return
     print('PASS: exported explicit/declarative games, pixels, nested assets, process error and cleanup')
+    if not args.release:
+        print('PASS: private save survives Android restart and staging cleanup')
 
 
 if __name__=='__main__': main()
