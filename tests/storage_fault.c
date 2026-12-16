@@ -33,6 +33,7 @@
 
 enum Fault { NONE, SHORT, FULL, FLUSH, CLOSE, REPLACE, DIRECTORY_SYNC, INTERRUPT };
 static enum Fault fault;
+static int fail_strdup;
 static int ready_fd;
 
 ssize_t storage_test_write(int fd, const void *buf, size_t count)
@@ -49,6 +50,15 @@ int storage_test_close(int fd)
     int result = close(fd);
     if (fail) { errno = EIO; return -1; }
     return result;
+}
+
+char *storage_test_strdup(const char *text)
+{
+    if (fail_strdup) return NULL;
+    size_t size = strlen(text) + 1;
+    char *copy = malloc(size);
+    if (copy) memcpy(copy, text, size);
+    return copy;
 }
 
 int storage_test_fsync(int fd)
@@ -108,6 +118,15 @@ int main(void)
     MvStorageConfig config = {"test.faults", tmp, NULL};
     MvStorage *storage = NULL;
     assert(mv_storage_create(&config, &storage) == MV_STORAGE_OK);
+    char too_long[1030];
+    memset(too_long, 'x', sizeof(too_long) - 1);
+    too_long[0] = '/'; too_long[sizeof(too_long) - 1] = 0;
+    MvStorageConfig invalid_root = {"test.faults", too_long, NULL};
+    MvStorage *rejected = NULL;
+    assert(mv_storage_create(&invalid_root, &rejected) == MV_STORAGE_LIMIT && !rejected);
+    fail_strdup = 1;
+    assert(mv_storage_create(&config, &rejected) == MV_STORAGE_OUT_OF_MEMORY && !rejected);
+    fail_strdup = 0;
     fault = SHORT;
     assert(mv_storage_write(storage, "score", "old", 3) == MV_STORAGE_OK);
     fault = NONE;
@@ -123,6 +142,16 @@ int main(void)
     assert(mv_storage_write(storage, "score", "new", 3) == MV_STORAGE_POST_COMMIT);
     fault = NONE;
     check_bytes(storage, "new");
+    fault = DIRECTORY_SYNC;
+    assert(mv_storage_write(storage, "first/second/score", "nested", 6) == MV_STORAGE_POST_COMMIT);
+    fault = NONE;
+    check_bytes(storage, "new");
+    assert(mv_storage_write(storage, "first/second/score", "nested", 6) == MV_STORAGE_OK);
+    uint8_t *nested;
+    size_t nested_length;
+    assert(mv_storage_read(storage, "first/second/score", &nested, &nested_length) == MV_STORAGE_OK);
+    assert(nested_length == 6 && !memcmp(nested, "nested", 6));
+    mv_storage_free(nested);
     int ready[2];
     assert(pipe(ready) == 0);
     pid_t pid = fork();
@@ -141,7 +170,7 @@ int main(void)
     check_bytes(storage, "new");
     MvStorageEntry *entries;
     size_t count;
-    assert(mv_storage_list(storage, NULL, &entries, &count) == MV_STORAGE_OK && count == 1);
+    assert(mv_storage_list(storage, NULL, &entries, &count) == MV_STORAGE_OK && count == 2);
     mv_storage_list_free(entries, count);
     assert(kill(pid, SIGKILL) == 0);
     int status;
@@ -149,7 +178,13 @@ int main(void)
     check_bytes(storage, "new");
     assert(check_temporaries(tmp, 1) == 1);
     assert(mv_storage_delete(storage, "score") == MV_STORAGE_OK);
+    assert(mv_storage_delete(storage, "first/second/score") == MV_STORAGE_OK);
     mv_storage_destroy(storage);
+    char second[sizeof(tmp) + 16];
+    snprintf(second, sizeof(second), "%s/first/second", tmp);
+    assert(rmdir(second) == 0);
+    snprintf(second, sizeof(second), "%s/first", tmp);
+    assert(rmdir(second) == 0);
     assert(rmdir(tmp) == 0);
     return 0;
 }

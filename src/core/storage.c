@@ -29,6 +29,9 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#ifdef strdup
+char *storage_test_strdup(const char *text);
+#endif
 #if defined(__APPLE__)
 #include <pwd.h>
 #endif
@@ -55,6 +58,15 @@ errno_status(int e)
 }
 
 static MvStorageStatus
+make_directory_at(int parent, const char *name)
+{
+    if (!mkdirat(parent, name, 0700))
+        return fsync(parent) ? MV_STORAGE_POST_COMMIT : MV_STORAGE_OK;
+    if (errno == EEXIST) return MV_STORAGE_OK;
+    return errno_status(errno);
+}
+
+static MvStorageStatus
 ensure_root(MvStorage *storage, int create)
 {
     if (storage->root_fd >= 0) return MV_STORAGE_OK;
@@ -74,12 +86,18 @@ ensure_root(MvStorage *storage, int create)
     char *part = copy;
     for (char *slash; (slash = strchr(part, '/')) != NULL;) {
         *slash = 0;
-        if (create && *part && mkdirat(fd, part, 0700) && errno != EEXIST) { int e = errno; free(copy); close(fd); return errno_status(e); }
+        if (create && *part) {
+            MvStorageStatus created = make_directory_at(fd, part);
+            if (created != MV_STORAGE_OK) { free(copy); close(fd); return created; }
+        }
         int next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
         if (next < 0) { int e = errno; free(copy); close(fd); return errno_status(e); }
         close(fd); fd = next; part = slash + 1;
     }
-    if (create && *part && mkdirat(fd, part, 0700) && errno != EEXIST) { int e = errno; free(copy); close(fd); return errno_status(e); }
+    if (create && *part) {
+        MvStorageStatus created = make_directory_at(fd, part);
+        if (created != MV_STORAGE_OK) { free(copy); close(fd); return created; }
+    }
     if (*part) {
         int next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
         if (next < 0) { int e = errno; free(copy); close(fd); return errno_status(e); }
@@ -104,7 +122,10 @@ walk_parent(MvStorage *storage, const char *path, int create, int *parent, char 
     char *part = copy;
     for (char *slash; (slash = strchr(part, '/')) != NULL;) {
         *slash = 0;
-        if (create && mkdirat(fd, part, 0700) && errno != EEXIST) { status = errno_status(errno); goto fail; }
+        if (create) {
+            status = make_directory_at(fd, part);
+            if (status != MV_STORAGE_OK) goto fail;
+        }
         int next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
         if (next < 0) { status = errno_status(errno); goto fail; }
         close(fd);
@@ -136,36 +157,42 @@ absolute_root(const char *path)
 }
 
 static char *
-make_directory(const MvStorageConfig *config)
+make_directory(const MvStorageConfig *config, MvStorageStatus *status)
 {
     const char *base = config->directory;
     char fallback[PATH_MAX];
     if (base) {
-        if (strlen(base) > STORAGE_PATH_MAX || !absolute_root(base)) return NULL;
+        if (strlen(base) > STORAGE_PATH_MAX) { *status = MV_STORAGE_LIMIT; return NULL; }
+        if (!absolute_root(base)) { *status = MV_STORAGE_INVALID_PATH; return NULL; }
     } else {
 #if defined(__ANDROID__)
-        if (!config->android_internal_base || config->android_internal_base[0] != '/') return NULL;
-        if (snprintf(fallback, sizeof(fallback), "%s/malvado-storage/%s", config->android_internal_base, config->app_id) >= (int)sizeof(fallback)) return NULL;
+        if (!config->android_internal_base || config->android_internal_base[0] != '/') { *status = MV_STORAGE_UNCONFIGURED; return NULL; }
+        if (snprintf(fallback, sizeof(fallback), "%s/malvado-storage/%s", config->android_internal_base, config->app_id) >= (int)sizeof(fallback)) { *status = MV_STORAGE_LIMIT; return NULL; }
         base = fallback;
 #elif defined(__APPLE__)
         struct passwd pwd, *result = NULL;
         char buffer[16384];
-        if (getpwuid_r(getuid(), &pwd, buffer, sizeof(buffer), &result) || !result || !result->pw_dir) return NULL;
-        if (snprintf(fallback, sizeof(fallback), "%s/Library/Application Support/%s", result->pw_dir, config->app_id) >= (int)sizeof(fallback)) return NULL;
+        if (getpwuid_r(getuid(), &pwd, buffer, sizeof(buffer), &result) || !result || !result->pw_dir) { *status = MV_STORAGE_UNCONFIGURED; return NULL; }
+        if (snprintf(fallback, sizeof(fallback), "%s/Library/Application Support/%s", result->pw_dir, config->app_id) >= (int)sizeof(fallback)) { *status = MV_STORAGE_LIMIT; return NULL; }
         base = fallback;
 #else
         const char *xdg = getenv("XDG_DATA_HOME");
         if (absolute_root(xdg) || (xdg && !strcmp(xdg, "/"))) {
-            if (snprintf(fallback, sizeof(fallback), "%s/%s", xdg, config->app_id) >= (int)sizeof(fallback)) return NULL;
+            if (snprintf(fallback, sizeof(fallback), "%s/%s", xdg, config->app_id) >= (int)sizeof(fallback)) { *status = MV_STORAGE_LIMIT; return NULL; }
         } else {
             const char *home = getenv("HOME");
-            if (!home || home[0] != '/') return NULL;
-            if (snprintf(fallback, sizeof(fallback), "%s/.local/share/%s", home, config->app_id) >= (int)sizeof(fallback)) return NULL;
+            if (!home || home[0] != '/') { *status = MV_STORAGE_UNCONFIGURED; return NULL; }
+            if (snprintf(fallback, sizeof(fallback), "%s/.local/share/%s", home, config->app_id) >= (int)sizeof(fallback)) { *status = MV_STORAGE_LIMIT; return NULL; }
         }
         base = fallback;
 #endif
     }
-    return absolute_root(base) ? strdup(base) : NULL;
+    if (strlen(base) > STORAGE_PATH_MAX) { *status = MV_STORAGE_LIMIT; return NULL; }
+    if (!absolute_root(base)) { *status = MV_STORAGE_INVALID_PATH; return NULL; }
+    char *result = strdup(base);
+    if (!result) { *status = MV_STORAGE_OUT_OF_MEMORY; return NULL; }
+    *status = MV_STORAGE_OK;
+    return result;
 }
 
 MvStorageStatus
@@ -174,8 +201,8 @@ mv_storage_create(const MvStorageConfig *config, MvStorage **out)
     if (!config || !out) return MV_STORAGE_INVALID_ARGUMENT;
     MvStorageStatus status = mv_storage_validate_app_id(config->app_id);
     if (status != MV_STORAGE_OK) return status;
-    char *directory = make_directory(config);
-    if (!directory) return config->directory ? MV_STORAGE_INVALID_PATH : MV_STORAGE_UNCONFIGURED;
+    char *directory = make_directory(config, &status);
+    if (!directory) return status;
     MvStorage *storage = calloc(1, sizeof(*storage));
     if (!storage) { free(directory); return MV_STORAGE_OUT_OF_MEMORY; }
     storage->directory = directory;

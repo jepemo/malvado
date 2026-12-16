@@ -9,6 +9,7 @@ import shutil
 import shlex
 import sys
 import tomllib
+import uuid
 
 
 def run(cli, *args, cwd, env=None, code=0):
@@ -57,6 +58,13 @@ def creation(cli, work, visual):
 
 
 def commands(cli, work, game):
+    app_id = "org.example.rust-" + uuid.uuid4().hex
+    runtime_env = dict(
+        os.environ,
+        MALVADO_TEST_GAME_DIR=str(game.resolve()),
+        MALVADO_TEST_STORAGE_DIR=str((work / "cli-save-root").resolve()),
+        MALVADO_TEST_APP_ID=app_id,
+    )
     doctor = run(cli, "doctor", cwd=work)
     assert "Cargo: found" in doctor and "Rust SDK: " in doctor
     (game / "malvado.toml").write_text('''schema_version = 1
@@ -64,23 +72,42 @@ def commands(cli, work, game):
 name = "Rust café 🐈"
 version = "2 beta"
 id = "org.example.rust"
-''', encoding="utf-8")
+'''.replace('org.example.rust', app_id), encoding="utf-8")
     (game / "assets").mkdir()
     (game / "assets/value.txt").write_text("asset")
-    (game / "main.rs").write_text('''use malvado::{Game, GameInfo, Error};
+    (game / "main.rs").write_text('''use malvado::{Game, GameInfo, Error, StorageError};
+use std::{cell::RefCell, rc::Rc};
 fn main() -> Result<(), Error> {
+    let expected_dir = std::fs::canonicalize(
+        std::env::var_os("MALVADO_TEST_GAME_DIR").unwrap(),
+    )
+    .unwrap();
+    std::env::set_current_dir(&expected_dir).unwrap();
     assert_eq!(std::fs::read_to_string("assets/value.txt").unwrap(), "asset");
     std::fs::write("executed", "yes").unwrap();
     std::env::set_current_dir("assets").unwrap();
-    let mut game = Game::new()?;
+    let save_root = std::path::PathBuf::from(std::env::var_os("MALVADO_TEST_STORAGE_DIR").unwrap());
+    let _ = std::fs::remove_dir_all(&save_root);
+    let mut game = Game::with_options(malvado::GameOptions {
+        storage: Some(malvado::StorageOptions::new("org.example.rust-cli-test")
+            .directory(&save_root)),
+        ..Default::default()
+    })?;
+    assert_eq!(game.game_dir()?.canonicalize().unwrap(), expected_dir);
+    assert_eq!(game.assets_dir()?.canonicalize().unwrap(), expected_dir);
     assert_eq!(game.game_info()?, GameInfo {
         name: Some("Rust café 🐈".to_owned()),
         version: Some("2 beta".to_owned()),
-        id: Some("org.example.rust".to_owned()),
+        id: Some(std::env::var("MALVADO_TEST_APP_ID").unwrap()),
     });
     game.set_assets_dir("assets")?;
     assert_eq!(std::fs::read_to_string(game.resolve_asset_path("value.txt")?).unwrap(), "asset");
-    game.spawn(|p| async move {
+    let retained = Rc::new(RefCell::new(None));
+    let retained_process = retained.clone();
+    game.spawn(move |p| async move {
+        let process_storage = p.storage()?.unwrap();
+        process_storage.write("state.bin", b"saved").map_err(Error::Storage)?;
+        *retained_process.borrow_mut() = Some(p.clone());
         println!("rust: first");
         p.frame().await;
         println!("rust: second");
@@ -89,6 +116,31 @@ fn main() -> Result<(), Error> {
     game.tick()?;
     game.tick()?;
     assert_eq!(game.process_count(), 0);
+    let storage = game.storage()?.unwrap();
+    assert_eq!(storage.read("state.bin").unwrap().as_deref(), Some(&b"saved"[..]));
+    drop(storage);
+    let process = retained.borrow_mut().take().unwrap();
+    let process_storage = process.storage()?.unwrap();
+    drop(game);
+    assert_eq!(process_storage.read("state.bin"), Err(StorageError::Closed));
+    drop(process_storage);
+    drop(process);
+    if let Some(phase) = std::env::var_os("MALVADO_TEST_MANIFEST_SAVE") {
+        let game = Game::new()?;
+        let storage = game.storage()?.unwrap();
+        let root = storage.dir().unwrap();
+        assert_eq!(root.file_name().unwrap(), std::env::var_os("MALVADO_TEST_APP_ID").unwrap());
+        if phase == "write" {
+            assert!(!root.exists());
+            storage.write("state.bin", b"manifest save").map_err(Error::Storage)?;
+        } else {
+            assert_eq!(storage.read("state.bin").unwrap().as_deref(), Some(&b"manifest save"[..]));
+            assert!(storage.delete("state.bin").unwrap());
+            drop(storage);
+            drop(game);
+            std::fs::remove_dir(root).unwrap();
+        }
+    }
     if std::env::var_os("MALVADO_TEST_ARGS").is_some() {
         assert_eq!(std::env::args().skip(1).collect::<Vec<_>>(),
             vec!["--help", "two words", "🚀"]);
@@ -117,14 +169,16 @@ fn main() -> Result<(), Error> {
     run(cli, "build", game, cwd=work)
     assert binary.stat().st_mtime_ns == timestamp
     output = run(cli, "run", game, "--", "--help", "two words", "🚀", cwd=work,
-                 env=dict(os.environ, MALVADO_TEST_MANAGED="yes", MALVADO_TEST_ARGS="yes"))
+                 env=dict(runtime_env, MALVADO_TEST_MANAGED="yes", MALVADO_TEST_ARGS="yes"))
     assert "rust: first\nrust: second" in output
+    for phase in ("write", "read"):
+        run(cli, "run", game, cwd=work, env=dict(runtime_env, MALVADO_TEST_MANIFEST_SAVE=phase))
     assert (game / "executed").read_text() == "yes"
     output = run(cli, "run", "--log-level", "info", game, cwd=work, code=2)
     assert "Game::set_log_level(level)" in output
     assert "MALVADO_LOG_LEVEL only configures the graphics backend logger" in output
     assert "rust: first" not in output
-    run(cli, "run", game, cwd=work, env=dict(os.environ, MALVADO_TEST_EXIT="yes"), code=7)
+    run(cli, "run", game, cwd=work, env=dict(runtime_env, MALVADO_TEST_EXIT="yes"), code=7)
     (game / "executed").unlink()
     run(cli, "run", "--headless", game, cwd=work, code=2)
     project_manifest = game / "malvado.toml"
@@ -218,6 +272,7 @@ def check_missing_cargo(cli, work, game):
 
 
 def exports(cli, work, game):
+    app_id = tomllib.loads((game / "malvado.toml").read_text(encoding="utf-8"))["project"]["id"]
     # Cargo owns source layout. Export must not assume a root main.rs.
     (game / "src").mkdir()
     (game / "main.rs").rename(game / "src/custom.rs")
@@ -261,7 +316,11 @@ def exports(cli, work, game):
     hidden = prefix.with_name(prefix.name + " hidden")
     prefix.rename(hidden)
     try:
-        player = run(moved / launcher, cwd=work, env=dict(os.environ, PATH=""))
+        player = run(moved / launcher, cwd=work, env=dict(
+            os.environ, PATH="", MALVADO_TEST_GAME_DIR=str(moved.resolve()),
+            MALVADO_TEST_STORAGE_DIR=str((work / "player-save-root").resolve()),
+            MALVADO_TEST_APP_ID=app_id,
+        ))
         assert "rust: first\nrust: second" in player
         assert (moved / "executed").read_text() == "yes"
     finally:
@@ -269,7 +328,11 @@ def exports(cli, work, game):
     if sys.platform == "darwin":
         run(cli, "export", "--app", cwd=game)
         app = game / "dist/game.app/Contents/MacOS"
-        assert "rust: first\nrust: second" in run(app / "game", cwd=work, env=dict(os.environ, PATH=""))
+        assert "rust: first\nrust: second" in run(app / "game", cwd=work, env=dict(
+            os.environ, PATH="", MALVADO_TEST_GAME_DIR=str(app.resolve()),
+            MALVADO_TEST_STORAGE_DIR=str((work / "app-save-root").resolve()),
+            MALVADO_TEST_APP_ID=app_id,
+        ))
     else:
         run(cli, "export", "--app", cwd=game, code=1)
     if os.name == "posix":

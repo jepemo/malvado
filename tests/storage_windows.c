@@ -20,7 +20,30 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 #include <windows.h>
+
+static MvStorage *concurrent_storage;
+static volatile LONG concurrent_failed;
+static HANDLE concurrent_start;
+
+static DWORD WINAPI
+replace_repeatedly(void *unused)
+{
+    (void)unused;
+    assert(WaitForSingleObject(concurrent_start, INFINITE) == WAIT_OBJECT_0);
+    static const char old_value[] = "old-complete-value";
+    static const char new_value[] = "new-complete-value";
+    for (unsigned i = 0; i < 500; ++i) {
+        const char *value = i & 1 ? old_value : new_value;
+        if (mv_storage_write(concurrent_storage, "race.bin", value, strlen(value)) != MV_STORAGE_OK) {
+            InterlockedExchange(&concurrent_failed, 1);
+            break;
+        }
+        Sleep(0);
+    }
+    return 0;
+}
 
 int
 main(void)
@@ -44,6 +67,26 @@ main(void)
     assert(GetFileAttributesW(root) == INVALID_FILE_ATTRIBUTES);
     const uint8_t bytes[] = { 0, 0xff, 7 };
     assert(mv_storage_write(storage, "nested/data.bin", bytes, sizeof(bytes)) == MV_STORAGE_OK);
+    WCHAR folder_path[MAX_PATH], hardlink_path[MAX_PATH], file_path[MAX_PATH];
+    assert(swprintf(folder_path, MAX_PATH, L"%ls\\nested\\as-file", root) > 0);
+    assert(CreateDirectoryW(folder_path, NULL));
+    WCHAR link_path[MAX_PATH];
+    assert(swprintf(link_path, MAX_PATH, L"%ls\\nested\\directory-link", root) > 0);
+    if (CreateSymbolicLinkW(link_path, folder_path,
+            SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
+        uint8_t *link_copy = NULL;
+        size_t link_length = 0;
+        assert(mv_storage_read(storage, "nested/directory-link", &link_copy, &link_length) == MV_STORAGE_WRONG_KIND);
+        assert(RemoveDirectoryW(link_path));
+    }
+    uint8_t *invalid_copy = NULL;
+    size_t invalid_length = 0;
+    assert(mv_storage_read(storage, "nested/as-file", &invalid_copy, &invalid_length) == MV_STORAGE_WRONG_KIND);
+    assert(swprintf(file_path, MAX_PATH, L"%ls\\nested\\data.bin", root) > 0);
+    assert(swprintf(hardlink_path, MAX_PATH, L"%ls\\hardlink.bin", base) > 0);
+    assert(CreateHardLinkW(hardlink_path, file_path, NULL));
+    assert(mv_storage_read(storage, "nested/data.bin", &invalid_copy, &invalid_length) == MV_STORAGE_WRONG_KIND);
+    assert(DeleteFileW(hardlink_path));
     WCHAR held_path[MAX_PATH];
     assert(swprintf(held_path, MAX_PATH, L"%ls\\nested\\data.bin", root) > 0);
     HANDLE held = CreateFileW(held_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -61,6 +104,30 @@ main(void)
     assert(mv_storage_read(storage, "nested/empty", &copy, &length) == MV_STORAGE_OK);
     assert(length == 0);
     mv_storage_free(copy);
+    assert(mv_storage_write(storage, "race.bin", "old-complete-value", 18) == MV_STORAGE_OK);
+    concurrent_storage = storage;
+    concurrent_start = CreateEventW(NULL, TRUE, FALSE, NULL);
+    assert(concurrent_start);
+    HANDLE writer = CreateThread(NULL, 0, replace_repeatedly, NULL, 0, NULL);
+    assert(writer);
+    static const char old_value[] = "old-complete-value";
+    static const char new_value[] = "new-complete-value";
+    assert(SetEvent(concurrent_start));
+    for (unsigned i = 0; i < 500; ++i) {
+        uint8_t *value = NULL;
+        size_t value_length = 0;
+        MvStorageStatus result = mv_storage_read(storage, "race.bin", &value, &value_length);
+        if (result != MV_STORAGE_OK ||
+            !((value_length == sizeof(old_value) - 1 && !memcmp(value, old_value, value_length)) ||
+              (value_length == sizeof(new_value) - 1 && !memcmp(value, new_value, value_length))))
+            InterlockedExchange(&concurrent_failed, 1);
+        mv_storage_free(value);
+    }
+    assert(WaitForSingleObject(writer, INFINITE) == WAIT_OBJECT_0);
+    assert(CloseHandle(writer));
+    assert(CloseHandle(concurrent_start));
+    assert(!concurrent_failed);
+    assert(mv_storage_delete(storage, "race.bin") == MV_STORAGE_OK);
     assert(mv_storage_read(storage, "missing", &copy, &length) == MV_STORAGE_MISSING);
     assert(mv_storage_mkdir(storage, "nested") == MV_STORAGE_OK);
     assert(mv_storage_write(storage, "nested/naïve-雪.bin", bytes, sizeof(bytes)) == MV_STORAGE_OK);
@@ -73,7 +140,7 @@ main(void)
     MvStorageEntry *entries = NULL;
     size_t count = 0;
     assert(mv_storage_list(storage, "nested", &entries, &count) == MV_STORAGE_OK);
-    assert(count == 3);
+    assert(count == 4);
     mv_storage_list_free(entries, count);
     entries = NULL;
     assert(mv_storage_list(storage, NULL, &entries, &count) == MV_STORAGE_OK);
@@ -86,9 +153,36 @@ main(void)
     assert(mv_storage_delete(storage, "nested/empty") == MV_STORAGE_OK);
     assert(mv_storage_delete(storage, "nested/naïve-雪.bin") == MV_STORAGE_OK);
     mv_storage_destroy(storage);
+    WCHAR local_app_data[MAX_PATH], default_root[MAX_PATH];
+    DWORD local_length = GetEnvironmentVariableW(L"LOCALAPPDATA", local_app_data, MAX_PATH);
+    assert(local_length && local_length < MAX_PATH);
+    char default_id[64];
+    snprintf(default_id, sizeof(default_id), "test.storage.win.%lu", GetCurrentProcessId());
+    MvStorageConfig default_config = { default_id, NULL, NULL };
+    MvStorage *default_storage = NULL;
+    assert(mv_storage_create(&default_config, &default_storage) == MV_STORAGE_OK);
+    char *default_directory = NULL;
+    assert(mv_storage_dir(default_storage, &default_directory) == MV_STORAGE_OK);
+    WCHAR expected_prefix[MAX_PATH];
+    assert(swprintf(expected_prefix, MAX_PATH, L"%ls\\", local_app_data) > 0);
+    WCHAR actual_directory[MAX_PATH];
+    assert(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, default_directory, -1,
+        actual_directory, MAX_PATH));
+    assert(!_wcsnicmp(actual_directory, expected_prefix, wcslen(expected_prefix)));
+    WCHAR id_wide[64];
+    assert(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, default_id, -1, id_wide, 64));
+    assert(swprintf(default_root, MAX_PATH, L"%ls\\%ls", local_app_data, id_wide) > 0);
+    mv_storage_free(default_directory);
+    assert(mv_storage_write(default_storage, "isolated", "yes", 3) == MV_STORAGE_OK);
+    mv_storage_destroy(default_storage);
+    WCHAR default_file[MAX_PATH];
+    assert(swprintf(default_file, MAX_PATH, L"%ls\\isolated", default_root) > 0);
+    assert(DeleteFileW(default_file));
+    assert(RemoveDirectoryW(default_root));
     WCHAR child[MAX_PATH];
     assert(swprintf(child, MAX_PATH, L"%ls\\nested", root) > 0);
     assert(RemoveDirectoryW(child));
+    assert(RemoveDirectoryW(folder_path));
     assert(RemoveDirectoryW(root));
     assert(swprintf(child, MAX_PATH, L"%ls\\deep", base) > 0);
     assert(RemoveDirectoryW(child));

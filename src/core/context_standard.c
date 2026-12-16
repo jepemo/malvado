@@ -21,6 +21,10 @@
 #include "malvado/storage.h"
 #include <stdlib.h>
 
+MvContext *malvado_context_create_with_launcher_defaults(double ticks_per_second,
+    unsigned max_steps, const char *directory, const MvGameInfo *game_info,
+    const MvStorageConfig *config, MvStorageStatus *storage_status);
+
 typedef struct {
     MvDrawService *draw;
     MvTextService *text;
@@ -181,6 +185,31 @@ mv_context_create_with_storage(double ticks_per_second, unsigned max_steps,
         return NULL;
     }
     malvado_context_set_storage(ctx, storage, destroy_context_storage);
+    return ctx;
+}
+
+MvContext *
+malvado_context_create_with_launcher_defaults(double ticks_per_second, unsigned max_steps,
+    const char *directory, const MvGameInfo *game_info,
+    const MvStorageConfig *config, MvStorageStatus *storage_status)
+{
+    MvGameInfo launcher_info = {NULL, NULL, NULL};
+    char *launcher_info_storage[3] = {NULL, NULL, NULL};
+    char *launcher_directory = NULL;
+    if (!malvado_game_info_from_environment(&launcher_info, launcher_info_storage)) return NULL;
+    MvGameInfo merged_info = {
+        game_info && game_info->name ? game_info->name : launcher_info.name,
+        game_info && game_info->version ? game_info->version : launcher_info.version,
+        game_info && game_info->id ? game_info->id : launcher_info.id,
+    };
+    if (!directory) {
+        launcher_directory = malvado_path_launcher_directory();
+        directory = launcher_directory;
+    }
+    MvContext *ctx = mv_context_create_with_storage(ticks_per_second, max_steps,
+        directory, &merged_info, config, storage_status);
+    for (size_t i = 0; i < 3; ++i) free(launcher_info_storage[i]);
+    free(launcher_directory);
     return ctx;
 }
 

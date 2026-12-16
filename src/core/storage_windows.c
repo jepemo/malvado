@@ -108,6 +108,7 @@ nt_error(NTSTATUS status)
     case 0xC0000034: case 0xC000003A: return MV_STORAGE_MISSING; /* OBJECT/PATH_NAME_NOT_FOUND */
     case 0xC0000022: return MV_STORAGE_PERMISSION;
     case 0xC0000035: return MV_STORAGE_WRONG_KIND; /* OBJECT_NAME_COLLISION */
+    case 0xC00000BA: return MV_STORAGE_WRONG_KIND; /* FILE_IS_A_DIRECTORY */
     case 0xC0000101: case 0xC0000103: return MV_STORAGE_WRONG_KIND; /* NOT_A_DIRECTORY / NOT_A_FILE */
     case 0xC0000043: return MV_STORAGE_PERMISSION; /* SHARING_VIOLATION */
     case 0xC000009A: return MV_STORAGE_OUT_OF_MEMORY;
@@ -149,8 +150,8 @@ wide_duplicate(const WCHAR *text)
 }
 
 static MvStorageStatus
-open_relative(HANDLE parent, const WCHAR *name, ACCESS_MASK access, ULONG disposition,
-              ULONG options, ULONG share, HANDLE *out)
+open_relative_ex(HANDLE parent, const WCHAR *name, ACCESS_MASK access, ULONG disposition,
+                 ULONG options, ULONG share, HANDLE *out, NTSTATUS *native_status)
 {
     UNICODE_STRING string;
     size_t chars = wcslen(name);
@@ -165,9 +166,17 @@ open_relative(HANDLE parent, const WCHAR *name, ACCESS_MASK access, ULONG dispos
     NTSTATUS status = nt_create_file(&handle, access | SYNCHRONIZE, &attributes, &io, NULL,
         FILE_ATTRIBUTE_NORMAL, share, disposition,
         options | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
+    if (native_status) *native_status = status;
     if (status < 0) return nt_error(status);
     *out = handle;
     return MV_STORAGE_OK;
+}
+
+static MvStorageStatus
+open_relative(HANDLE parent, const WCHAR *name, ACCESS_MASK access, ULONG disposition,
+              ULONG options, ULONG share, HANDLE *out)
+{
+    return open_relative_ex(parent, name, access, disposition, options, share, out, NULL);
 }
 
 static MvStorageStatus
@@ -302,7 +311,8 @@ root_configuration(const MvStorageConfig *config, WCHAR **path, char **utf8,
     if (config->directory) {
         if (strlen(config->directory) > 1024) return MV_STORAGE_LIMIT;
         wide = utf8_to_wide(config->directory);
-        if (!wide) return MV_STORAGE_INVALID_PATH;
+        if (!wide) return mv_storage_utf8_valid((const unsigned char *)config->directory)
+            ? MV_STORAGE_OUT_OF_MEMORY : MV_STORAGE_INVALID_PATH;
         if (!(((wide[0] >= L'A' && wide[0] <= L'Z') || (wide[0] >= L'a' && wide[0] <= L'z')) &&
               wide[1] == L':' && (wide[2] == L'\\' || wide[2] == L'/') && wide[3])) {
             free(wide); return MV_STORAGE_INVALID_PATH;
@@ -319,12 +329,13 @@ root_configuration(const MvStorageConfig *config, WCHAR **path, char **utf8,
         PWSTR local = NULL;
         HRESULT result = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, NULL, &local);
         if (FAILED(result) || !local) return MV_STORAGE_UNCONFIGURED;
+        if (wcslen(local) > 1024) { CoTaskMemFree(local); return MV_STORAGE_LIMIT; }
         size_t needed = wcslen(local) + strlen(config->app_id) + 2;
         wide = calloc(needed, sizeof(WCHAR));
         if (!wide) { CoTaskMemFree(local); return MV_STORAGE_OUT_OF_MEMORY; }
         wcscpy(wide, local); wcscat(wide, L"\\");
         WCHAR *id = utf8_to_wide(config->app_id);
-        if (!id) { free(wide); CoTaskMemFree(local); return MV_STORAGE_INVALID_IDENTITY; }
+        if (!id) { free(wide); CoTaskMemFree(local); return MV_STORAGE_OUT_OF_MEMORY; }
         *known_parent = wide_duplicate(local);
         *root_component = wide_duplicate(id);
         if (!*known_parent || !*root_component) {
@@ -335,6 +346,7 @@ root_configuration(const MvStorageConfig *config, WCHAR **path, char **utf8,
     }
     char *converted = wide_to_utf8(wide);
     if (!converted) { free(wide); return MV_STORAGE_OUT_OF_MEMORY; }
+    if (strlen(converted) > 1024) { free(converted); free(wide); return MV_STORAGE_LIMIT; }
     *path = wide; *utf8 = converted;
     return MV_STORAGE_OK;
 }
@@ -384,13 +396,37 @@ mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *l
     MvStorageStatus status = walk_parent(storage, path, 0, &parent, &leaf);
     if (status != MV_STORAGE_OK) return status;
     HANDLE file;
-    status = open_relative(parent, leaf, FILE_READ_DATA | FILE_READ_ATTRIBUTES, FILE_OPEN,
-        FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &file);
-    free(leaf); CloseHandle(parent);
-    if (status != MV_STORAGE_OK) return status;
-    status = verify_handle(file, 0, 1);
-    if (status == MV_STORAGE_OK) status = validate_handle_name(file);
-    if (status != MV_STORAGE_OK) { CloseHandle(file); return status; }
+    for (unsigned attempt = 0;; ++attempt) {
+        NTSTATUS native_status = 0;
+        status = open_relative_ex(parent, leaf, FILE_READ_DATA | FILE_READ_ATTRIBUTES, FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            &file, &native_status);
+        free(leaf); CloseHandle(parent);
+        if (status == MV_STORAGE_OK) break;
+        if ((ULONG)native_status != 0xC0000056 || attempt == 2) return status; /* DELETE_PENDING */
+        status = walk_parent(storage, path, 0, &parent, &leaf);
+        if (status != MV_STORAGE_OK) return status;
+    }
+    for (unsigned attempt = 0;; ++attempt) {
+        status = verify_handle(file, 0, 1);
+        if (status == MV_STORAGE_OK) status = validate_handle_name(file);
+        if (status != MV_STORAGE_OK) {
+            FILE_STANDARD_INFO info;
+            int detached = GetFileInformationByHandleEx(file, FileStandardInfo, &info, sizeof(info)) &&
+                info.NumberOfLinks == 0;
+            CloseHandle(file);
+            if (detached && attempt < 2) {
+                status = walk_parent(storage, path, 0, &parent, &leaf);
+                if (status != MV_STORAGE_OK) return status;
+                status = open_relative(parent, leaf, FILE_READ_DATA | FILE_READ_ATTRIBUTES, FILE_OPEN,
+                    FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &file);
+                free(leaf); CloseHandle(parent);
+                if (status == MV_STORAGE_OK) continue;
+            }
+            return status;
+        }
+        break;
+    }
     LARGE_INTEGER size;
     if (!GetFileSizeEx(file, &size)) { status = win_error(GetLastError()); CloseHandle(file); return status; }
     if (size.QuadPart < 0 || (uint64_t)size.QuadPart > STORAGE_FILE_MAX) { CloseHandle(file); return MV_STORAGE_LIMIT; }

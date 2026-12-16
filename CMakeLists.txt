@@ -481,7 +481,8 @@ else()
   add_library(storage-fault-object OBJECT src/core/storage.c)
   target_include_directories(storage-fault-object PRIVATE src/include src/core)
   target_compile_definitions(storage-fault-object PRIVATE write=storage_test_write
-    close=storage_test_close fsync=storage_test_fsync renameat=storage_test_renameat)
+    close=storage_test_close fsync=storage_test_fsync renameat=storage_test_renameat
+    strdup=storage_test_strdup)
   add_executable(storage-fault-test tests/storage_fault.c $<TARGET_OBJECTS:storage-fault-object>)
   target_link_libraries(storage-fault-test PRIVATE malvado_core)
   add_test(NAME storage_faults COMMAND storage-fault-test)

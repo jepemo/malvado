@@ -22,6 +22,7 @@ pub enum StorageError {
     Permission,
     Io,
     PostCommit,
+    Closed,
     UnexpectedNative(i32),
 }
 impl std::fmt::Display for StorageError {
@@ -85,9 +86,12 @@ impl StorageOptions {
 
 /// Independently owned persistent storage. Dropping this value closes its native service.
 pub struct Storage<'a> {
-    native: NonNull<sys::MvStorage>,
-    owned: bool,
+    backing: StorageBacking<'a>,
     _borrow: std::marker::PhantomData<&'a ()>,
+}
+enum StorageBacking<'a> {
+    Owned(NonNull<sys::MvStorage>),
+    Context(&'a crate::engine::Runtime),
 }
 impl Storage<'static> {
     pub fn new(options: StorageOptions) -> Result<Self, StorageError> {
@@ -108,25 +112,42 @@ impl Storage<'static> {
         storage_result(unsafe { sys::mv_storage_create(&config, &mut storage) })?;
         NonNull::new(storage)
             .map(|native| Self {
-                native,
-                owned: true,
+                backing: StorageBacking::Owned(native),
                 _borrow: std::marker::PhantomData,
             })
             .ok_or(StorageError::UnexpectedNative(sys::MV_STORAGE_IO))
     }
 }
 impl<'a> Storage<'a> {
-    pub(crate) fn from_context(storage: *mut sys::MvStorage) -> Option<Self> {
-        NonNull::new(storage).map(|native| Self {
-            native,
-            owned: false,
+    pub(crate) fn from_context(
+        runtime: &'a crate::engine::Runtime,
+    ) -> Result<Option<Self>, StorageError> {
+        let context = runtime.live().map_err(|_| StorageError::Closed)?;
+        // SAFETY: context is live; this only checks whether it owns storage.
+        if unsafe { sys::mv_context_storage(context) }.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            backing: StorageBacking::Context(runtime),
             _borrow: std::marker::PhantomData,
-        })
+        }))
+    }
+    fn native(&self) -> Result<NonNull<sys::MvStorage>, StorageError> {
+        match &self.backing {
+            StorageBacking::Owned(native) => Ok(*native),
+            StorageBacking::Context(runtime) => {
+                let context = runtime.live().map_err(|_| StorageError::Closed)?;
+                // SAFETY: context is live on its owner thread; do not retain this pointer.
+                NonNull::new(unsafe { sys::mv_context_storage(context) })
+                    .ok_or(StorageError::Unconfigured)
+            }
+        }
     }
     pub fn dir(&self) -> Result<std::path::PathBuf, StorageError> {
+        let native = self.native()?;
         let mut value: *mut c_char = ptr::null_mut();
-        // SAFETY: service is owned and output is initialized.
-        storage_result(unsafe { sys::mv_storage_dir(self.native.as_ptr(), &mut value) })?;
+        // SAFETY: service is live and output is initialized.
+        storage_result(unsafe { sys::mv_storage_dir(native.as_ptr(), &mut value) })?;
         let value = NativeMemory(value.cast());
         if value.0.is_null() {
             return Err(StorageError::Io);
@@ -138,12 +159,13 @@ impl<'a> Storage<'a> {
     }
     /// Read bytes. A missing file returns `Ok(None)`; all returned bytes are Rust-owned.
     pub fn read(&self, path: impl AsRef<Path>) -> Result<Option<Vec<u8>>, StorageError> {
+        let native = self.native()?;
         let path = native_path(path.as_ref()).map_err(|_| StorageError::InvalidPath)?;
         let mut bytes = ptr::null_mut();
         let mut length = 0;
         // SAFETY: owned service and initialized outputs; native allocates output on success.
         let code = unsafe {
-            sys::mv_storage_read(self.native.as_ptr(), path.as_ptr(), &mut bytes, &mut length)
+            sys::mv_storage_read(native.as_ptr(), path.as_ptr(), &mut bytes, &mut length)
         };
         if code == sys::MV_STORAGE_MISSING {
             return Ok(None);
@@ -163,11 +185,12 @@ impl<'a> Storage<'a> {
         Ok(Some(owned))
     }
     pub fn write(&self, path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), StorageError> {
+        let native = self.native()?;
         let path = native_path(path.as_ref()).map_err(|_| StorageError::InvalidPath)?;
         // SAFETY: inputs remain valid for this synchronous copying call.
         storage_result(unsafe {
             sys::mv_storage_write(
-                self.native.as_ptr(),
+                native.as_ptr(),
                 path.as_ptr(),
                 bytes.as_ptr().cast(),
                 bytes.len(),
@@ -175,18 +198,20 @@ impl<'a> Storage<'a> {
         })
     }
     pub fn exists(&self, path: impl AsRef<Path>) -> Result<bool, StorageError> {
+        let native = self.native()?;
         let path = native_path(path.as_ref()).map_err(|_| StorageError::InvalidPath)?;
         let mut found = 0;
         // SAFETY: owned service and initialized output.
         storage_result(unsafe {
-            sys::mv_storage_exists(self.native.as_ptr(), path.as_ptr(), &mut found)
+            sys::mv_storage_exists(native.as_ptr(), path.as_ptr(), &mut found)
         })?;
         Ok(found != 0)
     }
     pub fn delete(&self, path: impl AsRef<Path>) -> Result<bool, StorageError> {
+        let native = self.native()?;
         let path = native_path(path.as_ref()).map_err(|_| StorageError::InvalidPath)?;
         // SAFETY: owned service and valid terminated path for this call.
-        let code = unsafe { sys::mv_storage_delete(self.native.as_ptr(), path.as_ptr()) };
+        let code = unsafe { sys::mv_storage_delete(native.as_ptr(), path.as_ptr()) };
         if code == sys::MV_STORAGE_MISSING {
             return Ok(false);
         }
@@ -194,12 +219,14 @@ impl<'a> Storage<'a> {
         Ok(true)
     }
     pub fn mkdir(&self, path: impl AsRef<Path>) -> Result<(), StorageError> {
+        let native = self.native()?;
         let path = native_path(path.as_ref()).map_err(|_| StorageError::InvalidPath)?;
         // SAFETY: owned service and valid terminated path for this call.
-        storage_result(unsafe { sys::mv_storage_mkdir(self.native.as_ptr(), path.as_ptr()) })
+        storage_result(unsafe { sys::mv_storage_mkdir(native.as_ptr(), path.as_ptr()) })
     }
     /// List immediate children. Pass `None` to list the storage root.
     pub fn list(&self, path: Option<&Path>) -> Result<Option<Vec<StorageEntry>>, StorageError> {
+        let native = self.native()?;
         let path = path
             .map(native_path)
             .transpose()
@@ -209,7 +236,7 @@ impl<'a> Storage<'a> {
         // SAFETY: owned service and initialized outputs. Entries are copied and freed below.
         let code = unsafe {
             sys::mv_storage_list(
-                self.native.as_ptr(),
+                native.as_ptr(),
                 path.as_ref().map_or(ptr::null(), |v| v.as_ptr()),
                 &mut entries,
                 &mut count,
@@ -247,8 +274,8 @@ impl<'a> Storage<'a> {
 }
 impl Drop for Storage<'_> {
     fn drop(&mut self) {
-        if self.owned {
-            unsafe { sys::mv_storage_destroy(self.native.as_ptr()) }
+        if let StorageBacking::Owned(native) = &self.backing {
+            unsafe { sys::mv_storage_destroy(native.as_ptr()) }
         }
     }
 }

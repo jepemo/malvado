@@ -14,6 +14,17 @@ use std::task::Waker;
 
 const SIMULATION_HZ: u32 = 60;
 
+unsafe extern "C" {
+    fn malvado_context_create_with_launcher_defaults(
+        rate: f64,
+        max_steps: u32,
+        directory: *const c_char,
+        game_info: *const sys::MvGameInfo,
+        config: *const sys::MvStorageConfig,
+        storage_status: *mut i32,
+    ) -> *mut sys::MvContext;
+}
+
 /// Owned optional project identity. Contexts copy these values at creation;
 /// snapshots returned by `Game::game_info` and `ProcessContext::game_info` are
 /// independent of the context lifetime.
@@ -232,11 +243,7 @@ impl Game {
     }
     /// Borrow this game's persistent storage service, when startup options enabled it.
     pub fn storage(&self) -> Result<Option<crate::Storage<'_>>, Error> {
-        let context = self.runtime.live()?;
-        // SAFETY: context is live on its owner thread; returned service is context-owned.
-        Ok(crate::Storage::from_context(unsafe {
-            sys::mv_context_storage(context)
-        }))
+        crate::Storage::from_context(&self.runtime).map_err(storage_view_error)
     }
     /// Accumulate finite nonnegative wall time and return due logical ticks.
     /// The default clock is 60 Hz with at most five ticks per call. Excess time
@@ -371,7 +378,7 @@ impl Game {
         let mut storage_status = sys::MV_STORAGE_UNCONFIGURED;
         // SAFETY: all option strings remain alive for the call; native copies them. The returned context is uniquely owned.
         let native = unsafe {
-            sys::mv_context_create_with_storage(
+            malvado_context_create_with_launcher_defaults(
                 f64::from(SIMULATION_HZ),
                 5,
                 directory
@@ -1181,6 +1188,10 @@ pub struct ProcessContext {
     wait: Rc<WaitState>,
 }
 impl ProcessContext {
+    /// Borrow this game's persistent storage service, when startup options enabled it.
+    pub fn storage(&self) -> Result<Option<crate::Storage<'_>>, Error> {
+        crate::Storage::from_context(&self.current.inner.runtime).map_err(storage_view_error)
+    }
     /// Number of executed scheduler ticks.
     pub fn game_ticks(&self) -> Result<u64, Error> {
         crate::timing::ticks(&self.current.inner.runtime)
@@ -1424,6 +1435,12 @@ impl ProcessContext {
         }
         runtime.quit_requested.set(true);
         Ok(())
+    }
+}
+fn storage_view_error(error: crate::StorageError) -> Error {
+    match error {
+        crate::StorageError::Closed => Error::Closed,
+        error => Error::Storage(error),
     }
 }
 fn signal_in(

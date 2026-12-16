@@ -89,7 +89,6 @@ typedef struct {
 typedef struct {
     lua_State *L;
     MvContext *context;
-    MvStorage *storage_override;
     int storage_used;
     MvRuntimeId runtime_id;
     Process *items;
@@ -3871,7 +3870,7 @@ asset_read(lua_State *L)
 static MvStorage *
 check_storage(lua_State *L)
 {
-    MvStorage *storage = engine.storage_override ? engine.storage_override : mv_context_storage(engine.context);
+    MvStorage *storage = mv_context_storage(engine.context);
     if (!storage) luaL_error(L, "persistent storage is unavailable (configure a portable app_id at startup)");
     engine.storage_used = 1;
     return storage;
@@ -6771,17 +6770,23 @@ start(lua_State *L)
         if (result != MV_OK) return luaL_error(L, "startup debug override failed (%d)", result);
     }
     if (lua_istable(L, 2)) {
-        lua_getfield(L, 2, "app_id");
+        raw_option(L, 2, "app_id");
         if (!lua_isnil(L, -1)) {
             if (engine.storage_used)
                 return luaL_error(L, "configure app_id before accessing storage");
-            MvStorageConfig config = {.app_id = lua_tostring(L, -1), .directory = startup_storage_directory};
+            size_t id_length = 0;
+            const char *id = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &id_length) : NULL;
+            if (!id || strlen(id) != id_length || mv_storage_validate_app_id(id) != MV_STORAGE_OK)
+                return luaL_error(L, "app_id must be a portable application identity");
+            MvStorageConfig config = {.app_id = id, .directory = startup_storage_directory};
 #ifdef __ANDROID__
             config.android_internal_base = getenv("MALVADO_ANDROID_INTERNAL_DATA_PATH");
 #endif
-            MvStorageStatus result = mv_storage_create(&config, &engine.storage_override);
+            MvStorage *storage = NULL;
+            MvStorageStatus result = mv_storage_create(&config, &storage);
             if (result != MV_STORAGE_OK)
                 return luaL_error(L, "app_id storage configuration: %s", mv_storage_status_message(result));
+            malvado_context_set_storage(engine.context, storage, mv_storage_destroy);
         }
         lua_pop(L, 1);
     }
@@ -10133,8 +10138,6 @@ malvado_run(int argc, char **argv)
     }
     mv_context_destroy(engine.context);
     engine.context = NULL;
-    mv_storage_destroy(engine.storage_override);
-    engine.storage_override = NULL;
     invalidate_dead_handles(engine.L);
     for (size_t i = 0; i < engine.count; i++)
         cleanup(&engine.items[i]);

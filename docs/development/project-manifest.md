@@ -46,22 +46,12 @@ run `malvado run .`. All paths below are relative to that root.
 ## Fields and validation
 
 Unknown keys are errors. Values must have the stated TOML type. All sections
-and fields are optional; `schema_version` is currently optional, but when
-present it must be integer `1`.
+and fields are optional. If present, `schema_version` must be the integer `1`.
 
 | Field | Type and validation | Language applicability and effect |
 | --- | --- | --- |
 | `schema_version` | Integer; if set, exactly `1`. | All. Selects manifest format. |
 | `project.name`, `project.version`, `project.id` | Optional non-empty strings, each at most 4096 UTF-8 bytes, without Unicode control characters. | All. Supplies immutable runtime game identity and export metadata where supported; `id` is also the Android package ID input. |
-
-Persistent storage has a stricter identity rule than general project metadata:
-the ID must be lowercase ASCII dot-separated components using only `a-z`,
-`0-9`, `_`, and `-`. A managed startup context uses a portable `project.id`
-for its default storage service. If that default cannot be resolved, startup
-continues and storage remains unavailable; an explicit host or Lua startup
-configuration can provide storage. If the ID is absent or not portable,
-context storage is unavailable. See [persistent storage](../api/storage.md).
-The CLI currently has no storage-directory override option.
 | `project.language` | `"lua"`, `"c"`, or `"rust"`. | All. Explicitly selects project kind, resolving otherwise ambiguous discovery. |
 | `project.entry` | Portable UTF-8 relative path to an existing `.lua` file, at most 4095 bytes (1023 for Android export). No absolute path, empty, `.` or `..` components, hidden, `build`, `dist`, control characters, backslashes, Windows-invalid names, or symlink components. Spaces are allowed. | Lua only. Rejected for C and Rust. |
 | `game.process_fps` | Integer from 0 through 60. | Lua only. Initial process timing default. |
@@ -74,6 +64,15 @@ The CLI currently has no storage-directory override option.
 | `debug.enabled` | Boolean. | Lua only. `true` selects the default debug preset; `false` clears layers unless individually overridden. |
 | `debug.fps`, `debug.stats`, `debug.colliders`, `debug.world`, `debug.bounds`, `debug.pivots`, `debug.process_ids` | Boolean each. | Lua only. Partial layer settings. |
 | `logging.level` | One of `trace`, `debug`, `info`, `warn`, `error`, `off`. | Lua CLI runs only. Native projects reject it. |
+
+Persistent storage has a stricter identity rule than general project metadata:
+the ID must be lowercase ASCII dot-separated components using only `a-z`,
+`0-9`, `_`, and `-`. A managed startup context uses a portable `project.id`
+for its default storage service. If that default cannot be resolved, startup
+continues and storage remains unavailable; an explicit host or Lua startup
+configuration can provide storage. If the ID is absent or not portable,
+context storage is unavailable. See [persistent storage](../api/storage.md).
+The CLI currently has no storage-directory override option.
 
 An explicitly selected language must have its usual project files: Lua needs an
 entry or Lua sources; C needs `main.c` and `CMakeLists.txt`; Rust needs

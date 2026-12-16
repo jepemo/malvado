@@ -165,7 +165,11 @@ void
 malvado_context_set_storage(MvContext *ctx, MvStorage *storage,
     void (*destroy)(MvStorage *))
 {
-    if (ctx) { ctx->storage = storage; ctx->storage_destroy = destroy; }
+    if (ctx) {
+        if (ctx->storage_destroy) ctx->storage_destroy(ctx->storage);
+        ctx->storage = storage;
+        ctx->storage_destroy = destroy;
+    }
 }
 
 MvStorage *
