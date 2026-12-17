@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "malvado"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "malvado-sys",
 ]
 
 [[package]]
 name = "malvado-sys"
-version = "2.4.0"
+version = "2.5.0"
 
 [[package]]
 name = "persistent-high-scores"
