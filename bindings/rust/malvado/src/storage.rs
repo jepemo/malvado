@@ -292,7 +292,8 @@ impl Drop for NativeList {
     }
 }
 
-#[cfg(test)]
+// Storage tests use the native SDK. Miri only runs Rust code.
+#[cfg(all(test, not(miri)))]
 mod tests {
     use super::*;
     use std::{

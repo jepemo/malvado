@@ -9,6 +9,8 @@
   POSIX storage now syncs newly created parent-directory entries. If a failure
   occurs while creating nested parents, some directories can remain; retry the
   operation to continue.
+  On Android, a host override can use a directory below ancestors that allow
+  traversal but cannot be listed.
 
 - Rust games created by the native CLI now inherit its project directory and
   project identity when startup options omit them. Explicit options still take

@@ -10,6 +10,8 @@ The host resolves the root once. It is `$XDG_DATA_HOME/<app_id>` on Linux when X
 
 A trusted host can set a final absolute directory with `MvStorageConfig.directory`, Rust `StorageOptions::directory`, or the direct Lua runner's `--storage-dir` startup argument. The authoring CLI does not expose that runner argument as an option. On POSIX, the configured path must have no symlink components. `storage_dir()` returns the absolute path even if it does not exist. Only writing and `mkdir` create directories.
 
+On Android, existing parent directories of a host override can allow traversal without allowing directory listing.
+
 Paths use relative UTF-8 with `/` separators, up to 1024 bytes total and 255 bytes per component. Empty components, `.` and `..`, controls, `\`, `:`, `<`, `>`, `"`, `|`, `?`, `*`, Windows device names, trailing dots/spaces, and `.mvtmp-` prefixes (ignoring ASCII case) are invalid. Case matching follows the filesystem. File contents are binary, up to 64 MiB.
 
 ## C

@@ -13,6 +13,9 @@
  * See LICENSE for details.
  */
 #define _POSIX_C_SOURCE 200809L
+#if defined(__ANDROID__)
+#define _GNU_SOURCE
+#endif
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE
 #endif
@@ -67,6 +70,31 @@ make_directory_at(int parent, const char *name)
 }
 
 static MvStorageStatus
+open_root_component(int parent, const char *name, int create, int intermediate, int *out)
+{
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
+#ifdef __ANDROID__
+    /* Android can grant search permission on an ancestor without read access. */
+    if (intermediate) flags |= O_PATH;
+#else
+    (void)intermediate;
+#endif
+    int next = openat(parent, name, flags);
+    if (next < 0 && errno == ENOENT && create) {
+        /* Use a readable descriptor so creation can sync the parent directory. */
+        int writable_parent = openat(parent, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (writable_parent < 0) return errno_status(errno);
+        MvStorageStatus status = make_directory_at(writable_parent, name);
+        close(writable_parent);
+        if (status != MV_STORAGE_OK) return status;
+        next = openat(parent, name, flags);
+    }
+    if (next < 0) return errno_status(errno);
+    *out = next;
+    return MV_STORAGE_OK;
+}
+
+static MvStorageStatus
 ensure_root(MvStorage *storage, int create)
 {
     if (storage->root_fd >= 0) return MV_STORAGE_OK;
@@ -84,24 +112,25 @@ ensure_root(MvStorage *storage, int create)
     char *copy = strdup(storage->directory + prefix + 1);
     if (!copy) { close(fd); return MV_STORAGE_OUT_OF_MEMORY; }
     char *part = copy;
-    for (char *slash; (slash = strchr(part, '/')) != NULL;) {
-        *slash = 0;
-        if (create && *part) {
-            MvStorageStatus created = make_directory_at(fd, part);
-            if (created != MV_STORAGE_OK) { free(copy); close(fd); return created; }
+    while (*part) {
+        char *slash = strchr(part, '/');
+        char *rest = part + strlen(part);
+        if (slash) {
+            *slash = '\0';
+            rest = slash + 1;
+            while (*rest == '/') ++rest;
         }
-        int next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-        if (next < 0) { int e = errno; free(copy); close(fd); return errno_status(e); }
-        close(fd); fd = next; part = slash + 1;
-    }
-    if (create && *part) {
-        MvStorageStatus created = make_directory_at(fd, part);
-        if (created != MV_STORAGE_OK) { free(copy); close(fd); return created; }
-    }
-    if (*part) {
-        int next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-        if (next < 0) { int e = errno; free(copy); close(fd); return errno_status(e); }
-        close(fd); fd = next;
+        if (*part) {
+            int next;
+            MvStorageStatus status = open_root_component(fd, part, create, *rest != '\0', &next);
+            close(fd);
+            if (status != MV_STORAGE_OK) {
+                free(copy);
+                return status;
+            }
+            fd = next;
+        }
+        part = rest;
     }
     free(copy);
     storage->root_fd = fd;
