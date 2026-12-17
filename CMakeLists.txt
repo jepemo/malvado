@@ -482,7 +482,7 @@ else()
   target_include_directories(storage-fault-object PRIVATE src/include src/core)
   target_compile_definitions(storage-fault-object PRIVATE write=storage_test_write
     close=storage_test_close fsync=storage_test_fsync renameat=storage_test_renameat
-    strdup=storage_test_strdup)
+    strdup=storage_test_strdup fstatat=storage_test_fstatat)
   if(ANDROID)
     # Bionic's fortified write calls bypass the fault hook in this test object.
     target_compile_options(storage-fault-object PRIVATE -U_FORTIFY_SOURCE)
