@@ -17,7 +17,16 @@ Run `mise run test-docs` to check repository links and heading anchors.
 
 ## Prepare a candidate documentation artifact
 
-Run **Publish documentation** with both the version and the full commit SHA.
+For an optional standalone preview, run **Publish documentation** with both
+the version and the full commit SHA. Omitting both inputs deploys Pages.
+The platform candidate builds its own snapshot. Use the snapshot in the
+verified release bundle for publication.
+
+```sh
+gh workflow run pages.yml --repo jepemo/malvado --ref main \
+  -f version=VERSION -f revision=FULL_COMMIT_SHA
+```
+
 The candidate commit must contain finalized notes for that version.
 The workflow builds the guides and examples from that commit with the
 current Astro renderer. Links to repository files and the source checkout
@@ -68,6 +77,35 @@ mise exec -- python3 ../tools/prepare_versioned_site.py \
    Use the same version, tag and revision for any separately authorized
    registry publication.
 
+## Prepare the public upload files
+
+Use the files from the verified output of `tools/collect_release_candidate.py`.
+Expect these separate public assets, in addition to the release bundle:
+
+- `malvado-sdk-VERSION-darwin-arm64.tar.gz` and its `.sha256` sidecar.
+- `malvado-sdk-VERSION-linux-x86_64.tar.gz` and its `.sha256` sidecar.
+- `malvado-sdk-VERSION-windows-AMD64.tar.gz` and its `.sha256` sidecar.
+- `malvado-source-FULL_COMMIT_SHA.tar.gz` and its `.sha256` sidecar.
+
+The installer downloads SDKs and sidecars separately. Package the verified candidate
+directory as `malvado-VERSION-release-bundle.tar.gz`. Include `docs/VERSION/`
+without a top-level wrapper directory so Pages can extract it. Extract into a new
+directory and verify `SHA256SUMS` again before upload. Packaging does not rebuild
+or change the candidate files.
+
+Record the exact upload names and SHA-256 digests in a manifest before upload.
+Keep it with the original upload files, `SHA256SUMS`, candidate metadata and run
+reports in a durable location chosen by the maintainer, preferably outside the
+worktree. `mise run clean-builds` removes ignored directories under root
+`build/`, root `build-*/`, and `docs/website/build/`. Verify the retained files
+before cleanup and again on restart. Do not commit the binaries. Record the
+location so recovery does not depend on unexpired Actions artifacts.
+
+With authorization, upload to a matching draft. Download every uploaded file
+and check it against the manifest before making the release public. Stop on
+missing, unexpected or conflicting assets. Verify the public downloads against
+the same manifest. Do not use a historical release as the inventory for a new one.
+
 ## Record publication
 
 After the GitHub release and its assets are public, check the published
@@ -80,8 +118,15 @@ For a newly published release, the entry on the publishing branch must use
 the canonical note file from the tag. Historical backfills predate this
 workflow. The Pages build renders repository files and retrieves the bundles
 for the versions listed for hosting. Update the installer availability
-in [release.mjs](../website/scripts/release.mjs) when the corresponding
-installer and assets have been verified.
+in [release.mjs](../website/scripts/release.mjs) only for the verified stable
+or prerelease channel. On hosts supported by the shell installer, use the
+public installer with `--version VERSION --prefix NEW_ISOLATED_PREFIX`. Do not
+change the user's PATH. Check the installed `bin/malvado --version`. Follow the
+platform install guide for other hosts and record any checks you could not run.
+Update the target's `docs/versions/VERSION.md` and `docs/versions/README.md`
+with the actual publication status and verification limits. Leave tagged notes
+and unverified platform checkboxes intact. Report unrelated historical status
+mismatches for separate authorized reconciliation.
 
 Run `python3 tools/release_notes.py index`, `mise run test-docs` and
 `python3 tools/release_notes.py check --verify-tags`. After the Pages

@@ -260,6 +260,18 @@ The [example catalog proposal](docs/roadmap/examples.md) describes the target la
 
 ## 5. Development workflow
 
+### Repository skills
+
+Use the [create-release skill](.agents/skills/create-release/SKILL.md) to
+prepare or resume a release. Load `create-release` in OpenCode or mention
+`$create-release` in Codex. Give a target version or ask for a read-only
+version proposal. If skill discovery is unavailable, read the file directly.
+
+Use the [address-review skill](.agents/skills/address-review/SKILL.md) to act
+on existing PR feedback. Load `address-review` in OpenCode or use
+`$address-review 170` in Codex. Give a PR number or URL, or use the current
+branch. Ask for a read-only assessment when you do not want local changes.
+
 Before making changes:
 
 1. Read the relevant implementation, tests, and documentation.
