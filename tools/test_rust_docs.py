@@ -65,10 +65,11 @@ def main():
             raise RuntimeError("no Rust guide snippets found")
         for path, index, body in cases:
             name = path.stem.replace("-", "_") + f"_{index}"
+            if not re.search(r"^fn main\s*\(", body, re.MULTILINE):
+                body = ("fn main() -> Result<(), Box<dyn std::error::Error>> {\n"
+                        "    (|| {\n" + body + "\n    })()?;\n    Ok(())\n}")
             (work / f"src/bin/{name}.rs").write_text(
-                f"// {path.relative_to(ROOT)}, Rust block {index}\n"
-                "fn main() -> Result<(), Box<dyn std::error::Error>> {\n"
-                "    (|| {\n" + body + "\n    })()?;\n    Ok(())\n}\n")
+                f"// {path.relative_to(ROOT)}, Rust block {index}\n" + body + "\n")
         fixtures(work)
         subprocess.run(["cargo", "build", "--offline", "--bins",
                         *(["--release"] if args.release else [])], cwd=work, env=env, check=True, timeout=180)

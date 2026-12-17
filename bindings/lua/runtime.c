@@ -9985,8 +9985,9 @@ malvado_run(int argc, char **argv)
                 fprintf(stderr, "Invalid host storage directory override\n");
                 return 2;
             }
-            startup_storage_directory = strdup(path);
+            startup_storage_directory = malloc(length + 1);
             if (!startup_storage_directory) return 1;
+            memcpy(startup_storage_directory, path, length + 1);
         } else if (strncmp(argv[index], "--project-startup=", 18) == 0) {
             if (startup_packet) return 2;
             startup_packet = argv[index] + 18;

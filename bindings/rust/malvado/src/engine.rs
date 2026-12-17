@@ -1785,6 +1785,8 @@ pub(crate) fn acquire(runtime: &Rc<Runtime>, id: u64) -> Result<Handle, Error> {
 mod query_tests {
     use super::*;
 
+    // This test uses the native process clock, which Miri cannot execute.
+    #[cfg(not(miri))]
     #[test]
     fn delta_uses_native_ticks_even_when_the_host_does_not_call_game_tick() -> Result<(), Error> {
         let mut game = Game::new()?;
