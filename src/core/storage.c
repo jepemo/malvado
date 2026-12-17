@@ -273,7 +273,8 @@ mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *l
     if (fstatat(parent, leaf, &st, AT_SYMLINK_NOFOLLOW)) {
         status = errno_status(errno); free(leaf); close(parent); return status;
     }
-    if (!S_ISREG(st.st_mode) || st.st_nlink != 1) { free(leaf); close(parent); return MV_STORAGE_WRONG_KIND; }
+    /* A replacement can unlink the old file while fstatat is looking it up. */
+    if (!S_ISREG(st.st_mode) || st.st_nlink > 1) { free(leaf); close(parent); return MV_STORAGE_WRONG_KIND; }
     int fd = openat(parent, leaf, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) { status = errno_status(errno); free(leaf); close(parent); return status; }
     free(leaf); close(parent);

@@ -34,6 +34,7 @@
 enum Fault { NONE, SHORT, FULL, FLUSH, CLOSE, REPLACE, DIRECTORY_SYNC, INTERRUPT };
 static enum Fault fault;
 static int fail_strdup;
+static int replaced_during_lookup;
 static int ready_fd;
 
 ssize_t storage_test_write(int fd, const void *buf, size_t count)
@@ -59,6 +60,16 @@ char *storage_test_strdup(const char *text)
     char *copy = malloc(size);
     if (copy) memcpy(copy, text, size);
     return copy;
+}
+
+int storage_test_fstatat(int parent, const char *name, struct stat *info, int flags)
+{
+    int result = fstatat(parent, name, info, flags);
+    if (result == 0 && replaced_during_lookup && !strcmp(name, "score")) {
+        /* The lookup can still refer to the old file after it is unlinked. */
+        info->st_nlink = 0;
+    }
+    return result;
 }
 
 int storage_test_fsync(int fd)
@@ -136,6 +147,9 @@ int main(void)
     fault = SHORT;
     assert(mv_storage_write(storage, "score", "old", 3) == MV_STORAGE_OK);
     fault = NONE;
+    replaced_during_lookup = 1;
+    check_bytes(storage, "old");
+    replaced_during_lookup = 0;
     check_bytes(storage, "old");
     for (enum Fault mode = FULL; mode <= REPLACE; ++mode) {
         fault = mode;
