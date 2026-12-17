@@ -68,6 +68,13 @@ mise exec -- python3 ../tools/prepare_versioned_site.py \
    Use the same version, tag and revision for any separately authorized
    registry publication.
 
+For a release with a documentation snapshot, package the verified candidate
+directory as `malvado-VERSION-release-bundle.tar.gz`. Include `docs/VERSION/`
+without a top-level wrapper directory so Pages can extract it. Extract into a new
+directory and verify `SHA256SUMS` again before upload. Save the exact upload
+files and their SHA-256 digests for verification and recovery after the Actions
+artifact expires. Packaging does not rebuild or change the candidate files.
+
 ## Record publication
 
 After the GitHub release and its assets are public, check the published

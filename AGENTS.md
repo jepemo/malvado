@@ -260,6 +260,13 @@ The [example catalog proposal](docs/roadmap/examples.md) describes the target la
 
 ## 5. Development workflow
 
+### Release preparation skill
+
+Use the [create-release skill](.agents/skills/create-release/SKILL.md) to
+prepare or resume a release. Load `create-release` in OpenCode or mention
+`$create-release` in Codex. Give a target version or ask for a read-only
+version proposal. If skill discovery is unavailable, read the file directly.
+
 Before making changes:
 
 1. Read the relevant implementation, tests, and documentation.
