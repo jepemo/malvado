@@ -48,7 +48,7 @@ Use the Visual Studio 2022 C++ desktop workload on x64 with these exact inputs:
 
 | Component | Required version |
 | --- | --- |
-| Visual Studio installation build | `17.14.37906.3` |
+| Visual Studio installation build | `17.14.37906.3` or `17.14.37930.15` |
 | MSVC toolset directory | `14.44.35207` |
 | C compiler | `19.44.35230.0` |
 | Windows SDK | `10.0.26100.0` |
@@ -66,6 +66,6 @@ its own short temporary probe directory.
 Use a new `--work` directory when replacing a previous unpinned test tree.
 Cached generator selections cannot bypass the requested pins. Missing versions
 produce an installation error instead of a silent fallback to another compiler.
-Install the listed VS build, C++ workload/toolset and Windows SDK before retrying.
+Install one of the listed VS builds, the C++ workload and toolset, and the Windows SDK before retrying.
 This does not install tools or claim a hermetic Windows image. The hosted runner
 can change; a removed pinned version requires a deliberate baseline review.

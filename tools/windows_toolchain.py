@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 GENERATOR = "Visual Studio 17 2022"
-VS_BUILD = "17.14.37906.3"
+VS_BUILDS = ("17.14.37906.3", "17.14.37930.15")
 MSVC = "14.44.35207"
 COMPILER = "19.44.35230.0"
 SDK = "10.0.26100.0"
@@ -19,12 +19,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def select_instance(instances):
     for item in instances:
-        if item.get("installationVersion") != VS_BUILD or not item.get("installationPath"):
+        build = item.get("installationVersion")
+        if build not in VS_BUILDS or not item.get("installationPath"):
             continue
         instance = Path(item["installationPath"])
         if (instance / f"VC/Tools/MSVC/{MSVC}/bin/Hostx64/x64/cl.exe").is_file() and (instance / "MSBuild/Current/Bin/MSBuild.exe").is_file():
-            return instance
-    raise RuntimeError(f"Install VS 2022 build {VS_BUILD} with MSVC {MSVC}; no matching instance was found")
+            return instance, build
+    builds = " or ".join(VS_BUILDS)
+    raise RuntimeError(f"Install VS 2022 build {builds} with MSVC {MSVC}; no matching instance was found")
 
 
 def selection_environment(instance, base):
@@ -33,9 +35,9 @@ def selection_environment(instance, base):
                 CMAKE_GENERATOR_PLATFORM=PLATFORM, CMAKE_GENERATOR_TOOLSET=TOOLSET)
 
 
-def validate_selection(facts, instance):
+def validate_selection(facts, instance, vs_build):
     expected = dict(generator=GENERATOR, platform=PLATFORM, toolset=TOOLSET,
-                    vs_build=VS_BUILD, compiler_id="MSVC", compiler_version=COMPILER, sdk=SDK)
+                    vs_build=vs_build, compiler_id="MSVC", compiler_version=COMPILER, sdk=SDK)
     for name, value in expected.items():
         if facts.get(name) != value:
             raise RuntimeError(f"Windows toolchain mismatch: {name}: expected {value!r}, got {facts.get(name)!r}")
@@ -74,7 +76,7 @@ def prepare(work):
                                    text=True, encoding="utf-8-sig", capture_output=True, check=True, timeout=30)
         log.write(discovery.stdout)
         log.flush()
-        instance = select_instance(json.loads(discovery.stdout))
+        instance, vs_build = select_instance(json.loads(discovery.stdout))
         kits = programs / "Windows Kits/10"
         for name in (f"Include/{SDK}/um/Windows.h", f"Include/{SDK}/ucrt/stdlib.h", f"Lib/{SDK}/um/x64/kernel32.lib"):
             if not (kits / name).is_file():
@@ -88,7 +90,7 @@ def prepare(work):
             log.flush()
             subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
             facts = dict(line.split("=", 1) for line in (build / "selection.txt").read_text().splitlines())
-            validate_selection(facts, instance)
+            validate_selection(facts, instance, vs_build)
             validate_cache(build, environment)
             for config in ("Debug", "Release"):
                 subprocess.run(["cmake", "--build", str(build), "--config", config], env=environment,

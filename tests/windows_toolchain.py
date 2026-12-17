@@ -23,9 +23,9 @@ class ToolchainTests(unittest.TestCase):
             path.touch()
         return instance
 
-    def facts(self, instance):
+    def facts(self, instance, vs_build):
         return dict(generator=toolchain.GENERATOR, platform=toolchain.PLATFORM,
-                    toolset=toolchain.TOOLSET, instance=str(instance), vs_build=toolchain.VS_BUILD,
+                    toolset=toolchain.TOOLSET, instance=str(instance), vs_build=vs_build,
                     compiler=str(instance / f'VC/Tools/MSVC/{toolchain.MSVC}/bin/Hostx64/x64/cl.exe'),
                     compiler_id='MSVC', compiler_version=toolchain.COMPILER, sdk=toolchain.SDK)
 
@@ -35,8 +35,10 @@ class ToolchainTests(unittest.TestCase):
     def test_selects_pinned_complete_instance_instead_of_latest(self):
         with tempfile.TemporaryDirectory() as temporary:
             instance = self.instance(Path(temporary))
-            record = dict(installationVersion=toolchain.VS_BUILD, installationPath=str(instance))
-            self.assertEqual(toolchain.select_instance([dict(record, installationVersion='18.0.1'), record]), instance)
+            unknown = dict(installationVersion='18.0.1', installationPath=str(instance))
+            for build in ('17.14.37906.3', '17.14.37930.15'):
+                record = dict(unknown, installationVersion=build)
+                self.assertEqual(toolchain.select_instance([unknown, record]), (instance, build))
             for records in ([], [{}], [dict(record, installationVersion='17.14.0')]):
                 with self.assertRaisesRegex(RuntimeError, 'no matching instance'):
                     toolchain.select_instance(records)
@@ -54,11 +56,14 @@ class ToolchainTests(unittest.TestCase):
 
     def test_detects_compiler_sdk_generator_and_instance_mismatch(self):
         instance = Path('VS')
-        facts = self.facts(instance)
-        toolchain.validate_selection(facts, instance)
+        old_build, new_build = toolchain.VS_BUILDS
+        facts = self.facts(instance, new_build)
+        toolchain.validate_selection(facts, instance, new_build)
+        with self.assertRaisesRegex(RuntimeError, 'vs_build'):
+            toolchain.validate_selection(facts, instance, old_build)
         for name in facts:
             with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, 'mismatch'):
-                toolchain.validate_selection(dict(facts, **{name: 'different'}), instance)
+                toolchain.validate_selection(dict(facts, **{name: 'different'}), instance, new_build)
 
     def test_old_cached_default_cannot_bypass_pins(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -72,6 +77,7 @@ class ToolchainTests(unittest.TestCase):
 
     def prepare_fixture(self, root, *, fail=False, missing_sdk=False):
         instance = self.instance(root)
+        vs_build = toolchain.VS_BUILDS[-1]
         environment = {'PROGRAMFILES(X86)': str(root), 'KEEP': 'original'}
         if not missing_sdk:
             for name in (f'Include/{toolchain.SDK}/um/Windows.h', f'Include/{toolchain.SDK}/ucrt/stdlib.h', f'Lib/{toolchain.SDK}/um/x64/kernel32.lib'):
@@ -82,13 +88,13 @@ class ToolchainTests(unittest.TestCase):
         def run(command, **kwargs):
             calls.append((command, kwargs))
             if '-format' in command:
-                return subprocess.CompletedProcess(command, 0, json.dumps([dict(installationPath=str(instance), installationVersion=toolchain.VS_BUILD)]))
+                return subprocess.CompletedProcess(command, 0, json.dumps([dict(installationPath=str(instance), installationVersion=vs_build)]))
             if '-S' in command:
                 build = Path(command[-1])
                 builds.append(build)
                 if fail:
                     raise subprocess.CalledProcessError(1, command)
-                (build / 'selection.txt').write_text(''.join(f'{k}={v}\n' for k, v in self.facts(instance).items()))
+                (build / 'selection.txt').write_text(''.join(f'{k}={v}\n' for k, v in self.facts(instance, vs_build).items()))
                 self.cache(build, kwargs['env'])
                 for config in ('Debug', 'Release'):
                     (build / f'program-{config}.txt').write_text(str(build / f'probe-{config}.exe'))
