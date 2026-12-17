@@ -109,7 +109,13 @@ static unsigned check_temporaries(const char *root, int remove)
 
 int main(void)
 {
-#ifdef __APPLE__
+#if defined(__ANDROID__)
+    /* The emulator runner gives each test run a writable working directory. */
+    const char suffix[] = "/mv-storage-fault-XXXXXX";
+    char tmp[384];
+    assert(getcwd(tmp, sizeof(tmp) - sizeof(suffix)));
+    strcat(tmp, suffix);
+#elif defined(__APPLE__)
     char tmp[] = "/private/tmp/mv-storage-fault-XXXXXX";
 #else
     char tmp[] = "/tmp/mv-storage-fault-XXXXXX";

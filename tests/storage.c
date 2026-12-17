@@ -21,6 +21,7 @@
 #endif
 #include "malvado/storage.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,7 +72,13 @@ main(void)
     assert(mv_storage_validate_app_id(id) == MV_STORAGE_OK);
     id[200] = 'a'; id[201] = '\0';
     assert(mv_storage_validate_app_id(id) == MV_STORAGE_INVALID_IDENTITY);
-#ifdef __APPLE__
+#if defined(__ANDROID__)
+    /* The emulator runner gives each test run a writable working directory. */
+    const char suffix[] = "/mv-storage-test-XXXXXX";
+    char tmp[384];
+    assert(getcwd(tmp, sizeof(tmp) - sizeof(suffix)));
+    strcat(tmp, suffix);
+#elif defined(__APPLE__)
     char tmp[] = "/private/tmp/mv-storage-test-XXXXXX";
 #else
     char tmp[] = "/tmp/mv-storage-test-XXXXXX";
@@ -167,10 +174,19 @@ main(void)
     assert(snprintf(hardlink, sizeof(hardlink), "%s/nested/linked-data", root) > 0);
     char source[600];
     assert(snprintf(source, sizeof(source), "%s/folder/child", root) > 0);
-    assert(link(source, hardlink) == 0);
-    assert(mv_storage_read(storage, "nested/linked-data", &readback, &length) == MV_STORAGE_WRONG_KIND);
-    assert(mv_storage_read(storage, "folder/child", &readback, &length) == MV_STORAGE_WRONG_KIND);
-    unlink(hardlink);
+    if (link(source, hardlink) == 0) {
+        assert(mv_storage_read(storage, "nested/linked-data", &readback, &length) == MV_STORAGE_WRONG_KIND);
+        assert(mv_storage_read(storage, "folder/child", &readback, &length) == MV_STORAGE_WRONG_KIND);
+        assert(unlink(hardlink) == 0);
+    } else {
+#ifdef __ANDROID__
+        /* The emulator shell may not be allowed to create hard links. */
+        assert(errno == EACCES || errno == EPERM || errno == EOPNOTSUPP);
+        fprintf(stderr, "Hard-link check unavailable: %s\n", strerror(errno));
+#else
+        assert(!"Failed to create a hard link for the storage test");
+#endif
+    }
     assert(mv_storage_delete(storage, "nested/data.bin") == MV_STORAGE_OK);
     assert(mv_storage_delete(storage, "nested/data.bin") == MV_STORAGE_MISSING);
 

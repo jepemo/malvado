@@ -483,6 +483,10 @@ else()
   target_compile_definitions(storage-fault-object PRIVATE write=storage_test_write
     close=storage_test_close fsync=storage_test_fsync renameat=storage_test_renameat
     strdup=storage_test_strdup)
+  if(ANDROID)
+    # Bionic's fortified write calls bypass the fault hook in this test object.
+    target_compile_options(storage-fault-object PRIVATE -U_FORTIFY_SOURCE)
+  endif()
   add_executable(storage-fault-test tests/storage_fault.c $<TARGET_OBJECTS:storage-fault-object>)
   target_link_libraries(storage-fault-test PRIVATE malvado_core)
   add_test(NAME storage_faults COMMAND storage-fault-test)

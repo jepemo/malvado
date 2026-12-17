@@ -122,6 +122,8 @@ class AndroidVerifierTests(unittest.TestCase):
         build = verifier.ROOT / "build-android" / "Debug"
         self.assertEqual(verifier.remap(str(build / "space name.json"), build, "/owned"),
                          "/owned/bin/space name.json")
+        self.assertEqual(verifier.remap(f"--storage-dir={build / 'storage-test-root'}", build, "/owned"),
+                         "--storage-dir=/owned/bin/storage-test-root")
         unrelated = str(verifier.ROOT) + "-other/file"
         self.assertEqual(verifier.remap(unrelated, build, "/owned"), unrelated)
 

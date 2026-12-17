@@ -106,6 +106,9 @@ def shell(prefix, log, arguments, *, cwd=None, environment=(), timeout=60, check
 
 
 def remap(value, build, remote):
+    option = "--storage-dir="
+    if value.startswith(option):
+        return option + remap(value[len(option):], build, remote)
     for local, target in ((build, remote + "/bin"), (ROOT, remote + "/source")):
         if value == str(local):
             return target
