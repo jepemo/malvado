@@ -77,8 +77,9 @@ If evidence is incomplete or contradictory, continue read-only investigation.
 Stop before any mutation that depends on the disputed evidence. Report the
 exact blocker and next action if you cannot resolve it.
 
-Before publication, release candidates must match the exact current remote
-`main` revision. Inspect runs with `gh run list --branch main --commit SHA`
+For a new release with no tag or draft, the candidate must match current remote
+`main`. If a tag or draft already exists, skip this new-release gate and use
+the recovery rules below. Inspect runs with `gh run list --branch main --commit SHA`
 and jobs with `gh run view RUN_ID --json jobs`. Watch pending runs with
 `gh run watch RUN_ID --exit-status`. Check applicable required checks. Require
 the complete CI, Windows, and Android workflows described in `docs/development/ci.md`,
@@ -139,19 +140,25 @@ explicit maintainer authorization. After merge, check remote `main` again.
 If it moved, re-evaluate the diff, notes and all evidence; obtain passing full
 platform runs for the new exact SHA. Never carry old-SHA green checks forward.
 
-For the finalized candidate SHA, follow the candidate procedure in the publishing
-guide. **Publish documentation** (`pages.yml`) takes `version` and `revision`
-to build `docs-VERSION-SHA`. Supply both inputs: omitting both deploys Pages.
-**Platform candidate** (`platform-candidate.yml`) takes `sha`, `ci`, `windows`,
-`android`, and `version` to build `release-candidate-VERSION-SHA`. Use complete
-passing CI, Windows and Android run IDs for the same SHA. Review
+For the finalized candidate SHA, use the complete passing CI, Windows and
+Android run IDs for that SHA. With dispatch authorization:
+
+```sh
+gh workflow run platform-candidate.yml --repo jepemo/malvado --ref main \
+  -f sha=FULL_COMMIT_SHA -f ci=CI_RUN_ID -f windows=WINDOWS_RUN_ID \
+  -f android=ANDROID_RUN_ID -f version=VERSION
+```
+
+Review `release-candidate-VERSION-SHA`, including
 the platform report and draft bundle. Verify the pinned toolchain and matching
 host authoring CLI/private Lua companion, the source archive, docs and notes
 digest/metadata, all expected architectures, SDK versions, checksums and
 notices. Validate every bundle checksum with the platform-appropriate command
-documented in `docs/development/ci.md`. Follow the publishing runbook to package
-the verified files for upload and retain the exact bytes and digests for recovery.
-A missing artifact or mismatch blocks progress.
+documented in `docs/development/ci.md`. The standalone Pages preview in
+`docs/development/publishing.md` is optional. The verified bundle includes the
+snapshot to publish. Follow the runbook's **Prepare the public upload files**
+section for the full inventory and durable retention. Check the retained files
+before `mise run clean-builds`. A missing artifact or mismatch blocks progress.
 
 ## Phase 4: authorized publication
 
@@ -163,14 +170,14 @@ publishing any package. Obtain separate authorization for a registry. If
 authorization is absent, stop with the verified candidate ready for an
 authorized maintainer; do not create a draft as a “safe” step.
 
-Before acting, refresh remote `main`, tag, draft and release state. Recheck that
-all required checks pass and the selected run attempts are still current. A rerun
-requires a fresh platform gate and bundle, even on the same SHA. If `main` moved,
-return to candidate verification and obtain authorization for the newly verified
-candidate. With authorization, create the tag only if missing. Check
-that the remote tag resolves to the tested SHA before promoting the verified
-bundle. Use its `RELEASE-NOTES.md` as the release body. Mark alpha, beta and RC
-releases as prereleases.
+Before acting, refresh remote `main`, tag, draft and release state. For an
+untagged candidate, recheck required checks and selected run attempts. A rerun
+requires a fresh platform gate and bundle. If `main` moved, verify the new
+candidate and obtain authorization for it. For an existing tag or draft, use
+the recovery rules below. Verify the remote tag resolves to the tested SHA
+before upload. Prefer an authorized draft. Compare every uploaded file with
+the retained name and digest manifest before publishing. Use the bundle's
+`RELEASE-NOTES.md` as the release body. Mark alpha, beta and RC as prereleases.
 Do not rebuild, replace or attach unverified files. Use the same version, tag
 and source revision for separately authorized registry publication.
 
@@ -179,15 +186,18 @@ and source revision for separately authorized registry publication.
 Use `gh release view vVERSION --json tagName,isDraft,isPrerelease,publishedAt,assets,url`
 to check the public record. Verify the remote tag SHA and compare the public
 downloads and checksums to the verified bundle. Where feasible, install from a
-clean location, check `malvado --version`, and run a minimal game. Report platform
+clean prefix with the explicit target version as described in the runbook,
+check `malvado --version`, and run a minimal game. Report platform
 limits and verify installer availability before advertising it.
 Report actual availability for each separately authorized registry.
 
 Only after public release and assets are verified, update the actual UTC date
 and docs availability in `docs/changelog/publications.json` as the runbook
-describes. Reuse an existing entry for the version. Update
-`docs/website/scripts/release.mjs` only for verified installers
-and assets. Run `python3 tools/release_notes.py index`, `mise run test-docs`, and
+describes. Reuse an existing entry for the version. Reconcile the target's
+version page and version index with the public status and actual evidence.
+Update `docs/website/scripts/release.mjs` only after verifying the corresponding
+installer and assets. Report unrelated historical mismatches separately.
+Run `python3 tools/release_notes.py index`, `mise run test-docs`, and
 `python3 tools/release_notes.py check --verify-tags`. Use a normal follow-up PR
 if records need changes. Verify the Pages deployment, the live changelog and
 versioned docs on `malvado.dev/docs/changelog/` and `malvado.dev/VERSION/docs/`,
@@ -196,18 +206,25 @@ is ready and still contains later entries.
 
 ## Recovery and final report
 
-On restart, re-enter at the first incomplete phase using recorded evidence and
-re-inspect remote state. Reconcile ambiguous workflow dispatches, tag creation,
-release creation and uploads before retrying; never duplicate an operation,
-move a tag, or clobber verified assets. For a partially public release, after
-explicit authorization recover by uploading only the original verified
-missing files, then recheck checksums and release state. A Pages-only failure
-may be retried with the same verified catalog entry and bundle. Any source or
-notes change invalidates the candidate and requires a new exact-SHA validation
-and bundle. Report exact blockers and the next safe action.
+On restart, inspect GitHub and the retained manifest before retrying anything.
+Resume at the first incomplete step. Never move a tag or overwrite verified assets.
 
-Report: target and candidate SHA; phase completed; workflow runs and artifact
-evidence; public release and website links; tag, release, registry and Pages
-status; files or PRs changed; checks with actual outcomes; limitations; and next
-action needing authorization. Distinguish passed, failed, pending and unavailable.
+- **Untagged and no draft:** recheck current `main`. Changed source or notes
+  require a new verified candidate.
+- **Existing tag or draft, not public:** confirm the original SHA, authorization
+  and evidence with the maintainer, especially if `main` advanced. Resume only
+  for the original verified SHA if repository policy permits and the retained
+  reports, manifest and files still match. Check any existing tag by its peeled
+  SHA. Upload only missing files. If evidence expired and no verified copy
+  exists, or the tag or draft conflicts, stop. Ask the maintainer to recover the
+  original evidence or plan a separate release under a new version. Do not
+  rebuild replacements or point the existing tag or draft at newer `main`.
+- **Public:** verify or finish the original uploads with authorization, even
+  if newer `main` is red. If only Pages failed, retry Pages with the same
+  catalog entry and verified bundle.
+
+Report progress using the outputs of each phase: (1) version, SHA and blockers;
+(2) canonical notes; (3) PR, run IDs and durable artifact location; (4) tag and
+release or authorization needed; (5) public assets, registry and Pages status,
+with links. Give actual check results, limits and the next action.
 Report completion only after publication and all required verification.
