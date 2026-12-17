@@ -2,7 +2,7 @@
 
 | Version | Scope |
 | --- | --- |
-| [2.5.0](2.5.0.md) | In preparation: save files, game timers, spatial queries, and indexed sprite palettes. |
+| [2.5.0](2.5.0.md) | Published stable release with save files, game timers, spatial queries, and indexed sprite palettes. |
 | [2.4.0](2.4.0.md) | Unpublished candidate with process visual properties, asset reads, logical resolution, and color palettes. |
 | [2.3.0](2.3.0.md) | Published stable release with Lua watch and launch arguments, gameplay helpers, desktop window modes, and project metadata. |
 | [2.2.0](2.2.0.md) | Published stable release with optional project manifests, runtime diagnostics, and selective native SDK targets. |
