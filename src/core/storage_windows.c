@@ -389,9 +389,11 @@ mv_storage_dir(MvStorage *storage, char **out)
 }
 
 MvStorageStatus
-mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *length)
+malvado_storage_read_bounded(MvStorage *storage, const char *path,
+    size_t max_bytes, uint8_t **bytes, size_t *length)
 {
     if (!storage || !bytes || !length) return MV_STORAGE_INVALID_ARGUMENT;
+    if (max_bytes > STORAGE_FILE_MAX) max_bytes = STORAGE_FILE_MAX;
     HANDLE parent; WCHAR *leaf;
     MvStorageStatus status = walk_parent(storage, path, 0, &parent, &leaf);
     if (status != MV_STORAGE_OK) return status;
@@ -429,13 +431,16 @@ mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *l
     }
     LARGE_INTEGER size;
     if (!GetFileSizeEx(file, &size)) { status = win_error(GetLastError()); CloseHandle(file); return status; }
-    if (size.QuadPart < 0 || (uint64_t)size.QuadPart > STORAGE_FILE_MAX) { CloseHandle(file); return MV_STORAGE_LIMIT; }
+    if (size.QuadPart < 0 || (uint64_t)size.QuadPart > max_bytes) {
+        CloseHandle(file);
+        return MV_STORAGE_LIMIT;
+    }
     size_t cap = (size_t)size.QuadPart, used = 0;
     uint8_t *data = malloc(cap ? cap : 1);
     if (!data) { CloseHandle(file); return MV_STORAGE_OUT_OF_MEMORY; }
     for (;;) {
         if (used == cap) {
-            if (cap == STORAGE_FILE_MAX) {
+            if (cap == max_bytes) {
                 BYTE extra;
                 DWORD got = 0;
                 if (!ReadFile(file, &extra, 1, &got, NULL)) { status = win_error(GetLastError()); free(data); CloseHandle(file); return status; }
@@ -443,7 +448,7 @@ mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *l
                 break;
             }
             size_t grown_cap = cap ? cap * 2 : 4096;
-            if (grown_cap > STORAGE_FILE_MAX) grown_cap = STORAGE_FILE_MAX;
+            if (grown_cap > max_bytes) grown_cap = max_bytes;
             uint8_t *grown = realloc(data, grown_cap);
             if (!grown) { free(data); CloseHandle(file); return MV_STORAGE_OUT_OF_MEMORY; }
             data = grown; cap = grown_cap;
@@ -456,6 +461,12 @@ mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *l
     if (CloseHandle(file) == 0) { status = win_error(GetLastError()); free(data); return status; }
     *bytes = data; *length = used;
     return MV_STORAGE_OK;
+}
+
+MvStorageStatus
+mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *length)
+{
+    return malvado_storage_read_bounded(storage, path, STORAGE_FILE_MAX, bytes, length);
 }
 
 MvStorageStatus

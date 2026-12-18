@@ -17,6 +17,7 @@ await mkdir(output, { recursive: true });
 const conceptNames = new Set([
   'lua-processes',
   'lua-instance-methods',
+  'lua-json',
   'lua-language-server',
   'c-contract',
   'rust-processes',

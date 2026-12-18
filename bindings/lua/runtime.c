@@ -57,6 +57,7 @@
 #include "malvado/palette.h"
 #include "runner/runtime.h"
 #include "json.h"
+#include "core/storage_internal.h"
 
 enum { LUA_SIMULATION_HZ = 60, LUA_FADE_MAX_TICKS = 1000000 };
 
@@ -3945,20 +3946,20 @@ storage_read(lua_State *L)
     }
     LuaStorageGuard *guard = new_storage_guard(L, 0);
     uint8_t *bytes = NULL; size_t length = 0;
-    MvStorageStatus status = mv_storage_read(check_storage(L), path, &bytes, &length);
+    MvStorage *storage = check_storage(L);
+    MvStorageStatus status = format
+        ? malvado_storage_read_bounded(storage, path, MALVADO_JSON_MAX_BYTES, &bytes, &length)
+        : mv_storage_read(storage, path, &bytes, &length);
     guard->value = bytes;
     if (status == MV_STORAGE_MISSING) { lua_pop(L, 1); lua_pushnil(L); return 1; }
     if (status != MV_STORAGE_OK) {
         lua_pop(L, 1);
+        if (format && status == MV_STORAGE_LIMIT)
+            return luaL_error(L, "storage_read '%s': %s (JSON input limit: 4 MiB)",
+                              path, mv_storage_status_message(status));
         return luaL_error(L, "storage_read '%s': %s", path, mv_storage_status_message(status));
     }
     if (format) {
-        if (length > 4 * 1024 * 1024) {
-            mv_storage_free(bytes);
-            guard->value = NULL;
-            lua_remove(L, -1);
-            return luaL_error(L, "storage_read '%s': JSON input exceeds 4 MiB", path);
-        }
         int decode_status = malvado_json_decode_buffer(L, (char *)bytes, length);
         mv_storage_free(bytes);
         guard->value = NULL;
@@ -9542,11 +9543,15 @@ open_module(lua_State *L)
     malvado_json_push_null(L);
     lua_setfield(L, -2, "JSON_NULL");
     lua_newtable(L);
-    lua_getfield(L,-2,"json_encode"); lua_setfield(L,-2,"encode");
-    lua_getfield(L,-2,"json_decode"); lua_setfield(L,-2,"decode");
-    lua_getfield(L,-2,"json_array"); lua_setfield(L,-2,"array");
-    malvado_json_push_null(L); lua_setfield(L,-2,"NULL");
-    lua_setfield(L,-2,"json");
+    lua_getfield(L, -2, "json_encode");
+    lua_setfield(L, -2, "encode");
+    lua_getfield(L, -2, "json_decode");
+    lua_setfield(L, -2, "decode");
+    lua_getfield(L, -2, "json_array");
+    lua_setfield(L, -2, "array");
+    malvado_json_push_null(L);
+    lua_setfield(L, -2, "NULL");
+    lua_setfield(L, -2, "json");
     static const char *const math_names[] = {"lerp", "inverse_lerp", "clamp", "wrap", "remap",
         "approach", "normalize_angle", "lerp_angle", "angle_difference", "angle_towards", "displacement"};
     lua_newtable(L);

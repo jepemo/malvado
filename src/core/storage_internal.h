@@ -22,4 +22,7 @@
 int mv_storage_compare_entries(const void *left, const void *right);
 int mv_storage_utf8_valid(const unsigned char *text);
 MvStorageStatus mv_storage_validate_path(const char *path);
+/* Apply a lower byte limit without changing storage path or ownership rules. */
+MvStorageStatus malvado_storage_read_bounded(MvStorage *storage, const char *path,
+    size_t max_bytes, uint8_t **bytes, size_t *length);
 #endif

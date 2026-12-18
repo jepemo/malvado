@@ -1,6 +1,6 @@
 # Persistence roadmap
 
-Status: D1 passed macOS, Linux, and Windows storage tests and a Lua APK restart test on Android. D2–D5 are proposals, not contracts or promises.
+Status: D1 passed macOS, Linux, and Windows storage tests and a Lua APK restart test on Android. D2 is implemented for Lua. D3–D5 are proposals.
 
 Storage is for player/game state, not executable code or bundled assets. Each phase must retain explicit ownership and error reporting across C, Lua and Rust. The current [storage API](../api/storage.md) is the source of truth for implemented behavior.
 
@@ -10,9 +10,7 @@ Storage is for player/game state, not executable code or bundled assets. Each ph
 
 ## D2 — structured saves
 
-**Superseded:** D2 structured saves were implemented as part of issue #156. The proposed `storage_save("saves/slot1.json", data)` and `storage_load(path)` functions are not APIs; use the JSON codec with storage byte reads and writes. See the [Lua JSON guide](../api/lua-json.md) and [storage API](../api/storage.md). D2 does not add a second codec or replace authored resource reads.
-
-The structured-save API uses the codec and rules described in the [Lua JSON guide](../api/lua-json.md).
+[#165](https://github.com/jepemo/malvado/issues/165) implements D2 for Lua. Use `storage_write(path, data, "json")` and `storage_read(path, "json")` in place of the proposed `storage_save` and `storage_load`. Storage and authored assets share the [Lua JSON codec](../api/lua-json.md). The [C and Rust storage APIs](../api/storage.md) still read and write bytes.
 
 Games should keep a game-owned `schema_version` independent of the engine version. Games reconstruct processes with new identities; no automatic coroutine, handle, scheduler or resource serialization is provided.
 

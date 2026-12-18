@@ -19,6 +19,8 @@
 #include "malvado/malvado.h"
 #include <stddef.h>
 
+#define MALVADO_JSON_MAX_BYTES (4u * 1024u * 1024u)
+
 int malvado_asset_read(lua_State *L, const MvContext *context);
 int malvado_json_encode(lua_State *L);
 int malvado_json_decode(lua_State *L);

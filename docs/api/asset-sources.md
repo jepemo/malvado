@@ -19,7 +19,7 @@ Only that format value is supported. It returns Lua tables, strings, booleans,
  numbers, or the JSON null sentinel for a JSON null root. Objects use string keys. Arrays use
  consecutive indices starting at 1 and retain their array identity. Empty
  objects and arrays remain distinguishable. Duplicate object keys are errors.
- JSON null values use `mv.json.null`; null array and object members are preserved.
+ JSON null values use `mv.json.NULL`; null array and object members are preserved.
 Integers must fit Lua's signed integer range. Decimal and exponent numbers use
 finite binary64 values with normal floating-point rounding. Values outside the
 finite range are errors. Objects and arrays can nest up to 64 levels
