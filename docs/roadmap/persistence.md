@@ -10,11 +10,11 @@ Storage is for player/game state, not executable code or bundled assets. Each ph
 
 ## D2 — structured saves
 
-Store selected inventory, settings and progress in JSON. Reuse the codec from [#156](https://github.com/jepemo/malvado/issues/156); D2 does not add another codec or replace authored resource reads. A provisional Lua API is `storage_save("saves/slot1.json", data)` and `storage_load(path)`. Save encodes before the D1 write. Load reports missing data separately from invalid JSON and I/O failure. C callers can use an existing JSON library with D1-owned byte buffers. Rust callers can use `serde_json` with typed records. Do not introduce a shared dynamic value type in C and Rust.
+**Superseded:** D2 structured saves were implemented as part of issue #156. The proposed `storage_save("saves/slot1.json", data)` and `storage_load(path)` functions are not APIs; use the JSON codec with storage byte reads and writes. See the [Lua JSON guide](../api/lua-json.md) and [storage API](../api/storage.md). D2 does not add a second codec or replace authored resource reads.
 
-Coordinate the format with `mv.json.encode`, `decode`, `array`, and `null`, including flat Lua aliases and `import_globals`. Use string keys for objects, dense arrays, an explicit empty array (`json.array {}`), and an object for an ordinary empty table. Preserve explicit null, booleans, valid UTF-8 strings and escapes. Reject sparse or mixed keys, duplicate keys, cycles, unsupported objects, non-finite numbers, and excessive nesting or size. Test deterministic key ordering and evaluate optional pretty printing. Never execute Lua code or deserialization hooks.
+The structured-save API uses the codec and rules described in the [Lua JSON guide](../api/lua-json.md).
 
-Compare codec behavior for integers above 2⁵³ and choose an exact interoperable range before setting a contract. The asset cJSON parser stores numbers as doubles and is not required by standalone storage. Use cross-language fixtures for numeric boundaries, null, empty arrays and malformed inputs. Measure decode memory at the size and depth limits. Require a game-owned `schema_version` independent of the engine version. Games reconstruct processes with new identities; no automatic coroutine, handle, scheduler or resource serialization. Accept D2 when fixtures round-trip, bad data never looks missing, and settings/inventory examples exercise explicit reconstruction.
+Games should keep a game-owned `schema_version` independent of the engine version. Games reconstruct processes with new identities; no automatic coroutine, handle, scheduler or resource serialization is provided.
 
 ## D3 — save slots and recovery
 

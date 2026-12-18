@@ -11,17 +11,26 @@ from pathlib import Path
 def main():
     runner = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="malvado lua assets ") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         game, cwd, configured = (root / "game", root / "caller", root / "configured assets")
         game.mkdir()
         cwd.mkdir()
         configured.mkdir()
+        storage = root / "storage"
+        storage.mkdir()
         (game / "binary.bin").write_bytes(b"first\0middle\xffend")
         (game / "empty.bin").write_bytes(b"")
         (game / "valid.json").write_text(
-            '{"name":"café","items":[1,{"zero":0,"off":false}],"nothing":null,"array":[],"object":{}}',
+            '{"name":"café","items":[1,{"zero":0,"off":false}],"nothing":null,"array":[],"object":{},'
+            '"custom":{"markers":[],"metadata":{},"label":"雪","visible":false,"next":null}}',
             encoding="utf-8")
         (game / "root-null.json").write_text("null", encoding="utf-8")
+        # Model the version, instances, markers and collisions in Abisme's scene fixture.
+        (game / "scene.json").write_text(
+            '{"version":1,"id":"forest","name":"Forest",'
+            '"instances":[{"id":"hero","definition":"actor",'
+            '"properties":{"inventory":[],"metadata":{},"label":"雪","visible":false,"next":null}}],'
+            '"markers":{"spawn":{"x":12,"y":0}},"collisions":[]}', encoding="utf-8")
         (game / "array-null.json").write_text("[1,null]", encoding="utf-8")
         (game / "bad.json").write_text('{"x": }', encoding="utf-8")
         with (game / "large.json").open("wb") as file:
@@ -41,12 +50,15 @@ assert(mv.asset_read("space name-ø.bin") == "héllo")
 assert(mv.asset_read("valid.json", "json").name == "café")
 local value = mv.asset_read("valid.json", "json")
 assert(value.items[1] == 1 and value.items[2].zero == 0 and value.items[2].off == false)
-assert(value.nothing == nil and next(value.array) == nil and next(value.object) == nil)
+assert(value.nothing == mv.JSON_NULL)
+assert(#value.array == 0 and next(value.object) == nil)
 assert(getmetatable(value.array) == nil and getmetatable(value.object) == nil)
 assert(select("#", mv.asset_read("root-null.json", "json")) == 1)
-assert(mv.asset_read("root-null.json", "json") == nil)
+local root_null = mv.asset_read("root-null.json", "json")
+assert(root_null == mv.JSON_NULL)
+assert(mv.json_encode(root_null) == "null")
 local ok, err = pcall(mv.asset_read, "array-null.json", "json")
-assert(not ok and err:find("null array", 1, true) and err:find("array-null.json", 1, true))
+assert(ok and err[2] == mv.JSON_NULL and mv.json_encode(err) == "[1,null]")
 ok, err = pcall(mv.asset_read, "bad.json", "json")
 assert(not ok and err:find("bad.json", 1, true) and err:find("byte", 1, true), tostring(err))
 ok, err = pcall(mv.asset_read, "large.json", "json")
@@ -91,8 +103,22 @@ assert(not ok)
 assert(type(mv.asset_read("depth-limit.json", "json")) == "table")
 mv.import_globals()
 assert(asset_read == mv.asset_read)
-assert(json_decode == nil and json_encode == nil and json_load == nil and json_null == nil)
-assert(mv.json == nil)
+assert(json_decode == mv.json_decode and json_encode == mv.json_encode)
+assert(json_array == mv.json_array)
+assert(mv.json.decode == mv.json_decode and mv.json.encode == mv.json_encode)
+local raw = mv.asset_read("scene.json")
+local scene = mv.asset_read("scene.json", "json")
+local properties = scene.instances[1].properties
+assert(properties.next == mv.JSON_NULL and properties.label == "雪" and properties.visible == false)
+assert(mv.json.encode(properties.inventory) == "[]" and mv.json.encode(properties.metadata) == "{}")
+local canonical = mv.json_encode(mv.json_decode(raw))
+assert(canonical == mv.json_encode(scene))
+mv.start(function()
+    assert(mv.storage.write("scene.json", raw))
+    assert(mv.json.encode(mv.storage.read("scene.json", "json")) == canonical)
+    assert(storage_write("scene.json", scene, "json"))
+    assert(storage_read("scene.json") == canonical)
+end, {app_id = "test.json-integration"})
 ''', encoding="utf-8")
         (game / "numbers.json").write_text(
             '{"min":-9223372036854775808,"max":9223372036854775807,'
@@ -103,7 +129,8 @@ assert(mv.json == nil)
         (game / "depth-limit.json").write_text("[" * 64 + "0" + "]" * 64, encoding="ascii")
         env = os.environ.copy()
         env["MV_CONFIGURED_ASSETS"] = str(configured)
-        result = subprocess.run([str(runner), "--headless", str(game / "check.lua")],
+        result = subprocess.run([str(runner), "--headless", f"--storage-dir={storage}",
+                                 str(game / "check.lua")],
                                 cwd=cwd, env=env, text=True, capture_output=True, timeout=30)
         if result.returncode:
             raise RuntimeError(f"Lua asset_read integration failed:\n{result.stdout}\n{result.stderr}")

@@ -41,6 +41,9 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.storage.delete` | Delete a stored regular file | [persistent storage](storage.md) |
 | `mv.storage.list` | List immediate stored entries | [persistent storage](storage.md) |
 | `mv.storage.mkdir` | Create a stored directory | [persistent storage](storage.md) |
+| `mv.json.encode` | Encode a Lua value as JSON | [Lua JSON](lua-json.md) |
+| `mv.json.decode` | Decode a JSON string | [Lua JSON](lua-json.md) |
+| `mv.json.array` | Mark a table as a JSON array | [Lua JSON](lua-json.md) |
 | `mv.color.rgb` | Construct an RGB color | [color API](color.md) |
 | `mv.color.rgba` | Construct an RGBA color | [color API](color.md) |
 | `mv.color.hsv` | Construct an HSV color | [color API](color.md) |

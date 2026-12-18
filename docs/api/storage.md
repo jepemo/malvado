@@ -35,13 +35,13 @@ if (status == MV_STORAGE_OK) {
 
 ## Lua
 
-Set `app_id` in a returned game table or in `start(init, options)`. It is checked before `init`. Use `mv.storage.read`, `mv.storage_read`, or `storage_read` after `import_globals()`; all seven operations follow the same naming pattern.
+Set `app_id` in a returned game table or in `start(init, options)`. It is checked before `init`. Use `mv.storage.read`, `mv.storage_read`, or `storage_read` after `import_globals()`. Reads and writes accept the optional format `"json"`; omit it or pass `nil` for raw bytes. See the [Lua JSON guide](lua-json.md) for value types and limits.
 
 | Function on `mv.storage` | Result |
 | --- | --- |
 | `dir()` | Absolute root path. |
-| `read(path)` | Byte string, including `""` for an empty file, or `nil` if absent. |
-| `write(path, bytes)` | `true` after replacing the file; creates missing parent directories. |
+| `read(path, format?)` | Byte string (including `""`) or `nil` if absent; with `"json"`, decoded JSON and explicit null values. |
+| `write(path, data, format?)` | `true` after replacing the file; creates missing parent directories. For `"json"`, encoding completes before any file is changed. |
 | `exists(path)` | `true` for a supported regular file; `false` for a directory or missing path. |
 | `delete(path)` | `true` when removed, `false` if absent. |
 | `list(path?)` | Immediate `{name, kind}` entries in UTF-8 byte order, `{}` if empty, or `nil` if absent. Omit the path to list the root. |

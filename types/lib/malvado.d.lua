@@ -258,6 +258,8 @@
 ---@field process MvProcessNamespace
 ---@field time MvTimeNamespace
 ---@field storage MvStorageNamespace
+---@field json MvJsonNamespace
+---@field JSON_NULL userdata
 ---@field timer MvTimerNamespace
 ---@field input MvInputNamespace
 ---@field graphics MvGraphicsNamespace
@@ -385,10 +387,10 @@ function malvado.palette_find(palette, color) end
 function malvado.palette_rotate(palette, options) end
 
 ---@overload fun(path: string, format?: nil): string
----@overload fun(path: string, format: "json"): table|string|number|boolean|nil
+---@overload fun(path: string, format: "json"): MvJsonValue
 ---@param path string
 ---@param format "json"
----@return table|string|number|boolean|nil
+---@return MvJsonValue
 function malvado.asset_read(path, format) end
 
 ---@class MvStorageEntry
@@ -397,20 +399,25 @@ function malvado.asset_read(path, format) end
 ---@alias MvStorageEntries MvStorageEntry[]
 ---@class MvStorageNamespace
 ---@field dir fun(): string
----@field read fun(path: string): string?
----@field write fun(path: string, bytes: string): boolean
+---@field read (fun(path: string, format?: nil): string?)|(fun(path: string, format: "json"): MvJsonValue?)
+---@field write (fun(path: string, bytes: string, format?: nil): boolean)|(fun(path: string, value: MvJsonValue?, format: "json"): boolean)
 ---@field exists fun(path: string): boolean
 ---@field delete fun(path: string): boolean
 ---@field list fun(path?: string): MvStorageEntries?
 ---@field mkdir fun(path: string): boolean
 ---@return string
 function malvado.storage_dir() end
+---@overload fun(path: string, format?: nil): string?
 ---@param path string
----@return string?
-function malvado.storage_read(path) end
+---@param format "json"
+---@return MvJsonValue?
+function malvado.storage_read(path, format) end
+---@overload fun(path: string, bytes: string, format?: nil): boolean
 ---@param path string
----@param bytes string
-function malvado.storage_write(path, bytes) end
+---@param value MvJsonValue?
+---@param format "json"
+---@return boolean
+function malvado.storage_write(path, value, format) end
 ---@param path string
 ---@return boolean
 function malvado.storage_exists(path) end
@@ -423,6 +430,26 @@ function malvado.storage_list(path) end
 ---@param path string
 ---@return boolean
 function malvado.storage_mkdir(path) end
+
+---@alias MvJsonValue table|string|number|boolean|userdata
+---@class MvJsonEncodeOptions
+---@field pretty boolean? Format with two-space indentation.
+---@class MvJsonNamespace
+---@field encode fun(value: MvJsonValue?, options?: MvJsonEncodeOptions): string
+---@field decode fun(text: string): MvJsonValue
+---@field array fun(table?: table): table
+---@field NULL userdata
+
+---@param value MvJsonValue?
+---@param options? MvJsonEncodeOptions
+---@return string
+function malvado.json_encode(value, options) end
+---@param text string
+---@return MvJsonValue
+function malvado.json_decode(text) end
+---@param table? table
+---@return table
+function malvado.json_array(table) end
 
 ---@class MvPoint
 ---@field x number

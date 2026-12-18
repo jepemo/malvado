@@ -17,7 +17,15 @@
 
 #include "lua.h"
 #include "malvado/malvado.h"
+#include <stddef.h>
 
 int malvado_asset_read(lua_State *L, const MvContext *context);
+int malvado_json_encode(lua_State *L);
+int malvado_json_decode(lua_State *L);
+int malvado_json_decode_buffer(lua_State *L, char *bytes, size_t length);
+int malvado_json_array(lua_State *L);
+void malvado_json_push_null(lua_State *L);
+int malvado_json_is_null(lua_State *L, int index);
+void malvado_json_init(lua_State *L);
 
 #endif

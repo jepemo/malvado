@@ -96,7 +96,7 @@ export default {
     description: 'Read bytes or decode an authored JSON file from the current asset root.',
     signatures: ['mv.asset_read(path, format?)', 'asset_read(path, format?)'],
     params: [['path', 'Required relative or absolute file path.'], ['format', 'Use "json" to decode JSON. Omit it or pass nil to read raw bytes.']],
-    returns: 'Without format, one string containing the complete file bytes. With "json", one Lua value. Invalid paths, non-regular files, read errors, files over 64 MiB, and invalid JSON raise a Lua error. JSON decoding is limited to 4 MiB and 64 nested levels.',
+    returns: 'Without format, one string containing the complete file bytes. With "json", one Lua value. JSON arrays and null values are preserved, and duplicate object keys raise an error. JSON decoding is limited to 4 MiB, 64 levels and 4096 members per container.',
     exampleId: 'reference-asset-read',
     exampleSetup: 'Run the example with Malvado. No window or optional asset importer is required.',
     exampleResult: 'The example prints the room name and player start coordinates.',
