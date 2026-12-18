@@ -18,6 +18,36 @@ const fields = (prefix, definitions) =>
 const fpgIndex = 'Required Lua number representable as an integer. Enumeration starts at 1, in file order.';
 
 const reference = {
+  'json/json_encode': {
+    description: 'Encode a Lua value as JSON.',
+    signatures: ['mv.json.encode(value, options?)', 'mv.json_encode(value, options?)', 'json_encode(value, options?)'],
+    params: [['value', 'A JSON-compatible Lua value.'], ['options', 'Optional table. `pretty = true` selects two-space indentation.']],
+    returns: 'Compact JSON by default. Pretty output uses two-space indentation and has no trailing newline. Object keys are byte-sorted. Unsupported values, invalid UTF-8, cycles and non-finite numbers raise errors.',
+    exampleId: 'reference-asset-read',
+    exampleSetup: 'Run the JSON resource example with Malvado. No window is required.',
+    exampleResult: 'The example reads and decodes a room JSON asset.',
+    related: ['json_decode', 'json_array'],
+  },
+  'json/json_decode': {
+    description: 'Decode a JSON string into Lua values.',
+    signatures: ['mv.json.decode(text)', 'mv.json_decode(text)', 'json_decode(text)'],
+    params: [['text', 'A JSON string, up to 4 MiB.']],
+    returns: 'One decoded value. Duplicate object keys, invalid input, integers outside the signed Lua range, excess depth or container size raise errors. JSON null uses `mv.json.NULL` or `JSON_NULL`.',
+    exampleId: 'reference-asset-read',
+    exampleSetup: 'Run the JSON resource example with Malvado. No window is required.',
+    exampleResult: 'The example reads and decodes a room JSON asset.',
+    related: ['json_encode', 'json_array'],
+  },
+  'json/json_array': {
+    description: 'Mark a table as a JSON array, including an empty array.',
+    signatures: ['mv.json.array(table?)', 'mv.json_array(table?)', 'json_array(table?)'],
+    params: [['table', 'Optional dense sequence table. Omission creates an empty array.']],
+    returns: 'The same table marked as an array. A sparse table raises an error.',
+    exampleId: 'reference-asset-read',
+    exampleSetup: 'Run the JSON resource example with Malvado. No window is required.',
+    exampleResult: 'The example reads and decodes a room JSON asset.',
+    related: ['json_encode', 'json_decode'],
+  },
   'game/game_info': {
     description: 'Read the managed project identity before game startup.',
     signatures: ['mv.game_info()', 'game_info()', 'mv.game.info()'],

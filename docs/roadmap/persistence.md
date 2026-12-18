@@ -1,6 +1,6 @@
 # Persistence roadmap
 
-Status: D1 passed macOS, Linux, and Windows storage tests and a Lua APK restart test on Android. D2–D5 are proposals, not contracts or promises.
+Status: D1 passed macOS, Linux, and Windows storage tests and a Lua APK restart test on Android. D2 is implemented for Lua. D3–D5 are proposals.
 
 Storage is for player/game state, not executable code or bundled assets. Each phase must retain explicit ownership and error reporting across C, Lua and Rust. The current [storage API](../api/storage.md) is the source of truth for implemented behavior.
 
@@ -10,11 +10,9 @@ Storage is for player/game state, not executable code or bundled assets. Each ph
 
 ## D2 — structured saves
 
-Store selected inventory, settings and progress in JSON. Reuse the codec from [#156](https://github.com/jepemo/malvado/issues/156); D2 does not add another codec or replace authored resource reads. A provisional Lua API is `storage_save("saves/slot1.json", data)` and `storage_load(path)`. Save encodes before the D1 write. Load reports missing data separately from invalid JSON and I/O failure. C callers can use an existing JSON library with D1-owned byte buffers. Rust callers can use `serde_json` with typed records. Do not introduce a shared dynamic value type in C and Rust.
+[#165](https://github.com/jepemo/malvado/issues/165) implements D2 for Lua. Use `storage_write(path, data, "json")` and `storage_read(path, "json")` in place of the proposed `storage_save` and `storage_load`. Storage and authored assets share the [Lua JSON codec](../api/lua-json.md). The [C and Rust storage APIs](../api/storage.md) still read and write bytes.
 
-Coordinate the format with `mv.json.encode`, `decode`, `array`, and `null`, including flat Lua aliases and `import_globals`. Use string keys for objects, dense arrays, an explicit empty array (`json.array {}`), and an object for an ordinary empty table. Preserve explicit null, booleans, valid UTF-8 strings and escapes. Reject sparse or mixed keys, duplicate keys, cycles, unsupported objects, non-finite numbers, and excessive nesting or size. Test deterministic key ordering and evaluate optional pretty printing. Never execute Lua code or deserialization hooks.
-
-Compare codec behavior for integers above 2⁵³ and choose an exact interoperable range before setting a contract. The asset cJSON parser stores numbers as doubles and is not required by standalone storage. Use cross-language fixtures for numeric boundaries, null, empty arrays and malformed inputs. Measure decode memory at the size and depth limits. Require a game-owned `schema_version` independent of the engine version. Games reconstruct processes with new identities; no automatic coroutine, handle, scheduler or resource serialization. Accept D2 when fixtures round-trip, bad data never looks missing, and settings/inventory examples exercise explicit reconstruction.
+Games should keep a game-owned `schema_version` independent of the engine version. Games reconstruct processes with new identities; no automatic coroutine, handle, scheduler or resource serialization is provided.
 
 ## D3 — save slots and recovery
 

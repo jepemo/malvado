@@ -16,13 +16,13 @@ local room = mv.asset_read("levels/forest.json", "json")
 second argument or pass `nil` to get one Lua string containing the exact file bytes, including
 embedded zero bytes. Pass the exact string `"json"` to decode JSON instead.
 Only that format value is supported. It returns Lua tables, strings, booleans,
-numbers, or `nil` for a JSON null root. Objects use string keys. Arrays use
-consecutive indices starting at 1. Empty objects and arrays both become empty
-tables. If an object repeats a key, the last value wins. JSON null object
-members are omitted; null array members are errors.
+ numbers, or the JSON null sentinel for a JSON null root. Objects use string keys. Arrays use
+ consecutive indices starting at 1 and retain their array identity. Empty
+ objects and arrays remain distinguishable. Duplicate object keys are errors.
+ JSON null values use `mv.json.NULL`; null array and object members are preserved.
 Integers must fit Lua's signed integer range. Decimal and exponent numbers use
-finite binary64 values and normal floating-point rounding, which can round very
-small values to zero. Values outside the finite range are errors. Objects and arrays can nest up to 64 levels
+finite binary64 values with normal floating-point rounding. Values outside the
+finite range are errors. Objects and arrays can nest up to 64 levels
 and contain at most 4096 members each. JSON input is limited to 4 MiB. Byte reads
 are limited to 64 MiB.
 

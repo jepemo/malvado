@@ -9,6 +9,7 @@ returns and errors.
 
 See the [namespace inventory](lua-namespaces.md) for functions that are also available through `mv` namespaces.
 See [instance methods](lua-instance-methods.md) for optional handle syntax.
+JSON globals are `json_encode`, `json_decode`, `json_array`, and `JSON_NULL`; see the [Lua JSON guide](lua-json.md).
 Color constructors/operations and palette operations are exported as globals;
 see [colors](color.md) and [palettes](palette.md) for exact signatures.
 Use one options table with `camera_create(options)` and `region(options)`.
@@ -87,6 +88,10 @@ numeric limits, angle units and process-collider behavior.
 | `storage_delete` | `mv.storage_delete` |
 | `storage_list` | `mv.storage_list` |
 | `storage_mkdir` | `mv.storage_mkdir` |
+| `json_encode` | `mv.json_encode` |
+| `json_decode` | `mv.json_decode` |
+| `json_array` | `mv.json_array` |
+| `JSON_NULL` | `mv.JSON_NULL` |
 | `world_overlap` | `mv.world_overlap` |
 | `collision_contains` | `mv.collision_contains` |
 | `collision_raycast` | `mv.collision_raycast` |

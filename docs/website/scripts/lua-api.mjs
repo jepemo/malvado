@@ -33,6 +33,12 @@ const groups = [
       'normalize_angle', 'lerp_angle', 'angle_difference', 'angle_towards', 'displacement'],
   },
   {
+    id: 'json', label: 'JSON', ns: 'json', guide: 'lua-json',
+    summary: 'Encode and decode bounded JSON values.',
+    flat: ['json_encode', 'json_decode', 'json_array'],
+    constants: ['JSON_NULL'],
+  },
+  {
     id: 'input', label: 'Input', ns: 'input', guide: 'keyboard',
     summary: 'Read the keyboard, mouse, controllers and typed text.',
     flat: ['key', 'key_pressed', 'key_released', 'mouse_position', 'mouse_game_position', 'mouse_button',

@@ -263,9 +263,11 @@ mv_storage_dir(MvStorage *storage, char **out)
 }
 
 MvStorageStatus
-mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *length)
+malvado_storage_read_bounded(MvStorage *storage, const char *path,
+    size_t max_bytes, uint8_t **bytes, size_t *length)
 {
     if (!storage || !bytes || !length) return MV_STORAGE_INVALID_ARGUMENT;
+    if (max_bytes > STORAGE_FILE_MAX) max_bytes = STORAGE_FILE_MAX;
     int parent; char *leaf;
     MvStorageStatus status = walk_parent(storage, path, 0, &parent, &leaf);
     if (status != MV_STORAGE_OK) return status;
@@ -282,16 +284,28 @@ mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *l
     /* A concurrent atomic replacement can unlink this open file. Its bytes
      * remain readable through the descriptor until we close it. */
     if (!S_ISREG(st.st_mode) || st.st_nlink > 1) { close(fd); return MV_STORAGE_WRONG_KIND; }
-    if (st.st_size < 0 || (uintmax_t)st.st_size > STORAGE_FILE_MAX) { close(fd); return MV_STORAGE_LIMIT; }
+    if (st.st_size < 0 || (uintmax_t)st.st_size > max_bytes) {
+        close(fd);
+        return MV_STORAGE_LIMIT;
+    }
     size_t cap = (size_t)st.st_size;
     uint8_t *data = malloc(cap ? cap : 1);
     if (!data) { close(fd); return MV_STORAGE_OUT_OF_MEMORY; }
     size_t used = 0;
     for (;;) {
         if (used == cap) {
-            if (cap == STORAGE_FILE_MAX) { uint8_t extra; ssize_t n = read(fd, &extra, 1); if (n > 0) { free(data); close(fd); return MV_STORAGE_LIMIT; } if (n < 0 && errno == EINTR) continue; if (n < 0) { status = errno_status(errno); free(data); close(fd); return status; } break; }
+            if (cap == max_bytes) {
+                uint8_t extra;
+                ssize_t n = read(fd, &extra, 1);
+                if (n == 0) break;
+                if (n < 0 && errno == EINTR) continue;
+                status = n > 0 ? MV_STORAGE_LIMIT : errno_status(errno);
+                free(data);
+                close(fd);
+                return status;
+            }
             size_t next = cap ? cap * 2 : 4096;
-            if (next > STORAGE_FILE_MAX) next = STORAGE_FILE_MAX;
+            if (next > max_bytes) next = max_bytes;
             uint8_t *grown = realloc(data, next);
             if (!grown) { free(data); close(fd); return MV_STORAGE_OUT_OF_MEMORY; }
             data = grown; cap = next;
@@ -305,6 +319,12 @@ mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *l
     if (close(fd)) { free(data); return errno_status(errno); }
     *bytes = data; *length = used;
     return MV_STORAGE_OK;
+}
+
+MvStorageStatus
+mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *length)
+{
+    return malvado_storage_read_bounded(storage, path, STORAGE_FILE_MAX, bytes, length);
 }
 
 MvStorageStatus

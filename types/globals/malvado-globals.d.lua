@@ -12,20 +12,37 @@
 -- not execute runtime functionality. See malvado.d.lua for the full module.
 
 ---@overload fun(path: string, format?: nil): string
----@overload fun(path: string, format: "json"): table|string|number|boolean|nil
 ---@param path string
 ---@param format "json"
----@return table|string|number|boolean|nil
+---@return MvJsonValue
 function asset_read(path, format) end
+
+---@param value MvJsonValue?
+---@param options? MvJsonEncodeOptions
+---@return string
+function json_encode(value, options) end
+---@param text string
+---@return MvJsonValue
+function json_decode(text) end
+---@param table? table
+---@return table
+function json_array(table) end
+---@type userdata
+JSON_NULL = nil
 
 ---@return string
 function storage_dir() end
+---@overload fun(path: string, format?: nil): string?
 ---@param path string
----@return string?
-function storage_read(path) end
+---@param format "json"
+---@return MvJsonValue?
+function storage_read(path, format) end
+---@overload fun(path: string, bytes: string, format?: nil): boolean
 ---@param path string
----@param bytes string
-function storage_write(path, bytes) end
+---@param value MvJsonValue?
+---@param format "json"
+---@return boolean
+function storage_write(path, value, format) end
 ---@param path string
 ---@return boolean
 function storage_exists(path) end

@@ -57,6 +57,7 @@
 #include "malvado/palette.h"
 #include "runner/runtime.h"
 #include "json.h"
+#include "core/storage_internal.h"
 
 enum { LUA_SIMULATION_HZ = 60, LUA_FADE_MAX_TICKS = 1000000 };
 
@@ -3933,14 +3934,40 @@ storage_dir(lua_State *L)
 static int
 storage_read(lua_State *L)
 {
-    check_arity(L, 1, 1, "storage_read(path)");
+    check_arity(L, 1, 2, "storage_read(path, format?)");
     const char *path = check_storage_path(L, 1);
+    size_t format_length = 0;
+    const char *format = NULL;
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TSTRING);
+        format = lua_tolstring(L, 2, &format_length);
+        if (memchr(format, '\0', format_length) || format_length != 4 || memcmp(format, "json", 4))
+            return luaL_error(L, "storage_read format must be exactly 'json'");
+    }
     LuaStorageGuard *guard = new_storage_guard(L, 0);
     uint8_t *bytes = NULL; size_t length = 0;
-    MvStorageStatus status = mv_storage_read(check_storage(L), path, &bytes, &length);
+    MvStorage *storage = check_storage(L);
+    MvStorageStatus status = format
+        ? malvado_storage_read_bounded(storage, path, MALVADO_JSON_MAX_BYTES, &bytes, &length)
+        : mv_storage_read(storage, path, &bytes, &length);
     guard->value = bytes;
     if (status == MV_STORAGE_MISSING) { lua_pop(L, 1); lua_pushnil(L); return 1; }
-    if (status != MV_STORAGE_OK) { lua_pop(L, 1); return luaL_error(L, "storage_read: %s", mv_storage_status_message(status)); }
+    if (status != MV_STORAGE_OK) {
+        lua_pop(L, 1);
+        if (format && status == MV_STORAGE_LIMIT)
+            return luaL_error(L, "storage_read '%s': %s (JSON input limit: 4 MiB)",
+                              path, mv_storage_status_message(status));
+        return luaL_error(L, "storage_read '%s': %s", path, mv_storage_status_message(status));
+    }
+    if (format) {
+        int decode_status = malvado_json_decode_buffer(L, (char *)bytes, length);
+        mv_storage_free(bytes);
+        guard->value = NULL;
+        lua_remove(L, -2);
+        if (decode_status == LUA_ERRMEM) return lua_error(L);
+        if (decode_status != LUA_OK) return luaL_error(L, "storage_read '%s': %s", path, lua_tostring(L, -1));
+        return 1;
+    }
     lua_pushlstring(L, (const char *)bytes, length);
     mv_storage_free(bytes);
     guard->value = NULL;
@@ -3951,12 +3978,33 @@ storage_read(lua_State *L)
 static int
 storage_write(lua_State *L)
 {
-    check_arity(L, 2, 2, "storage_write(path, bytes)");
+    check_arity(L, 2, 3, "storage_write(path, value, format?)");
     const char *path = check_storage_path(L, 1);
-    luaL_checktype(L, 2, LUA_TSTRING);
-    size_t length; const char *bytes = lua_tolstring(L, 2, &length);
+    size_t format_length = 0;
+    const char *format = NULL;
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TSTRING);
+        format = lua_tolstring(L, 3, &format_length);
+        if (memchr(format, '\0', format_length) || format_length != 4 || memcmp(format, "json", 4))
+            return luaL_error(L, "storage_write format must be exactly 'json'");
+    }
+    size_t length;
+    const char *bytes;
+    if (format) {
+        lua_pushcfunction(L, malvado_json_encode);
+        lua_pushvalue(L, 2);
+        int encode_status = lua_pcall(L, 1, 1, 0);
+        if (encode_status == LUA_ERRMEM) return lua_error(L);
+        if (encode_status != LUA_OK)
+            return luaL_error(L, "storage_write '%s': %s", path, lua_tostring(L, -1));
+        bytes = lua_tolstring(L, -1, &length);
+    } else {
+        luaL_checktype(L, 2, LUA_TSTRING);
+        bytes = lua_tolstring(L, 2, &length);
+    }
     MvStorageStatus status = mv_storage_write(check_storage(L), path, bytes, length);
-    if (status != MV_STORAGE_OK) return luaL_error(L, "storage_write: %s", mv_storage_status_message(status));
+    if (status != MV_STORAGE_OK)
+        return luaL_error(L, "storage_write '%s': %s", path, mv_storage_status_message(status));
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -7288,6 +7336,8 @@ static const char *const global_names[] = {
     "set_assets_dir",
     "get_assets_dir",
     "asset_read",
+    "json_encode", "json_decode", "json_array",
+    "JSON_NULL",
     "storage_dir", "storage_read", "storage_write", "storage_exists",
     "storage_delete", "storage_list", "storage_mkdir",
     "load_asset",
@@ -8976,6 +9026,7 @@ open_module(lua_State *L)
         {"set_assets_dir", set_assets_dir},
         {"get_assets_dir", get_assets_dir},
         {"asset_read", asset_read},
+        {"json_encode", malvado_json_encode}, {"json_decode", malvado_json_decode}, {"json_array", malvado_json_array},
         {"storage_dir", storage_dir}, {"storage_read", storage_read},
         {"storage_write", storage_write}, {"storage_exists", storage_exists},
         {"storage_delete", storage_delete}, {"storage_list", storage_list},
@@ -9041,6 +9092,7 @@ open_module(lua_State *L)
                 return luaL_error(L, "duplicate constant export: %s", api_constants[i].name);
         }
     }
+    malvado_json_init(L);
     for (size_t i = 0; functions[i].name; ++i) {
         for (size_t j = i + 1; functions[j].name; ++j) {
             if (strcmp(functions[i].name, functions[j].name) == 0)
@@ -9488,6 +9540,18 @@ open_module(lua_State *L)
     };
     luaL_setfuncs(L, storage_functions, 0);
     lua_setfield(L, -2, "storage");
+    malvado_json_push_null(L);
+    lua_setfield(L, -2, "JSON_NULL");
+    lua_newtable(L);
+    lua_getfield(L, -2, "json_encode");
+    lua_setfield(L, -2, "encode");
+    lua_getfield(L, -2, "json_decode");
+    lua_setfield(L, -2, "decode");
+    lua_getfield(L, -2, "json_array");
+    lua_setfield(L, -2, "array");
+    malvado_json_push_null(L);
+    lua_setfield(L, -2, "NULL");
+    lua_setfield(L, -2, "json");
     static const char *const math_names[] = {"lerp", "inverse_lerp", "clamp", "wrap", "remap",
         "approach", "normalize_angle", "lerp_angle", "angle_difference", "angle_towards", "displacement"};
     lua_newtable(L);

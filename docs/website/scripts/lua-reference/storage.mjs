@@ -13,8 +13,8 @@ function entry(name, args, params, description, returns) {
 
 export default {
   'storage/storage_dir': entry('dir', '', [], 'Get the game’s save directory.', 'The absolute path. This call does not create it.'),
-  'storage/storage_read': entry('read', 'path', [path], 'Read a stored file.', 'A byte string, including an empty string, or `nil` if absent.'),
-  'storage/storage_write': entry('write', 'path, bytes', [path, ['bytes', 'The complete file contents, up to 64 MiB.']], 'Atomically replace a stored file. Create missing parent directories.', '`true` on success. A failure raises an error.'),
+  'storage/storage_read': entry('read', 'path, format?', [path, ['format', 'Optional exact string `"json"` to decode JSON.']], 'Read a stored file as bytes or JSON.', 'A byte string, including an empty string, or `nil` if absent; JSON format returns a decoded value.'),
+  'storage/storage_write': entry('write', 'path, data, format?', [path, ['data', 'Raw bytes up to 64 MiB, or a Lua value with format `"json"`.'], ['format', 'Optional exact string `"json"` to encode JSON.']], 'Atomically replace a stored file. For JSON, validate and encode before replacing it.', '`true` on success. A failure raises an error.'),
   'storage/storage_exists': entry('exists', 'path', [path], 'Check for a stored regular file.', '`true` for a file; `false` for a directory or missing path.'),
   'storage/storage_delete': entry('delete', 'path', [path], 'Remove a stored regular file.', '`true` if removed or `false` if absent.'),
   'storage/storage_list': entry('list', 'path?', [path], 'List immediate entries in UTF-8 byte order. Omit the path to list the root.', 'An array of `{name, kind}` entries, or `nil` for a missing directory.'),

@@ -252,7 +252,7 @@ if(MALVADO_BUILD_LUA)
   add_library(malvado_yyjson STATIC ${yyjson_SOURCE_DIR}/src/yyjson.c)
   target_include_directories(malvado_yyjson PUBLIC ${yyjson_SOURCE_DIR}/src)
   target_compile_definitions(malvado_yyjson PRIVATE
-    YYJSON_DISABLE_WRITER YYJSON_DISABLE_UTILS YYJSON_DISABLE_INCR_READER)
+    YYJSON_DISABLE_UTILS YYJSON_DISABLE_INCR_READER)
   set_target_properties(malvado_yyjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
   install(FILES ${yyjson_SOURCE_DIR}/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/malvado RENAME yyjson-LICENSE)
   # Retry transient origin failures without changing the pinned release/hash.
@@ -1106,6 +1106,8 @@ if(Python3_Interpreter_FOUND)
 endif()
 add_test(NAME lua_colors COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/colors.lua)
 set_tests_properties(lua_colors PROPERTIES TIMEOUT 15)
+add_test(NAME lua_json COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_json.lua)
+set_tests_properties(lua_json PROPERTIES TIMEOUT 30)
 add_test(NAME lua_start_options COMMAND malvado-run --headless ${CMAKE_CURRENT_SOURCE_DIR}/tests/start_options.lua)
 add_test(NAME lua_storage COMMAND malvado-run --headless
   "--storage-dir=${CMAKE_CURRENT_BINARY_DIR}/storage-test-root"

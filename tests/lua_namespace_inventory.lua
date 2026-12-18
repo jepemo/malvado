@@ -6,7 +6,7 @@ local file = assert(io.open("docs/api/lua-namespaces.md", "rb"))
 local documentation = file:read("a")
 file:close()
 
-local namespaces = {"process", "input", "graphics", "collision", "world", "debug", "math", "fpg", "window", "game", "color", "palette", "time", "timer", "storage"}
+local namespaces = {"process", "input", "graphics", "collision", "world", "debug", "math", "fpg", "window", "game", "color", "palette", "time", "timer", "storage", "json"}
 local known, documented = {colors = true}, {}
 for _, namespace in ipairs(namespaces) do known[namespace] = true end
 local asset_option = assert(os.getenv("MALVADO_INVENTORY_ASSETS"))
@@ -21,6 +21,7 @@ assert(mv.input.mouse_game_position == mv.mouse_game_position,
   "mv.input.mouse_game_position must remain the flat function")
 assert(mv.game.args == mv.game_args, "mv.game.args must remain the flat function")
 assert(mv.game.info == mv.game_info, "mv.game.info must remain the game_info function")
+assert(type(mv.JSON_NULL) == "userdata" and mv.json.NULL == mv.JSON_NULL)
 for name, value in pairs(mv) do
   if type(value) == "table" then
     assert(known[name], "undocumented module namespace: " .. name)
