@@ -155,6 +155,21 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.image.blit` | Copy pixels between images | [images](images.md#mutable-images) |
 | `mv.image.encode` | Return the image as PNG bytes | [images](images.md#mutable-images) |
 | `mv.image.save` | Write the image to a PNG file | [images](images.md#mutable-images) |
+| `mv.draw.point` | Draw one world pixel | [drawing](drawing.md) |
+| `mv.draw.line` | Draw a line | [drawing](drawing.md) |
+| `mv.draw.rect` | Draw a rectangle | [drawing](drawing.md) |
+| `mv.draw.circle` | Draw a circle | [drawing](drawing.md) |
+| `mv.draw.triangle` | Draw a triangle | [drawing](drawing.md) |
+| `mv.draw.ellipse` | Draw an ellipse | [drawing](drawing.md) |
+| `mv.draw.polygon` | Draw a polygon | [drawing](drawing.md) |
+| `mv.draw.polyline` | Draw connected lines | [drawing](drawing.md) |
+| `mv.draw.arc` | Draw a curved line | [drawing](drawing.md) |
+| `mv.draw.sector` | Draw a circle sector | [drawing](drawing.md) |
+| `mv.draw.bezier` | Draw a Bezier curve | [drawing](drawing.md) |
+| `mv.draw.text` | Draw text | [drawing](drawing.md) |
+| `mv.draw.image` | Draw an image | [images](images.md) |
+| `mv.draw.sprite` | Draw an atlas sprite * | [images](images.md) |
+| `mv.draw.set_color` | Set the default drawing color | [drawing](drawing.md) |
 | `mv.window.set_mode` | Change the live window mode | [window modes](window-modes.md) |
 | `mv.window.mode` | Read the live window mode | [window modes](window-modes.md) |
 | `mv.window.set_title` | Set the live window title | [window modes](window-modes.md) |

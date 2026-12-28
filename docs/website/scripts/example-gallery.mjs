@@ -68,6 +68,13 @@ const entries = [
     reference: ['Images and sprites API', 'docs/reference/lua/images'],
   },
   {
+    id: 'drawing-showcase', group: 'graphics-and-effects', title: 'Draw 2D shapes', lua: 'drawing-showcase',
+    c: 'drawing-showcase-c', rust: 'drawing-showcase-rust',
+    summary: 'Draw polygons, curves, arcs, rounded corners and thick outlines.',
+    result: 'The window shows twelve small pictures with labels. A see-through line keeps one color where it crosses itself. Two see-through circles blend where they overlap. Press Escape or close the window to exit.',
+    reference: ['Drawing API', 'docs/reference/lua/drawing'],
+  },
+  {
     id: 'blinking-text', group: 'graphics-and-effects', title: 'Fade text', lua: 'blinking-text',
     summary: 'Animate the opacity of several labels that share a font.',
     result: 'Three copies of a centered greeting share a built-in font. Their colors fade and brighten at different times. Close the window to exit.',
@@ -116,6 +123,13 @@ const entries = [
     summary: 'Shoot asteroids, spawn fragments on impact and survive the round.',
     result: 'Turn with Left and Right, thrust with Up and press Space to fire. A hit splits a large asteroid into three smaller ones. Destroy all 20 targets to win. A collision with your ship ends the round. Press Escape to exit.',
     reference: ['Process creation API', 'docs/reference/lua/processes/spawn'],
+  },
+  {
+    id: 'vector-asteroids', group: 'complete-games', title: 'Vector Asteroids', lua: 'vector-asteroids',
+    c: 'vector-asteroids-c', rust: 'vector-asteroids-rust',
+    summary: 'Draw a ship and rocks with polygons that turn with their processes.',
+    result: 'Turn with Left and Right, fly with Up and press Space to fire. A hit splits a large rock into two small ones. Destroy all rocks to win. The game is over when a rock hits the ship. Press Escape or close the window to exit.',
+    reference: ['Drawing API', 'docs/reference/lua/drawing'],
   },
 ];
 

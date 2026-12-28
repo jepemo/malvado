@@ -175,6 +175,70 @@ int mv_window_draw_circle(int x, int y, int radius, int filled, MvColor color)
     (void)x; (void)y; (void)radius; (void)filled; (void)color;
     return 0;
 }
+int mv_window_draw_point(int x, int y, MvColor color)
+{
+    (void)x; (void)y; (void)color;
+    return 0;
+}
+int mv_window_draw_line(int x1, int y1, int x2, int y2, double thickness, MvColor color)
+{
+    (void)x1; (void)y1; (void)x2; (void)y2; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_rect(int x, int y, int width, int height, double radius, int filled,
+                        double thickness, MvColor color)
+{
+    (void)x; (void)y; (void)width; (void)height; (void)radius; (void)filled; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_circle_styled(int x, int y, int radius, int filled, double thickness,
+                                 MvColor color)
+{
+    (void)x; (void)y; (void)radius; (void)filled; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_triangle(int x1, int y1, int x2, int y2, int x3, int y3, int filled,
+                            double thickness, MvColor color)
+{
+    (void)x1; (void)y1; (void)x2; (void)y2; (void)x3; (void)y3; (void)filled; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_ellipse(int x, int y, int radius_x, int radius_y, double angle, int filled,
+                           double thickness, MvColor color)
+{
+    (void)x; (void)y; (void)radius_x; (void)radius_y; (void)angle; (void)filled; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_polygon(const MvDrawPoint *points, size_t count, int filled,
+                           double thickness, MvColor color)
+{
+    (void)points; (void)count; (void)filled; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_polyline(const MvDrawPoint *points, size_t count, int closed,
+                            double thickness, MvColor color)
+{
+    (void)points; (void)count; (void)closed; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_arc(int x, int y, int radius, double start, double sweep, double thickness,
+                       MvColor color)
+{
+    (void)x; (void)y; (void)radius; (void)start; (void)sweep; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_sector(int x, int y, int radius, double start, double sweep, int filled,
+                          double thickness, MvColor color)
+{
+    (void)x; (void)y; (void)radius; (void)start; (void)sweep; (void)filled; (void)thickness; (void)color;
+    return 0;
+}
+int mv_window_draw_bezier(const MvDrawPoint *points, size_t count, double thickness,
+                          MvColor color)
+{
+    (void)points; (void)count; (void)thickness; (void)color;
+    return 0;
+}
 int mv_window_draw_transformed_rect(float x, float y, float width, float height,
                                     float pivot_x, float pivot_y, float angle, MvColor color)
 {

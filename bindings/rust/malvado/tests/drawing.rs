@@ -2,6 +2,7 @@
 use malvado::{
     Error,
     drawing::Rectangle,
+    graphic::Style,
     window::{Color, Window},
 };
 unsafe extern "C" {
@@ -186,6 +187,61 @@ fn main() {
     frame.text("Hello", (5, 80), 20, green).unwrap();
     drop(frame);
     drop(window.frame(black).unwrap());
+
+    // Vector shapes. One see-through command has one layer, also at a crossing.
+    let frame = window.frame(black).unwrap();
+    let see_through = Color { a: 128, ..red };
+    let half = Color { r: 128, ..black };
+    let crossing = [(10, 10), (40, 40), (40, 10), (10, 40)];
+    frame.polyline(&crossing, false, 6.0, see_through).unwrap();
+    pixel(25, 25, half);
+    pixel(40, 25, half);
+    let outline = Style::Stroke(3.0);
+    frame.point((3, 3), blue).unwrap();
+    frame.line((50, 5), (80, 5), 3.0, green).unwrap();
+    let area = Rectangle { x: 50, ..area };
+    frame.rect(area, 6.0, Style::Fill, blue).unwrap();
+    frame.circle_styled((90, 20), 10, outline, green).unwrap();
+    frame
+        .triangle([(110, 10), (110, 30), (130, 30)], Style::Fill, red)
+        .unwrap();
+    frame
+        .ellipse((25, 60), (15, 5), 90.0, Style::Fill, green)
+        .unwrap();
+    let notched = [(50, 50), (80, 50), (80, 70), (65, 55), (50, 70)];
+    frame.polygon(&notched, Style::Fill, red).unwrap();
+    frame.arc((100, 60), 10, (0.0, 90.0), 3.0, blue).unwrap();
+    frame
+        .sector((130, 60), 12, (0.0, -90.0), Style::Fill, green)
+        .unwrap();
+    frame
+        .bezier(&[(10, 90), (60, 90), (110, 90)], 5.0, blue)
+        .unwrap();
+    for (x, y, color) in [
+        (3, 3, blue),
+        (65, 5, green),
+        (60, 20, blue),
+        (50, 10, black),
+        (100, 20, green),
+        (90, 20, black),
+        (113, 27, red),
+        (25, 72, green),
+        (37, 60, black),
+        (52, 55, red),
+        (65, 65, black),
+        (107, 67, blue),
+        (107, 53, black),
+        (135, 55, green),
+        (135, 65, black),
+        (60, 90, blue),
+    ] {
+        pixel(x, y, color);
+    }
+    let bow_tie = frame.polygon(&crossing, Style::Fill, red);
+    assert_eq!(bow_tie, Err(Error::InvalidArgument));
+    let many = [(0, 0); 257];
+    assert!(frame.polyline(&many, false, 1.0, red).is_err());
+    drop(frame);
 
     // World debug overlay: an explicit frame call borrows a caller-owned
     // world and draws its obstacle outlines only while the layer is enabled.

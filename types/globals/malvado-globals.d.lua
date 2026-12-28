@@ -785,6 +785,38 @@ function draw_circle(options) end
 ---@param options MvDrawLineOptions
 function draw_line(options) end
 
+---Queue one world pixel until the process next runs.
+---@param options MvDrawPointOptions
+function draw_point(options) end
+
+---Queue a filled or outlined triangle until the process next runs.
+---@param options MvDrawTriangleOptions
+function draw_triangle(options) end
+
+---Queue a filled or outlined ellipse until the process next runs.
+---@param options MvDrawEllipseOptions
+function draw_ellipse(options) end
+
+---Queue a filled or outlined polygon until the process next runs.
+---@param options MvDrawPolygonOptions
+function draw_polygon(options) end
+
+---Queue connected lines until the process next runs. They can cross.
+---@param options MvDrawPolylineOptions
+function draw_polyline(options) end
+
+---Queue a curved line around a center until the process next runs.
+---@param options MvDrawArcOptions
+function draw_arc(options) end
+
+---Queue a filled or outlined circle sector until the process next runs.
+---@param options MvDrawSectorOptions
+function draw_sector(options) end
+
+---Queue a Bezier curve until the process next runs.
+---@param options MvDrawBezierOptions
+function draw_bezier(options) end
+
 ---@param title string
 function set_title(title) end
 

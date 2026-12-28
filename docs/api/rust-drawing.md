@@ -31,6 +31,31 @@ and clockwise angle. `filled_circle` takes floating-point center and radius.
 Geometry must be finite, with positive dimensions or radius. All math and
 rasterization stay in the C backend.
 
+`point`, `line`, `rect`, `circle_styled`, `triangle`, `ellipse`, `polygon`,
+`polyline`, `arc`, `sector`, and `bezier` draw the other shapes. The
+[drawing guide](drawing.md#outlines-and-corners) has the rules for each shape.
+
+```rust
+use malvado::{drawing::Rectangle, prelude::*, window::Window};
+let window = Window::open(320, 240, "Shapes")?;
+let frame = window.frame(BLACK)?;
+let area = Rectangle { x: 20, y: 20, width: 80, height: 60 };
+frame.rect(area, 12.0, Style::Stroke(4.0), WHITE)?;
+frame.triangle([(120, 80), (150, 20), (180, 80)], Style::Fill, ORANGE)?;
+frame.arc((230, 50), 30, (0.0, 270.0), 4.0, CYAN)?;
+let bow_tie = [(20, 120), (80, 180), (80, 120), (20, 180)];
+assert_eq!(frame.polygon(&bow_tie, Style::Fill, RED), Err(Error::InvalidArgument));
+frame.polyline(&bow_tie, false, 6.0, RED)?;
+# drop(frame);
+# Ok::<(), Error>(())
+```
+
+- `Style::Fill` fills a shape. `Style::Stroke(thickness)` draws an outline that is
+  centered on the edge.
+- Points are `(i32, i32)` pairs. A list has at most 256 points.
+- `arc` and `sector` take the start and the sweep as one pair, in degrees. A
+  positive sweep is clockwise.
+
 `with_clip` accepts an in-window rectangle. `with_scroll` translates by the
 negative offset. Start clipping before scrolling. Nested clips, nested scrolls,
 and clip changes inside a scroll fail without changing the active scope.
@@ -174,8 +199,11 @@ assert_eq!(actor.draw_count()?, 1);
 ```
 
 `draw_box`, `draw_circle`, and `draw_text` use native ordered storage and work
-without graphics enabled. The native line command is available to C and Lua.
-The commands copy their geometry and text. Text with an embedded NUL raises an
+without graphics enabled. So do `draw_point`, `draw_line`, `draw_rect`,
+`draw_circle_styled`, `draw_triangle`, `draw_ellipse`, `draw_polygon`,
+`draw_polyline`, `draw_arc`, `draw_sector`, and `draw_bezier`. `draw_rect` takes a
+position and a size. The other shapes take the same values as the frame methods.
+The commands copy their geometry, points, and text. Text with an embedded NUL raises an
 error. Native integer bounds and failure behavior apply. `draw_count` reports
 all native commands, including those appended through C. `clear_draw_commands`
 releases the list immediately and is idempotent.

@@ -6,7 +6,7 @@ local file = assert(io.open("docs/api/lua-namespaces.md", "rb"))
 local documentation = file:read("a")
 file:close()
 
-local namespaces = {"process", "input", "graphics", "collision", "world", "debug", "math", "fpg", "window", "game", "color", "palette", "time", "timer", "storage", "json", "image"}
+local namespaces = {"process", "input", "graphics", "collision", "world", "debug", "math", "fpg", "window", "game", "color", "palette", "time", "timer", "storage", "json", "image", "draw"}
 local known, documented = {colors = true}, {}
 for _, namespace in ipairs(namespaces) do known[namespace] = true end
 local asset_option = assert(os.getenv("MALVADO_INVENTORY_ASSETS"))
@@ -22,6 +22,14 @@ assert(mv.input.mouse_game_position == mv.mouse_game_position,
 assert(mv.game.args == mv.game_args, "mv.game.args must remain the flat function")
 assert(mv.game.info == mv.game_info, "mv.game.info must remain the game_info function")
 assert(type(mv.JSON_NULL) == "userdata" and mv.json.NULL == mv.JSON_NULL)
+for name, value in pairs(mv.draw) do
+  local flat = name == "set_color" and "set_color" or "draw_" .. name
+  assert(value == mv[flat], "mv.draw." .. name .. " must be the flat " .. flat .. " function")
+end
+for name in pairs(mv) do
+  local shape = name:match("^draw_(.+)")
+  assert(not shape or mv.draw[shape], "missing mv.draw function: " .. name)
+end
 for name, value in pairs(mv) do
   if type(value) == "table" then
     assert(known[name], "undocumented module namespace: " .. name)
@@ -32,7 +40,7 @@ for namespace, name in documentation:gmatch("| `mv%.([%w_]+)%.([%w_]+)` |") do
   local key = namespace .. "." .. name
   assert(not documented[key], "duplicate inventory entry: " .. key)
   documented[key] = true
-  local optional = namespace == "fpg" or (namespace == "graphics" and
+  local optional = namespace == "fpg" or key == "draw.sprite" or (namespace == "graphics" and
     (name == "graph" or name == "animation" or name == "animation_elapsed" or name == "animation_finished"))
   if not optional or has_assets then
     assert(type(mv[namespace]) == "table" and type(mv[namespace][name]) == "function",

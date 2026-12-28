@@ -13,6 +13,13 @@ local Actor = mv.process(function(self)
     mv.draw_line {x1 = 35, y1 = 10, x2 = 35, y2 = 25}
     mv.draw_line {x1 = 40, y1 = 10, x2 = 54, y2 = 24, thickness = 4, color = {255, 0, 0, 128}}
     mv.draw_line {x1 = 40, y1 = 30, x2 = 40, y2 = 30, color = mv.colors.WHITE}
+    -- This see-through line crosses itself at (50, 50), over a rectangle and under a circle.
+    mv.draw_rect {x = 44, y = 44, width = 4, height = 12, color = mv.colors.GREEN}
+    mv.draw_polyline {
+      points = {{x = 40, y = 40}, {x = 60, y = 60}, {x = 60, y = 40}, {x = 40, y = 60}},
+      thickness = 5, color = {255, 0, 0, 128}
+    }
+    mv.draw_circle {x = 60, y = 50, radius = 3, color = mv.colors.YELLOW}
     image = nil
     collectgarbage("collect")
     mv.frame()

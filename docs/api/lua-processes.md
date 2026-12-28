@@ -82,7 +82,7 @@ retain the Lua-local visual override and collision rules described in the
 | Quantity | Convention |
 | --- | --- |
 | Positions and dimensions | Logical pixels. Process positions and camera coordinates are in world space. Mouse positions, persistent text anchors, and clipping regions use screen space. Image source rectangles use source-image pixels. Local graphic coordinates and pivots are relative to a graphic or its selected source rectangle. |
-| Geometry precision | Immediate primitive positions and region edges use integer coordinates. Reusable shapes and transforms can take real values. See the [drawing geometry and rounding rules](drawing.md) for each primitive and backend. |
+| Geometry precision | Immediate primitive positions and region edges use integer coordinates. Reusable shapes and transforms can take real values. Thickness, corner radius and angles can take real values. See the [drawing geometry and rounding rules](drawing.md) for each primitive and backend. |
 | Rotation and scale | Clockwise degrees. Scale 1 is the identity. Use `self.size` on a process and `scale` in explicit transform options. Rectangles default to a center pivot. [Image and atlas pivots](images.md) depend on the operation and metadata. |
 | Color and volume | Color channels are integers from 0 to 255. Volume is a number from 0 to 1. |
 | Time | [Game clocks, waits and countdowns](timing.md) use milliseconds. Fade durations and animation times also use milliseconds. `self.delta` is in logical seconds. `time_seconds()` reads the monotonic wall clock in seconds. |

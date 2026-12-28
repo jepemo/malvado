@@ -90,6 +90,16 @@ main(int argc, char **argv)
             Color pixel = GetImageColor(pixels, pixels.width / 2, pixels.height / 2);
             assert(pixel.r > 240 && pixel.g < 15 && pixel.b < 15);
             UnloadImage(pixels);
+            /* This see-through stroke covers the red box twice, there and back.
+             * One layer gives 128. A second layer would give 192. */
+            const MvDrawPoint back[] = {{width / 4, height / 2}, {width * 3 / 4, height / 2}, {width / 4, height / 2}};
+            assert(mv_window_draw_polyline(back, 3, 0, height / 2.0, (MvColor){255, 255, 255, 128}));
+            mv_window_flush();
+            pixels.data = rlReadScreenPixels(pixels.width, pixels.height);
+            assert(pixels.data);
+            pixel = GetImageColor(pixels, pixels.width / 2, pixels.height / 2);
+            assert(pixel.r > 240 && pixel.g > 120 && pixel.g < 136 && pixel.b > 120 && pixel.b < 136);
+            UnloadImage(pixels);
             verified = 1;
         }
         audio_frame();

@@ -16,7 +16,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "../src/core/process.h"
+#include "../src/core/draw_geometry.h"
 #include <assert.h>
 #include <float.h>
 #include <limits.h>
@@ -81,6 +81,77 @@ static void inspect(const MvStoredDraw *command, void *user)
         assert(command->size == 20 && command->alignment == MV_TEXT_ALIGN_RIGHT);
     } else assert(command->kind == MV_STORED_CUSTOM);
     ++*index;
+}
+
+static void inspect_vectors(const MvStoredDraw *command, void *user)
+{
+    unsigned *index = user;
+    const MvStoredDrawKind kinds[] = {MV_STORED_BOX, MV_STORED_BOX, MV_STORED_CIRCLE};
+    assert(command->kind == (*index < 3 ? kinds[*index] : MV_STORED_MESH));
+    if (*index >= 3) {
+        const MvDrawMesh *mesh = command->data;
+        assert(mesh->count && command->destroy);
+        /* The caller changed its points to 900 after each call. */
+        for (size_t i = 0; i < mesh->count * 6; ++i) assert(mesh->points[i] < 100);
+    }
+    ++*index;
+}
+
+static void vector_commands(MvContext *other)
+{
+    MvContext *ctx = mv_context_create(60,4);
+    MvProcessId id;
+    MvProcessRef ref;
+    const MvColor color = {1,2,3,255};
+    assert(ctx);
+    assert(mv_process_spawn(ctx,0,0,idle,NULL,NULL,&id) == MV_OK);
+    assert(mv_process_ref_create(ctx,id,&ref) == MV_OK);
+    assert(mv_process_draw_point(ctx,ref,3,4,color) == MV_OK);
+    assert(mv_process_draw_rect(ctx,ref,0,0,9,9,0,0,1,color) == MV_OK);
+    assert(mv_process_draw_circle_styled(ctx,ref,9,9,4,0,1,color) == MV_OK);
+    assert(mv_process_draw_rect(ctx,ref,0,0,9,9,3,1,1,color) == MV_OK);
+    assert(mv_process_draw_circle_styled(ctx,ref,9,9,4,0,2,color) == MV_OK);
+    assert(mv_process_draw_triangle(ctx,ref,0,0,9,0,0,9,1,1,color) == MV_OK);
+    assert(mv_process_draw_ellipse(ctx,ref,9,9,5,3,30,1,1,color) == MV_OK);
+    assert(mv_process_draw_arc(ctx,ref,9,9,5,0,90,1,color) == MV_OK);
+    assert(mv_process_draw_sector(ctx,ref,9,9,5,0,90,1,1,color) == MV_OK);
+    for (int shape = 0; shape < 3; ++shape) {
+        MvDrawPoint points[] = {{0,0},{9,0},{9,9},{0,9}};
+        assert((shape == 0 ? mv_process_draw_polygon(ctx,ref,points,4,1,1,color) :
+                shape == 1 ? mv_process_draw_polyline(ctx,ref,points,4,1,1,color) :
+                             mv_process_draw_bezier(ctx,ref,points,4,1,color)) == MV_OK);
+        for (int i = 0; i < 4; ++i) points[i] = (MvDrawPoint){900,900};
+    }
+    size_t count;
+    unsigned index = 0;
+    assert(mv_process_draw_count(ctx,ref,&count) == MV_OK && count == 12);
+    assert(malvado_process_draw_visit(ctx,ref,inspect_vectors,&index) == MV_OK && index == 12);
+
+    /* A zero sweep is valid and adds nothing. Bad input also adds nothing. */
+    const MvDrawPoint bow_tie[] = {{0,0},{9,9},{9,0},{0,9}};
+    assert(mv_process_draw_arc(ctx,ref,9,9,5,0,0,1,color) == MV_OK);
+    assert(mv_process_draw_sector(ctx,ref,9,9,5,0,0,1,1,color) == MV_OK);
+    assert(mv_process_draw_point(ctx,ref,INT_MAX,0,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_rect(ctx,ref,0,0,9,9,-1,1,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_circle_styled(ctx,ref,0,0,0,0,2,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_triangle(ctx,ref,0,0,1,1,2,2,1,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_ellipse(ctx,ref,0,0,1,1,NAN,1,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_polygon(ctx,ref,bow_tie,4,1,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_polyline(ctx,ref,bow_tie,1,0,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_arc(ctx,ref,0,0,1,0,361,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_sector(ctx,ref,0,0,1,INFINITY,1,1,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_bezier(ctx,ref,bow_tie,2,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_polyline(other,ref,bow_tie,4,0,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_arc(other,ref,9,9,5,0,0,1,color) == MV_INVALID_ARGUMENT);
+    assert(mv_process_draw_count(ctx,ref,&count) == MV_OK && count == 12);
+
+    assert(mv_process_draw_clear(ctx,ref) == MV_OK);
+    assert(mv_process_draw_polyline(ctx,ref,bow_tie,4,0,1,color) == MV_OK);
+    int killed;
+    assert(mv_process_kill(ctx,ref,&killed) == MV_OK && killed);
+    assert(mv_process_draw_polyline(ctx,ref,bow_tie,4,0,1,color) == MV_NOT_FOUND);
+    assert(mv_process_draw_arc(ctx,ref,9,9,5,0,0,1,color) == MV_NOT_FOUND);
+    mv_context_destroy(ctx);
 }
 
 int main(void)
@@ -174,6 +245,7 @@ int main(void)
     assert(mv_process_draw_clear(ctx,survivor) == MV_OK && releases == 8);
     mv_context_destroy(ctx);
     assert(releases == 8);
+    vector_commands(other);
     mv_context_destroy(other);
 
     MvContext *cleanup = mv_context_create(60,4);

@@ -57,6 +57,11 @@ visual fixture verifies the shared operation without changing Lua graph APIs.
 The relocated graphics consumer also draws a geometry. These checks run in
 Debug/Release and against the native ASan/UBSan graphics SDK.
 
+Rectangles and circles are the only reusable shapes. For triangles, ellipses,
+polygons, curves, rounded corners and thick outlines, use the
+[immediate shapes](drawing.md). Those are drawing commands. They have no pivot
+and no collider.
+
 ## Primitive process graphs
 
 `MvGraphic` copies canonical rectangle/circle geometry and `MvColor`. Color is
