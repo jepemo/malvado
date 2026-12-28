@@ -24,6 +24,9 @@ a process owner must be live in that same context. The resource manager calls
 the correct native destructor once after the owner and all retained uses end.
 `mv_resource_data` returns the original typed pointer as `void *`.
 
+You can adopt a [mutable image](images.md#mutable-images) in the same way. Edits
+after adoption are visible to all users of the image.
+
 Each successful image load supplies one owned reference, even when the path
 cache returns the same pointer. Adopt each load reference at most once. Sound
 clones remain independent playback instances and each has its own owner.

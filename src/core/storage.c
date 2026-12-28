@@ -327,22 +327,20 @@ mv_storage_read(MvStorage *storage, const char *path, uint8_t **bytes, size_t *l
     return malvado_storage_read_bounded(storage, path, STORAGE_FILE_MAX, bytes, length);
 }
 
-MvStorageStatus
-mv_storage_write(MvStorage *storage, const char *path, const void *bytes, size_t length)
+/* Replace one file through a synced temporary file in the same folder. On
+ * failure the old file stays and no temporary file remains. */
+static MvStorageStatus
+write_atomic_at(int parent, const char *leaf, const void *bytes, size_t length, mode_t mode)
 {
-    if (!storage || (!bytes && length)) return MV_STORAGE_INVALID_ARGUMENT;
-    if (length > STORAGE_FILE_MAX) return MV_STORAGE_LIMIT;
-    int parent; char *leaf;
-    MvStorageStatus status = walk_parent(storage, path, 1, &parent, &leaf);
-    if (status != MV_STORAGE_OK) return status;
+    MvStorageStatus status;
     uint8_t random[12]; char temp[40];
-    if (!malvado_random_bytes(random, sizeof(random))) { free(leaf); close(parent); return MV_STORAGE_IO; }
+    if (!malvado_random_bytes(random, sizeof(random))) return MV_STORAGE_IO;
     static const char hex[] = "0123456789abcdef";
     memcpy(temp, ".mvtmp-", 7);
     for (size_t i = 0; i < sizeof(random); i++) { temp[7 + i * 2] = hex[random[i] >> 4]; temp[8 + i * 2] = hex[random[i] & 15]; }
     temp[31] = 0;
-    int fd = openat(parent, temp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd < 0) { free(leaf); close(parent); return errno_status(errno); }
+    int fd = openat(parent, temp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode);
+    if (fd < 0) return errno_status(errno);
     size_t offset = 0;
     while (offset < length) {
         ssize_t n = write(fd, (const uint8_t *)bytes + offset, length - offset);
@@ -351,21 +349,50 @@ mv_storage_write(MvStorage *storage, const char *path, const void *bytes, size_t
         offset += (size_t)n;
     }
     if (fsync(fd)) { status = errno_status(errno); goto write_fail; }
-    if (close(fd)) { fd = -1; status = errno_status(errno); goto temp_fail; }
-    fd = -1;
+    if (close(fd)) { status = errno_status(errno); goto temp_fail; }
     struct stat existing;
     if (!fstatat(parent, leaf, &existing, AT_SYMLINK_NOFOLLOW)) {
         if (!S_ISREG(existing.st_mode) || existing.st_nlink != 1) { status = MV_STORAGE_WRONG_KIND; goto temp_fail; }
     } else if (errno != ENOENT) { status = errno_status(errno); goto temp_fail; }
     if (renameat(parent, temp, parent, leaf)) { status = errno_status(errno); goto temp_fail; }
-    if (fsync(parent)) status = MV_STORAGE_POST_COMMIT;
-    else status = MV_STORAGE_OK;
-    free(leaf); close(parent); return status;
+    return fsync(parent) ? MV_STORAGE_POST_COMMIT : MV_STORAGE_OK;
 write_fail:
     close(fd);
 temp_fail:
     unlinkat(parent, temp, 0);
+    return status;
+}
+
+MvStorageStatus
+mv_storage_write(MvStorage *storage, const char *path, const void *bytes, size_t length)
+{
+    if (!storage || (!bytes && length)) return MV_STORAGE_INVALID_ARGUMENT;
+    if (length > STORAGE_FILE_MAX) return MV_STORAGE_LIMIT;
+    int parent; char *leaf;
+    MvStorageStatus status = walk_parent(storage, path, 1, &parent, &leaf);
+    if (status != MV_STORAGE_OK) return status;
+    status = write_atomic_at(parent, leaf, bytes, length, 0600);
     free(leaf); close(parent); return status;
+}
+
+MvStorageStatus
+malvado_write_file_atomic(const char *path, const void *bytes, size_t length)
+{
+    if (!path || !*path || (!bytes && length)) return MV_STORAGE_INVALID_ARGUMENT;
+    const char *slash = strrchr(path, '/');
+    const char *leaf = slash ? slash + 1 : path;
+    if (!*leaf) return MV_STORAGE_INVALID_PATH;
+    char *folder = strdup(slash ? path : ".");
+    if (!folder) return MV_STORAGE_OUT_OF_MEMORY;
+    /* Keep the slash. It is the complete folder name for a file in the root. */
+    if (slash) folder[leaf - path] = '\0';
+    int parent = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    MvStorageStatus status = parent < 0 ? errno_status(errno) : MV_STORAGE_OK;
+    free(folder);
+    if (status != MV_STORAGE_OK) return status;
+    status = write_atomic_at(parent, leaf, bytes, length, 0666);
+    close(parent);
+    return status;
 }
 
 MvStorageStatus

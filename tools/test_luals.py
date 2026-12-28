@@ -140,6 +140,16 @@ local Player = process(function(self)
   draw_circle {x = 20, y = 20, radius = 5, color = BLUE}
   draw_line {x1 = 0, y1 = 0, x2 = 4, y2 = 6, thickness = 1.5}
   local image = load_image("sheet.png")
+  local canvas = image_create(8, 8, RED)
+  local editable = load_image("sheet.png", {mutable = true})
+  local asset = load_asset("sheet.png", {mutable = true, pivot = "center"})
+  image_blit(canvas, image_crop(editable, {x = 0, y = 0, width = 4, height = 4}), {x = 2, blend = "replace"})
+  ---@cast asset MvImage
+  asset:fill(BLUE, {x = 0, y = 0, width = 1, height = 1})
+  canvas:set_pixel(0, 0, canvas:get_pixel(1, 1))
+  canvas:set_pixels(canvas:clone():get_pixels())
+  storage_write("canvas.png", image_encode(canvas, "png"))
+  assert(image_is_mutable(canvas) and canvas:save("canvas.png"))
   local atlas = parse_atlas(image, "{}")
   local named = graph(atlas, "one")
   local contextual = graph("one")
@@ -204,6 +214,9 @@ mv.circle {radius = 2, color = {r = 2, g = 0, b = 0}}
 mv.graphics.rect {width = 2, height = 2, color = mv.colors.PINK, pivot = "top-left"}
 mv.draw_line {x1 = 0, y1 = 0, x2 = 2, y2 = 2, color = mv.colors.YELLOW}
 local image = mv.load_image("sheet.png")
+local canvas = mv.image.create(8, 8)
+mv.image.clear(canvas, mv.colors.WHITE)
+mv.image.save(mv.image.clone(canvas), "canvas.png")
 local atlas = mv.parse_aseprite(image, "{}")
 mv.draw_image {
   image = image, x = 10, y = 10, source = {x = 1, y = 2, width = 3, height = 4},

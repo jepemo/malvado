@@ -51,6 +51,9 @@ WINDOW_TRACES = {
     'image': (r'image: 32x32',),
     'image-c': (r'image: 32x32',),
     'image-rust': (r'image: 32x32',),
+    'pixel-editor': (r'Saved pixel-editor\.png',),
+    'pixel-editor-c': (r'Saved pixel-editor\.png',),
+    'pixel-editor-rust': (r'Saved pixel-editor\.png',),
     'reference-images': (r'Loaded tile: 32x32',),
     'reference-fpg-image': (r'Sprite image: 2x2',),
     'reference-text': (r'Score label: [1-9]\d* × [1-9]\d* pixels',),
@@ -72,7 +75,8 @@ FINITE_WINDOWS = {
 }
 INTERACTIVE_WINDOWS = {
     'aseprite-bounce', 'audio-tone', 'blinking-text', 'camera-follow', 'catch-lua', 'catch-c',
-    'catch-rust', 'circle-collision', 'hello', 'input-movement', 'meteors', 'reference-collision_debugger',
+    'catch-rust', 'circle-collision', 'hello', 'input-movement', 'meteors', 'pixel-editor',
+    'pixel-editor-c', 'pixel-editor-rust', 'reference-collision_debugger',
     'reference-game-canvas', 'reference-input', 'reference-color-playground',
     'reference-palette-editor', 'reference-palette-cycling', 'reference-indexed-palettes',
     'select-sprites', 'shape-coordinates', 'space-asteroids', 'text-labels', 'world-wall',
@@ -84,6 +88,7 @@ ORANGE = b'\xff\xa5\x00'
 EXPECTED_COLORS = {
     **dict.fromkeys(('image', 'image-c', 'image-rust', 'reference-images', 'reference-legacy-sheet'), (RED,)),
     **dict.fromkeys(('catch-lua', 'catch-c', 'catch-rust'), (CYAN, ORANGE)),
+    **dict.fromkeys(('pixel-editor', 'pixel-editor-c', 'pixel-editor-rust'), (CYAN, bytes((255, 255, 255)))),
     'meteors': (ORANGE,),
     'reference-collision_debugger': (bytes((70, 190, 245)), bytes((255, 0, 255))),
     'reference-game-canvas': (bytes((30, 45, 70)), bytes((255, 255, 255))),
@@ -189,6 +194,9 @@ def verify_window(command, directory, lesson):
                 if lesson == 'reference-palette-editor':
                     run(['xdotool', 'windowfocus', '--sync', window, 'keydown', 'g', 'sleep', '0.2',
                          'keyup', 'g', 'sleep', '0.2'], directory)
+                if lesson.startswith('pixel-editor'):
+                    run(['xdotool', 'windowfocus', '--sync', window, 'keydown', 's', 'sleep', '0.2',
+                         'keyup', 's', 'sleep', '0.2'], directory)
                 if lesson == 'reference-indexed-palettes':
                     # Read through a separate file descriptor so polling does not
                     # move the producer's output position.

@@ -470,6 +470,77 @@ MvImage *mv_image_from_png(const uint8_t *data, size_t length);
  * failure. Requires the owner-thread window. */
 MvResult mv_image_from_indexed_png(const uint8_t *data, size_t length,
     MvPalette *source_palette, MvImage **out, char *diagnostic, size_t diagnostic_capacity);
+/* Mutable images keep their pixels in CPU memory as tightly packed rows of
+ * straight-alpha RGBA8. The first draw after one or more edits uploads the
+ * full texture once. Every draw path and every shared reference shows the
+ * edits. The size never changes, and edits do not change colliders.
+ *
+ * Rules for the functions below:
+ * - They need an open window and run on its owner thread.
+ * - (0, 0) is the top-left pixel. A region must not be empty and must lie fully
+ *   inside its image. Pass {0, 0, width, height} for the whole image.
+ * - Invalid input returns MV_INVALID_ARGUMENT, also for a missing window or an
+ *   edit of an image that is not mutable.
+ * - An edit between mv_window_begin and mv_window_end returns MV_BUSY.
+ * - A failure changes neither the image nor the outputs.
+ * - Clone, crop, blit, save and encode also accept images that are not mutable.
+ *   Indexed images give their current palette colors. For other images, these
+ *   functions read the pixels back from the GPU. This is slow, and it returns
+ *   MV_BUSY between mv_window_begin and mv_window_end.
+ * The graphics backend does not report a failed upload of edited pixels. */
+
+/* Create a mutable image with one color. Each side is 1..8192. The caller owns
+ * the new image and destroys it before closing the window. */
+MvResult mv_image_create(int width, int height, MvColor color, MvImage **out);
+/* Decode PNG bytes as mv_image_from_png does, but into a mutable image. */
+MvResult mv_image_mutable_from_png(const uint8_t *data, size_t length, MvImage **out);
+/* Copy an image, or one region of it, into a new independent mutable image.
+ * Each side of the copy must be 1..8192, also if a loaded source is larger. */
+MvResult mv_image_clone(const MvImage *image, MvImage **out);
+MvResult mv_image_crop(const MvImage *image, MvImageRegion region, MvImage **out);
+/* Return 1 if the pixels can be edited. Return 0 for other images and NULL. */
+int mv_image_is_mutable(const MvImage *image);
+/* The pixel functions below need a mutable image. Reads work inside a frame. */
+MvResult mv_image_get_pixel(const MvImage *image, int x, int y, MvColor *color);
+MvResult mv_image_set_pixel(MvImage *image, int x, int y, MvColor color);
+MvResult mv_image_clear(MvImage *image, MvColor color);
+MvResult mv_image_fill(MvImage *image, MvImageRegion region, MvColor color);
+/* Copy a region to packed RGBA8 bytes, row by row from the top. This writes
+ * width * height * 4 bytes. A smaller capacity returns MV_BUFFER_TOO_SMALL. */
+MvResult mv_image_get_pixels(const MvImage *image, MvImageRegion region, uint8_t *out, size_t capacity);
+/* Replace a region from packed RGBA8 bytes. The length must be exactly
+ * width * height * 4 bytes. */
+MvResult mv_image_set_pixels(MvImage *image, MvImageRegion region, const uint8_t *pixels, size_t length);
+typedef enum {
+    MV_IMAGE_BLIT_ALPHA = 0, /* Draw the source over the destination. */
+    MV_IMAGE_BLIT_REPLACE    /* Copy all four channels, also from transparent pixels. */
+} MvImageBlitMode;
+/* The source region goes to (x, y) in the destination. A source of {0} selects
+ * the whole image. A zero-initialized value draws all of it at (0, 0). */
+typedef struct {
+    int x, y;
+    MvImageRegion source;
+    MvImageBlitMode mode;
+} MvImageBlit;
+/* Draw an image into a mutable image. The copy is clipped to the destination,
+ * and a copy fully outside it does nothing. Both images can be the same image.
+ * The result then uses the old source pixels. NULL options select the defaults. */
+MvResult mv_image_blit(MvImage *destination, const MvImage *source, const MvImageBlit *options);
+typedef enum { MV_IMAGE_FORMAT_PNG = 0 } MvImageFormat;
+/* Encode an image, including its alpha. This does not use the file system. Free
+ * the bytes with mv_image_bytes_free. MV_IO_ERROR means the encoder failed.
+ * Encoding a large image can take longer than one frame. */
+MvResult mv_image_encode(const MvImage *image, MvImageFormat format, uint8_t **bytes, size_t *length);
+void mv_image_bytes_free(uint8_t *bytes);
+/* Write a PNG file to a normal file system path. The name must end in .png, in
+ * any letter case. A relative path uses the current directory, never the asset
+ * or storage directories. The folder must exist, or the result is MV_NOT_FOUND.
+ * The new file replaces an old file in one step. A target that is a folder, a
+ * symbolic link, or a file with more than one hard link returns
+ * MV_INVALID_ARGUMENT. MV_IO_ERROR means that the encoder or the file system
+ * failed. The old file then stays, except when only the folder sync failed.
+ * A failure stores static text in the optional diagnostic. */
+MvResult mv_image_save(const MvImage *image, const char *path, const char **diagnostic);
 /* Acquire another owned reference to a live image. Return 0 for NULL or
  * reference overflow, with no change. Each success needs one destroy call.
  * This does not retain the window; use only on its owner thread. */

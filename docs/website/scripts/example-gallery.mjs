@@ -61,6 +61,13 @@ const entries = [
     reference: ['Animations API', 'docs/reference/lua/animations'],
   },
   {
+    id: 'pixel-editor', group: 'graphics-and-effects', title: 'Edit pixels', lua: 'pixel-editor',
+    c: 'pixel-editor-c', rust: 'pixel-editor-rust',
+    summary: 'Paint, copy and save pixels on a mutable image.',
+    result: 'A cyan and white checkerboard appears in the corner of a black canvas. Hold the left mouse button to paint. Press C to clear, U to undo the clear, X to copy an area and Space to stamp it. Press S to write `pixel-editor.png` in the current directory. Press Escape or close the window to exit.',
+    reference: ['Images and sprites API', 'docs/reference/lua/images'],
+  },
+  {
     id: 'blinking-text', group: 'graphics-and-effects', title: 'Fade text', lua: 'blinking-text',
     summary: 'Animate the opacity of several labels that share a font.',
     result: 'Three copies of a centered greeting share a built-in font. Their colors fade and brighten at different times. Close the window to exit.',

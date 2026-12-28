@@ -1,5 +1,11 @@
 // Malvado 2; SPDX-License-Identifier: Apache-2.0
-use malvado::{EndReason, prelude::*, window::Window};
+use malvado::{
+    EndReason,
+    drawing::Rectangle,
+    image::{Blit, Image, Transform},
+    prelude::*,
+    window::Window,
+};
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 unsafe extern "C" {
@@ -133,6 +139,47 @@ mod moving_balls {
     }
 }
 
+#[allow(dead_code, reason = "exercise the lesson with a bounded managed host")]
+mod pixel_editor {
+    include!("../examples/pixel-editor.rs");
+
+    /// Press one key, let the editor read it, and return the saved top-left pixel.
+    async fn save_after(p: &ProcessContext, key: Option<Key>) -> Result<Color, Error> {
+        for key in key.into_iter().chain([Key::S]) {
+            super::press(key);
+            p.frame().await;
+            p.frame().await;
+        }
+        let bytes = std::fs::read(FILE).unwrap();
+        std::fs::remove_file(FILE).unwrap();
+        Image::mutable_from_png(p.window()?, &bytes)?.get_pixel(0, 0)
+    }
+
+    pub fn verify() -> Result<(), Error> {
+        let original = std::env::current_dir().unwrap();
+        let folder = std::env::temp_dir().join(format!("malvado editor {}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        std::env::set_current_dir(&folder).unwrap();
+        let game = Game::windowed(320, 348, "Pixel editor")?;
+        game.spawn(editor)?;
+        let driver = game.spawn(|p| async move {
+            p.frame().await;
+            assert_eq!(save_after(&p, None).await?, CYAN);
+            assert_eq!(save_after(&p, Some(Key::C)).await?, BLACK);
+            assert_eq!(save_after(&p, Some(Key::U)).await?, CYAN);
+            p.quit()
+        })?;
+        game.run()?;
+        assert_eq!(
+            driver.snapshot()?.reason,
+            Some(malvado::EndReason::Returned)
+        );
+        std::env::set_current_dir(original).unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        Ok(())
+    }
+}
+
 struct MarkDrop(Rc<Cell<bool>>);
 impl Drop for MarkDrop {
     fn drop(&mut self) {
@@ -193,9 +240,82 @@ fn exits_and_input() -> Result<(), Error> {
     Ok(())
 }
 
+fn managed_images() -> Result<(), Error> {
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures");
+    let output = std::env::temp_dir().join(format!("malvado managed {}.png", std::process::id()));
+    let path = output.clone();
+    let mut game = Game::windowed(160, 120, "Managed images")?;
+    game.set_assets_dir(fixtures)?;
+    let before = game.load_mutable_image(game.window()?, "red.png")?;
+    let actor = game.spawn(move |p| async move {
+        assert!(!p.load_image("red.png")?.is_mutable());
+        assert_eq!(
+            p.load_image("missing.png").err(),
+            Some(Error::Platform("image load or creation failed"))
+        );
+        assert_eq!(
+            p.load_mutable_image("missing.png").err(),
+            Some(Error::NotFound)
+        );
+        let canvas = Image::create(p.window()?, 16, 16, BLUE)?;
+        before.clear(GREEN)?;
+        // Loads return independent pixels.
+        canvas.blit(&p.load_mutable_image("red.png")?, Blit::default())?;
+        p.current().draw_image_region(
+            &canvas,
+            Rectangle {
+                x: 0,
+                y: 0,
+                width: 16,
+                height: 16,
+            },
+            Transform::default(),
+        )?;
+        p.frame().await;
+        canvas.save(&path)?;
+        assert_eq!(canvas.get_pixel(0, 0)?, RED);
+        assert_eq!(canvas.get_pixel(15, 15)?, BLUE);
+        p.quit()
+    })?;
+    game.run()?;
+    assert_eq!(actor.snapshot()?.reason, Some(EndReason::Returned));
+    assert_eq!(&std::fs::read(&output).unwrap()[..4], b"\x89PNG");
+    std::fs::remove_file(&output).unwrap();
+    // The game and its images released the window.
+    drop(Window::open(160, 120, "Window after managed images")?);
+
+    let mut game = Game::new()?;
+    assert_eq!(
+        game.window().err(),
+        Some(Error::Platform("no managed window"))
+    );
+    let actor = game.spawn(|p| async move {
+        assert_eq!(p.window().err(), Some(Error::Platform("no managed window")));
+        assert!(p.load_mutable_image("red.png").is_err());
+        Ok(())
+    })?;
+    game.tick()?;
+    assert_eq!(actor.snapshot()?.reason, Some(EndReason::Returned));
+
+    // A frame guard kept over a tick blocks the managed runner.
+    let game = Game::windowed(160, 120, "Kept frame")?;
+    game.spawn(|p| async move {
+        let window = p.window()?;
+        let _frame = window.frame(BLACK)?;
+        loop {
+            p.frame().await;
+        }
+    })?;
+    assert_eq!(game.run(), Err(Error::Busy));
+    drop(Window::open(160, 120, "Window after kept frame")?);
+    Ok(())
+}
+
 fn main() -> Result<(), Error> {
+    managed_images()?;
     exits_and_input()?;
     catch::verify()?;
     hello::verify()?;
-    moving_balls::verify()
+    moving_balls::verify()?;
+    pixel_editor::verify()
 }

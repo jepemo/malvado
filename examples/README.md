@@ -9,7 +9,8 @@ Start with the [aligned lessons](features/README.md) for startup,
 process scheduling, image loading, and window resizing.
 
 Visual lessons: [process visual properties](visual-properties/README.md) and
-[process-owned particle effects](visual-particles/README.md).
+[process-owned particle effects](visual-particles/README.md), and a
+[pixel editor](pixel-editor/README.md) with mutable images.
 
 Color lessons: [Color Playground](color-playground/README.md),
 [Palette Editor](palette-editor/README.md), and

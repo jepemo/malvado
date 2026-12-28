@@ -73,7 +73,8 @@ file does not reload a live cached image. Missing or unsupported files return
 Invalid dimensions or short data return `InvalidArgument`. The backend copies
 the packed RGBA data during the call. GPU or native allocation failure returns
 `Platform`. `size()` reads native dimensions. `Image::clone()` shares the
-immutable Rust owner without another native load or pixel copy.
+Rust owner without another native load or pixel copy. It also shares the pixels
+of a mutable image.
 
 Each image retains its `Rc<Window>`. Final native image destruction runs before
 that window owner is released. Images and cleanup stay on the main thread.
@@ -106,6 +107,52 @@ also kills a process after queueing its owned texture and checks pixels before
 frame completion. Native graphical ASan/UBSan and the core-only SDK regressions
 pass. Linux host CI includes the GLX-scoped leak-filter negative fixture.
 
+
+## Mutable images
+
+Use a mutable image to change pixels while the game runs. The
+[image guide](images.md#mutable-images) explains regions, blending, saving and
+platform limits. The same rules apply here.
+
+```rust
+use malvado::{drawing::Rectangle, image::{Blit, Image, ImageFormat}, prelude::*};
+
+async fn picture(p: ProcessContext) -> Result<(), Error> {
+    let canvas = Image::create(p.window()?, 64, 64, BLACK)?;
+    canvas.fill(BLUE, Rectangle { x: 8, y: 8, width: 16, height: 16 })?;
+    let copy = canvas.deep_copy()?;
+    canvas.blit(&copy, Blit { position: (32, 32), ..Default::default() })?;
+    canvas.save("drawing.png")?;
+    let _bytes = canvas.encode(ImageFormat::Png)?;
+    p.quit()
+}
+
+let game = Game::windowed(320, 240, "Picture")?;
+game.spawn(picture)?;
+game.run()?;
+# Ok::<(), Error>(())
+```
+
+- `Image::create`, `Image::mutable_from_png`, `deep_copy` and `crop` return a new
+  mutable image. `clone` shares the same pixels.
+- `get_pixel`, `set_pixel`, `clear`, `fill`, `get_pixels`, `set_pixels` and `blit`
+  use `&self`. An edit is visible to every owner of the image. A region of `None`
+  selects the whole image.
+- `Game::load_mutable_image(window, path)` loads a PNG from the asset directory.
+  A process can call `p.load_image(path)` and `p.load_mutable_image(path)`. These
+  two use the managed window.
+- `save` returns `NotFound` for a missing folder. An encoder or file system
+  failure returns `Platform` with the reason. Other invalid targets return
+  `InvalidArgument`.
+- An edit during an active frame returns `Busy`.
+
+`Game::window()` and `ProcessContext::window()` share the window of a game made
+with `Game::windowed`. A game without a managed window returns
+`Platform("no managed window")`.
+
+Do not keep a frame guard from this window across `frame().await`. The managed
+runner then cannot start its own frame, and `run` fails with `Busy`. The window
+stays open after `run` while you keep the window or one of its images.
 
 ## Process drawing commands
 
