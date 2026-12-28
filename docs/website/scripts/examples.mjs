@@ -38,7 +38,8 @@ const examples = {
     [`recipe-${name}`, { directory: 'examples/gameplay-recipes/', source: name + '.lua' }])),
   'pixel-editor': { directory: 'examples/pixel-editor/', source: 'main.lua' },
   'pixel-editor-c': { directory: 'examples/pixel-editor/', source: 'c/main.c' },
-  'pixel-editor-rust': { directory: 'bindings/rust/malvado/examples/', source: 'pixel-editor.rs' },
+  'pixel-editor-rust': { directory: 'bindings/rust/malvado/examples/', source: 'pixel-editor.rs',
+    lesson: 'examples/pixel-editor/' },
   'two-workers-c': { directory: 'examples/features/processes/', source: 'c/main.c' },
   'two-workers-rust': { directory: 'examples/features/processes/', source: 'rust/main.rs' },
   'two-workers': { directory: 'examples/features/processes/', source: 'lua/main.lua' },
@@ -198,8 +199,9 @@ export async function publishExample(id, route, language = 'lua') {
   const directory = new URL(example.directory, repo);
   if (revision) {
     // Older snapshots can predate a lesson. Existing lessons must be complete.
+    // An example in a shared directory names its own lesson directory.
     try {
-      await stat(directory);
+      await stat(new URL(example.lesson ?? example.directory, repo));
     } catch (error) {
       if (error.code === 'ENOENT') return null;
       throw error;

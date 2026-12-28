@@ -52,6 +52,7 @@ def prepare(version, revision, output, require_notes=False):
         'docs/site/patterns', 'examples/gameplay-recipes', 'examples/lua-reference',
         'examples/diagnostics', 'examples/collision_debugger', 'examples/room-arguments',
         'examples/lua/json-resources',
+        'examples/pixel-editor', 'bindings/rust/malvado/examples/pixel-editor.rs',
         'examples/fpg/graphics.fpg', 'tests/fixtures/fonts/AnonymousPro-Bold.ttf',
         'tests/fixtures/fonts/OFL.txt',
     ]
