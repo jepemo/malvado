@@ -490,7 +490,9 @@ MvResult mv_image_from_indexed_png(const uint8_t *data, size_t length,
  * The graphics backend does not report a failed upload of edited pixels. */
 
 /* Create a mutable image with one color. Each side is 1..8192. The caller owns
- * the new image and destroys it before closing the window. */
+ * the new image and destroys it before closing the window. This function, PNG
+ * load, clone and crop return MV_IO_ERROR if the device supports only smaller
+ * textures. */
 MvResult mv_image_create(int width, int height, MvColor color, MvImage **out);
 /* Decode PNG bytes as mv_image_from_png does, but into a mutable image. */
 MvResult mv_image_mutable_from_png(const uint8_t *data, size_t length, MvImage **out);

@@ -120,6 +120,22 @@ reference_blit(uint8_t *destination, const uint8_t *source, MvImageRegion region
     }
 }
 
+/* Each pixel can be its own source. */
+static void
+exact_self_blit(void)
+{
+    const uint8_t original[] = {1, 2, 3, 255, 40, 50, 60, 128, 7, 8, 9, 0, 200, 0, 100, 1};
+    uint8_t expected[sizeof(original)], actual[sizeof(original)];
+    for (int i = 0; i < 4; ++i) {
+        memcpy(expected + i * 4, original + i * 4, 4);
+        malvado_pixels_blit(expected + i * 4, 1, 1, original + i * 4, 1, (MvImageRegion){0, 0, 1, 1}, 0, 0, 0);
+    }
+    assert(expected[3] == 255 && expected[7] == 192 && expected[11] == 0);
+    memcpy(actual, original, sizeof(actual));
+    malvado_pixels_blit(actual, 2, 2, actual, 2, (MvImageRegion){0, 0, 2, 2}, 0, 0, 0);
+    assert(!memcmp(actual, expected, sizeof(actual)));
+}
+
 static void
 clip_and_overlap(void)
 {
@@ -155,5 +171,6 @@ main(void)
     expand_channels();
     alpha_values();
     clip_and_overlap();
+    exact_self_blit();
     return 0;
 }

@@ -24,6 +24,7 @@
 #include "raylib.h"
 
 unsigned malvado_test_image_uploads(void);
+int malvado_test_texture_limit(int limit);
 
 static const MvColor BLACK_COLOR = {0, 0, 0, 255}, RED_COLOR = {255, 0, 0, 255};
 static const MvColor GREEN_COLOR = {0, 255, 0, 255}, BLUE_COLOR = {0, 0, 255, 255};
@@ -367,6 +368,10 @@ oversized_source(void)
     char path[1024];
     output_path(path, sizeof(path), "image-oversized-test.png");
     const int formats[] = {PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, PIXELFORMAT_UNCOMPRESSED_R8G8B8};
+    if (malvado_test_texture_limit(0) < 8200) {
+        puts("SKIP: oversized source, the device cannot hold the texture");
+        return;
+    }
     for (int i = 0; i < 2; ++i) {
         Image wide = GenImageColor(8200, 2, (Color){255, 0, 0, 255});
         ImageFormat(&wide, formats[i]);
@@ -386,6 +391,57 @@ oversized_source(void)
         mv_image_destroy(source);
     }
     remove(path);
+}
+
+/* A blit fully outside the destination reads no source and uploads nothing. */
+static void
+clipped_blit(void)
+{
+    const uint8_t pixel[] = {255, 0, 0, 255};
+    MvImage *image, *fixed = mv_image_from_rgba(1, 1, pixel, sizeof(pixel));
+    assert(fixed && mv_image_create(4, 4, BLUE_COLOR, &image) == MV_OK);
+    const int outside[][2] = {{4, 0}, {0, 4}, {-1, 0}, {0, -1}, {INT_MAX, 0}, {0, INT_MIN}};
+    unsigned uploads = malvado_test_image_uploads();
+    for (size_t i = 0; i < sizeof(outside) / sizeof(*outside); ++i) {
+        MvImageBlit options = {outside[i][0], outside[i][1], {0}, MV_IMAGE_BLIT_REPLACE};
+        assert(mv_image_blit(image, fixed, &options) == MV_OK);
+    }
+    mv_window_begin(BLACK_COLOR);
+    mv_image_draw(image, 0, 0);
+    mv_window_end();
+    assert(malvado_test_image_uploads() == uploads);
+    /* The other checks still apply. */
+    MvImageBlit options = {4, 0, {0, 0, 2, 1}, MV_IMAGE_BLIT_REPLACE};
+    assert(mv_image_blit(image, fixed, &options) == MV_INVALID_ARGUMENT);
+    options.source.width = 1;
+    assert(mv_image_blit(fixed, image, &options) == MV_INVALID_ARGUMENT);
+    mv_window_begin(BLACK_COLOR);
+    assert(mv_image_blit(image, fixed, &options) == MV_BUSY);
+    mv_window_end();
+    mv_image_destroy(image);
+    mv_image_destroy(fixed);
+}
+
+/* A device can support smaller textures than the engine limit. */
+static void
+device_limit(void)
+{
+    MvImage *image, *out = NULL;
+    assert(malvado_test_texture_limit(0) >= 64);
+    assert(mv_image_create(8, 2, BLUE_COLOR, &image) == MV_OK);
+    uint8_t *bytes;
+    size_t length;
+    assert(mv_image_encode(image, MV_IMAGE_FORMAT_PNG, &bytes, &length) == MV_OK);
+    malvado_test_texture_limit(4);
+    assert(mv_image_create(5, 1, BLUE_COLOR, &out) == MV_IO_ERROR);
+    assert(mv_image_create(1, 5, BLUE_COLOR, &out) == MV_IO_ERROR);
+    assert(mv_image_clone(image, &out) == MV_IO_ERROR);
+    assert(mv_image_mutable_from_png(bytes, length, &out) == MV_IO_ERROR && !out);
+    assert(mv_image_crop(image, (MvImageRegion){4, 0, 4, 2}, &out) == MV_OK);
+    malvado_test_texture_limit(0);
+    mv_image_bytes_free(bytes);
+    mv_image_destroy(out);
+    mv_image_destroy(image);
 }
 
 static void
@@ -460,7 +516,9 @@ main(int argc, char **argv)
         source_formats();
         indexed_source();
         save_and_cache();
-    oversized_source();
+        oversized_source();
+        clipped_blit();
+        device_limit();
         assert(live_textures() == 0);
         mv_window_close();
     }

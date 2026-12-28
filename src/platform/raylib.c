@@ -44,6 +44,7 @@
 #endif
 #ifdef __ANDROID__
 #include "android_window.h"
+#include <GLES2/gl2.h>
 #include <pthread.h>
 #endif
 #include "rlgl.h"
@@ -191,6 +192,7 @@ static int test_multiply_shader_fell_back;
 static unsigned test_indexed_texture_failures, test_indexed_texture_attempts;
 static unsigned test_indexed_texture_warnings;
 static unsigned test_image_upload_count;
+static int test_texture_limit;
 #endif
 static uint64_t window_end_calls, live_images, live_fonts, live_sound_samples;
 static uint64_t live_music_streams, live_sound_instances;
@@ -2899,6 +2901,29 @@ rgba8_image(uint8_t *pixels, int width, int height)
                    .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
 }
 
+/* Return the largest texture side of the device. raylib does not check it. */
+static int
+device_texture_side(void)
+{
+    int side = 0;
+#ifdef MV_VISUAL_TEST_HOOKS
+    if (test_texture_limit) return test_texture_limit;
+#endif
+#if defined(MV_DESKTOP_GLFW) || defined(__ANDROID__)
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &side);
+#endif
+    return side > 0 ? side : INT_MAX;
+}
+
+/* The engine limit is an input error. A smaller device limit is a backend error. */
+static MvResult
+check_new_image_size(int width, int height)
+{
+    if (!malvado_pixels_size(width, height)) return MV_INVALID_ARGUMENT;
+    int side = device_texture_side();
+    return width > side || height > side ? MV_IO_ERROR : MV_OK;
+}
+
 /* Take the RL_MALLOC pixels in all cases, and free them on failure. */
 static MvResult
 image_from_owned_pixels(int width, int height, uint8_t *pixels, MvImage **out)
@@ -2970,9 +2995,10 @@ check_edit(const MvImage *image, MvImageRegion region)
 MvResult
 mv_image_create(int width, int height, MvColor color, MvImage **out)
 {
-    size_t size = malvado_pixels_size(width, height);
-    if (!out || !size || !IsWindowReady()) return MV_INVALID_ARGUMENT;
-    uint8_t *pixels = RL_MALLOC(size);
+    if (!out || !IsWindowReady()) return MV_INVALID_ARGUMENT;
+    MvResult result = check_new_image_size(width, height);
+    if (result != MV_OK) return result;
+    uint8_t *pixels = RL_MALLOC(malvado_pixels_size(width, height));
     if (!pixels) return MV_OUT_OF_MEMORY;
     malvado_pixels_fill(pixels, width, (MvImageRegion){0, 0, width, height}, color);
     return image_from_owned_pixels(width, height, pixels, out);
@@ -2985,6 +3011,8 @@ mv_image_mutable_from_png(const uint8_t *data, size_t length, MvImage **out)
     if (!out || !IsWindowReady() || png_pixel_count(data, length, &count)) return MV_INVALID_ARGUMENT;
     Image source = LoadImageFromMemory(".png", data, (int)length);
     if (!source.data) return MV_INVALID_ARGUMENT;
+    MvResult result = check_new_image_size(source.width, source.height);
+    if (result != MV_OK) { UnloadImage(source); return result; }
     if (!image_to_rgba8(&source)) return MV_OUT_OF_MEMORY;
     return image_from_owned_pixels(source.width, source.height, source.data, out);
 }
@@ -2992,13 +3020,14 @@ mv_image_mutable_from_png(const uint8_t *data, size_t length, MvImage **out)
 MvResult
 mv_image_crop(const MvImage *image, MvImageRegion region, MvImage **out)
 {
-    size_t size = malvado_pixels_size(region.width, region.height);
-    if (!out || !size || !image_has_region(image, region)) return MV_INVALID_ARGUMENT;
+    if (!out || !image_has_region(image, region)) return MV_INVALID_ARGUMENT;
+    MvResult result = check_new_image_size(region.width, region.height);
+    if (result != MV_OK) return result;
     const uint8_t *source;
     uint8_t *owned;
-    MvResult result = image_source_pixels(image, &source, &owned);
+    result = image_source_pixels(image, &source, &owned);
     if (result != MV_OK) return result;
-    uint8_t *pixels = RL_MALLOC(size);
+    uint8_t *pixels = RL_MALLOC(malvado_pixels_size(region.width, region.height));
     if (pixels) malvado_pixels_read(source, mv_image_width(image), region, pixels);
     RL_FREE(owned);
     if (!pixels) return MV_OUT_OF_MEMORY;
@@ -3081,6 +3110,8 @@ mv_image_blit(MvImage *destination, const MvImage *source, const MvImageBlit *op
         return MV_INVALID_ARGUMENT;
     MvResult result = check_edit(destination, full_region(destination));
     if (result != MV_OK) return result;
+    if (!malvado_pixels_blit_visible(mv_image_width(destination), mv_image_height(destination),
+                                     region, blit.x, blit.y)) return MV_OK;
     const uint8_t *pixels;
     uint8_t *owned;
     result = image_source_pixels(source, &pixels, &owned);
@@ -3181,6 +3212,14 @@ unsigned
 malvado_test_image_uploads(void)
 {
     return test_image_upload_count;
+}
+
+/* Replace the device texture limit, or restore it with 0. Return the limit. */
+int
+malvado_test_texture_limit(int limit)
+{
+    test_texture_limit = limit;
+    return device_texture_side();
 }
 #endif
 

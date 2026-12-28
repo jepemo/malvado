@@ -115,6 +115,8 @@ fn mutable_images(png: &[u8]) {
     assert!(!fixed.is_mutable());
     invalid(fixed.clear(RED));
     invalid(fixed.get_pixel(0, 0));
+    invalid(fixed.get_pixels(None));
+    invalid(fixed.get_pixels(Some(area(0, 0, 1, 1))));
     assert_eq!(fixed.deep_copy().unwrap().get_pixel(0, 0).unwrap(), RED);
 
     let frame = window.frame(BLUE).unwrap();

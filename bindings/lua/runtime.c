@@ -4500,7 +4500,7 @@ check_image_result(lua_State *L, const char *name, MvResult result)
     if (result == MV_OK) return;
     const char *reason = result == MV_BUSY ? "a frame is being drawn" :
         result == MV_OUT_OF_MEMORY ? "out of memory" :
-        result == MV_IO_ERROR ? "the graphics backend or the PNG encoder failed" : "invalid image operation";
+        result == MV_IO_ERROR ? "the graphics device cannot hold the image, or the backend or PNG encoder failed" : "invalid image operation";
     luaL_error(L, "%s: %s", name, reason);
 }
 

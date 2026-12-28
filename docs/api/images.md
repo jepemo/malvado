@@ -149,6 +149,11 @@ Create a mutable image in one of these ways:
   one region. The source can be any image. Each side of the copy can be at most
   8192 pixels, so crop a part of a larger PNG.
 
+Some devices support only smaller textures. Creating an image above the limit of
+the device then raises an error. In C, the result is `MV_IO_ERROR`. The engine
+checks this limit, but the graphics library does not report every failure, such
+as a device without free texture memory.
+
 All of them need an open window. A new image uses the top-left pivot. Images from
 `load_image(path)` and other loaders stay read-only.
 `image_is_mutable(image)` tells you which kind you have.

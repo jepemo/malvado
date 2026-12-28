@@ -76,6 +76,8 @@ const imageHandle = 'Required live managed image, such as from `load_image` or P
 
 const mutableImage = 'Required live mutable image, such as from `image_create` or `image_clone`.';
 
+const loadImageNotes = 'The image uses the upper-left pivot for process drawing and its default collider. Call during startup after the window opens or from a process. Lua releases the image when its references are gone.';
+
 const pixelX = 'Required whole number from 0 to the image width minus 1.';
 
 const pixelY = 'Required whole number from 0 to the image height minus 1. Zero is the top row.';
@@ -112,6 +114,17 @@ const imageTransformBounds = 'Transform values, scaled dimensions and the scaled
 const animationName = 'Required exact, case-sensitive animation name string without zero bytes.';
 
 const loopField = 'Optional boolean. Defaults to true. False holds the last frame after the sequence ends.';
+
+// Older SDK snapshots without mutable images use these values instead.
+export const beforeMutableImages = {
+  'images/load_asset': { omitParam: 'options.mutable' },
+  'images/load_image': {
+    signatures: ['mv.load_image(path)', 'load_image(path)'],
+    params: [['path', assetPath]],
+    notes: loadImageNotes,
+  },
+  'images/image_size': { signatures: ['mv.image_size(image)', 'image_size(image)', 'image:size()'] },
+};
 
 export default {
   'images/asset_read': {
@@ -331,7 +344,7 @@ export default {
       ['options.mutable', 'Optional boolean. Defaults to false. True returns a separate image with pixels that the game can change.']],
     returns: 'One managed image handle. An invalid path, an absent window, unsupported image data or a load failure raises a Lua error.',
     ...imagesExample,
-    notes: 'The image uses the upper-left pivot for process drawing and its default collider. Call during startup after the window opens or from a process. Lua releases the image when its references are gone. A mutable load does not share the texture cache and accepts files of at most 64 MiB.',
+    notes: loadImageNotes + ' A mutable load does not share the texture cache and accepts files of at most 64 MiB.',
     related: ['image_size', 'draw_image', 'load_asset', 'image_create'],
   },
   'images/load_indexed_image': {
