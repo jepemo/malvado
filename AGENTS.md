@@ -267,10 +267,9 @@ prepare or resume a release. Load `create-release` in OpenCode or mention
 `$create-release` in Codex. Give a target version or ask for a read-only
 version proposal. If skill discovery is unavailable, read the file directly.
 
-Use the [address-review skill](.agents/skills/address-review/SKILL.md) to act
-on existing PR feedback. Load `address-review` in OpenCode or use
-`$address-review 170` in Codex. Give a PR number or URL, or use the current
-branch. Ask for a read-only assessment when you do not want local changes.
+Use the global `address-review` skill in OpenCode to act on existing PR
+feedback. Give a PR number or URL, or use the current branch. Ask for a
+read-only assessment when you do not want local changes.
 
 Before making changes:
 
