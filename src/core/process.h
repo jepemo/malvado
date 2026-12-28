@@ -36,7 +36,8 @@ int malvado_process_visual_animation_uses(MvContext *ctx, MvProcessRef ref,
  * records transfer data only on success; destroy only releases platform data. */
 #include "malvado/graphic.h"
 typedef enum {
-    MV_STORED_BOX, MV_STORED_CIRCLE, MV_STORED_LINE, MV_STORED_TEXT, MV_STORED_CUSTOM
+    MV_STORED_BOX, MV_STORED_CIRCLE, MV_STORED_LINE, MV_STORED_TEXT, MV_STORED_CUSTOM,
+    MV_STORED_MESH /* data is an MvDrawMesh from draw_geometry.h. */
 } MvStoredDrawKind;
 typedef struct {
     MvStoredDrawKind kind;

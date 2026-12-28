@@ -129,6 +129,7 @@ when startup options enabled it. Operations on a retained view return
 `p.set_graphic(rect(80.0, 16.0).color(CYAN))` for a
 reusable primitive, `p.collides_with(&other)` for a checked collision, and
 `p.draw_text(...)`, `p.draw_box(...)`, or `p.draw_circle(...)` for commands.
+See [Rust drawing](rust-drawing.md#process-drawing-commands) for the other shapes.
 Commands clear before the next actual activation. Native handle methods remain
 available for operations on another process. It cannot tick or destroy the game. `Game`, tokens and handles are
 neither Send nor Sync. Compile-fail doctests verify thread and borrow rules.

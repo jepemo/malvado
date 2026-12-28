@@ -53,6 +53,8 @@ def prepare(version, revision, output, require_notes=False):
         'examples/diagnostics', 'examples/collision_debugger', 'examples/room-arguments',
         'examples/lua/json-resources',
         'examples/pixel-editor', 'bindings/rust/malvado/examples/pixel-editor.rs',
+        'examples/drawing-showcase', 'bindings/rust/malvado/examples/drawing-showcase.rs',
+        'examples/vector-asteroids', 'bindings/rust/malvado/examples/vector-asteroids.rs',
         'examples/fpg/graphics.fpg', 'tests/fixtures/fonts/AnonymousPro-Bold.ttf',
         'tests/fixtures/fonts/OFL.txt',
     ]

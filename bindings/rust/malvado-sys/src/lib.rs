@@ -741,6 +741,14 @@ pub fn check_abi() -> Result<(), &'static str> {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MvDrawPoint {
+    pub x: c_int,
+    pub y: c_int,
+}
+pub const MV_DRAW_MAX_POINTS: usize = 256;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MvColor {
     pub r: u8,
     pub g: u8,
@@ -944,6 +952,119 @@ unsafe extern "C" {
         y: c_int,
         radius: c_int,
         filled: c_int,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_point(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        x: c_int,
+        y: c_int,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_line(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        x1: c_int,
+        y1: c_int,
+        x2: c_int,
+        y2: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_rect(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        x: c_int,
+        y: c_int,
+        width: c_int,
+        height: c_int,
+        radius: f64,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_circle_styled(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        x: c_int,
+        y: c_int,
+        radius: c_int,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_triangle(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        x1: c_int,
+        y1: c_int,
+        x2: c_int,
+        y2: c_int,
+        x3: c_int,
+        y3: c_int,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_ellipse(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        x: c_int,
+        y: c_int,
+        radius_x: c_int,
+        radius_y: c_int,
+        angle: f64,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_polygon(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        points: *const MvDrawPoint,
+        count: usize,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_polyline(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        points: *const MvDrawPoint,
+        count: usize,
+        closed: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_arc(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        x: c_int,
+        y: c_int,
+        radius: c_int,
+        start: f64,
+        sweep: f64,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_sector(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        x: c_int,
+        y: c_int,
+        radius: c_int,
+        start: f64,
+        sweep: f64,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_process_draw_bezier(
+        ctx: *mut MvContext,
+        process: MvProcessRef,
+        points: *const MvDrawPoint,
+        count: usize,
+        thickness: f64,
         color: MvColor,
     ) -> c_int;
     pub fn mv_process_draw_text(

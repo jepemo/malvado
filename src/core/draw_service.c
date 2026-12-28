@@ -13,10 +13,9 @@
  * See LICENSE for details.
  */
 #include "draw_service.h"
+#include "draw_geometry.h"
 #include "process_manager.h"
-#include <float.h>
 #include <limits.h>
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -306,6 +305,21 @@ malvado_process_draw_owned(MvContext *ctx, MvProcessRef reference, MvStoredDraw 
     return result == MV_OK ? malvado_draw_service_append(slot, id, command) : result;
 }
 
+/* Take a prepared command, and release it if the process cannot keep it. */
+static MvResult
+append_prepared(MvContext *ctx, MvProcessRef reference, MvStoredDraw *command,
+                MvResult prepared)
+{
+    if (prepared != MV_OK) return prepared;
+    if (command->kind == MV_STORED_MESH && !command->data) {
+        MvProcessId id;
+        return malvado_process_resolve_live(ctx, reference, &id);
+    }
+    MvResult result = malvado_process_draw_owned(ctx, reference, *command);
+    if (result != MV_OK && command->destroy) command->destroy(command->data);
+    return result;
+}
+
 MvResult
 malvado_process_draw_visit(MvContext *ctx, MvProcessRef reference,
                            MvDrawVisitor visit, void *user)
@@ -344,10 +358,98 @@ MvResult
 mv_process_draw_line(MvContext *ctx, MvProcessRef reference, int x1, int y1,
                      int x2, int y2, double thickness, MvColor color)
 {
-    if (!isfinite(thickness) || thickness < FLT_MIN || thickness > FLT_MAX / 16)
-        return MV_INVALID_ARGUMENT;
-    return malvado_process_draw_owned(ctx, reference, (MvStoredDraw){.kind = MV_STORED_LINE,
-        .x = x1, .y = y1, .x2 = x2, .y2 = y2, .thickness = (float)thickness, .color = color});
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_line(&command, x1, y1, x2, y2, thickness, color));
+}
+
+MvResult
+mv_process_draw_point(MvContext *ctx, MvProcessRef reference, int x, int y, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_point(&command, x, y, color));
+}
+
+MvResult
+mv_process_draw_rect(MvContext *ctx, MvProcessRef reference, int x, int y,
+                     int width, int height, double radius, int filled, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_rect(&command, x, y, width, height, radius, filled, thickness, color));
+}
+
+MvResult
+mv_process_draw_circle_styled(MvContext *ctx, MvProcessRef reference, int x, int y,
+                              int radius, int filled, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_circle(&command, x, y, radius, filled, thickness, color));
+}
+
+MvResult
+mv_process_draw_triangle(MvContext *ctx, MvProcessRef reference, int x1, int y1,
+                         int x2, int y2, int x3, int y3, int filled, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_triangle(&command, x1, y1, x2, y2, x3, y3, filled, thickness, color));
+}
+
+MvResult
+mv_process_draw_ellipse(MvContext *ctx, MvProcessRef reference, int x, int y,
+                        int radius_x, int radius_y, double angle, int filled, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_ellipse(&command, x, y, radius_x, radius_y, angle, filled, thickness, color));
+}
+
+MvResult
+mv_process_draw_polygon(MvContext *ctx, MvProcessRef reference, const MvDrawPoint *points,
+                        size_t count, int filled, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_polygon(&command, points, count, filled, thickness, color));
+}
+
+MvResult
+mv_process_draw_polyline(MvContext *ctx, MvProcessRef reference, const MvDrawPoint *points,
+                         size_t count, int closed, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_polyline(&command, points, count, closed, thickness, color));
+}
+
+MvResult
+mv_process_draw_arc(MvContext *ctx, MvProcessRef reference, int x, int y,
+                    int radius, double start, double sweep, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_arc(&command, x, y, radius, start, sweep, thickness, color));
+}
+
+MvResult
+mv_process_draw_sector(MvContext *ctx, MvProcessRef reference, int x, int y,
+                       int radius, double start, double sweep, int filled, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_sector(&command, x, y, radius, start, sweep, filled, thickness, color));
+}
+
+MvResult
+mv_process_draw_bezier(MvContext *ctx, MvProcessRef reference, const MvDrawPoint *points,
+                       size_t count, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return append_prepared(ctx, reference, &command,
+        malvado_prepare_bezier(&command, points, count, thickness, color));
 }
 
 MvResult

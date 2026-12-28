@@ -10,7 +10,8 @@ process scheduling, image loading, and window resizing.
 
 Visual lessons: [process visual properties](visual-properties/README.md) and
 [process-owned particle effects](visual-particles/README.md), and a
-[pixel editor](pixel-editor/README.md) with mutable images.
+[pixel editor](pixel-editor/README.md) with mutable images. The
+[drawing showcase](drawing-showcase/README.md) shows every immediate 2D shape.
 
 Color lessons: [Color Playground](color-playground/README.md),
 [Palette Editor](palette-editor/README.md), and
@@ -26,6 +27,7 @@ The directory migration is planned, not complete. Current entry points include:
 - [Lua Meteors scene](meteors/README.md) with three independent processes.
 - [Lua Move scene](move/README.md) with an arrow-key circle.
 - [Catch! game](catch/README.md) in C, Lua and Rust.
+- [Vector Asteroids game](vector-asteroids/README.md) in C, Lua and Rust, with drawn shapes only.
 - [Dodge! tutorial checkpoints](dodge/README.md) for a first Lua game.
 - [Lua gameplay recipes](gameplay-recipes/README.md) for common process-based tasks.
 - [Lua blinking text](blinking-text/README.md) with shared fonts and RGBA colors.

@@ -139,6 +139,16 @@ local Player = process(function(self)
   draw_rect {x = 0, y = 0, width = 4, height = 6, filled = false}
   draw_circle {x = 20, y = 20, radius = 5, color = BLUE}
   draw_line {x1 = 0, y1 = 0, x2 = 4, y2 = 6, thickness = 1.5}
+  draw_point {x = 1, y = 2, color = WHITE}
+  draw_rect {x = 0, y = 0, width = 40, height = 20, radius = 6, filled = false, thickness = 3}
+  draw_circle {x = 20, y = 20, radius = 5, filled = false, thickness = 2.5}
+  draw_triangle {x1 = 0, y1 = 0, x2 = 9, y2 = 0, x3 = 0, y3 = 9, filled = false, thickness = 2}
+  draw_ellipse {x = 9, y = 9, radius_x = 5, radius_y = 3, angle = 30}
+  draw_polygon {points = {{x = 0, y = 0}, {x = 9, y = 0}, {x = 9, y = 9}}, color = RED}
+  draw_polyline {points = {{x = 0, y = 0}, {x = 9, y = 9}}, closed = false, thickness = 2}
+  draw_arc {x = 9, y = 9, radius = 5, start_angle = 0, sweep_angle = -90, thickness = 2}
+  draw_sector {x = 9, y = 9, radius = 5, start_angle = 0, sweep_angle = 90, filled = true}
+  draw_bezier {points = {{x = 0, y = 0}, {x = 9, y = 9}, {x = 18, y = 0}}}
   local image = load_image("sheet.png")
   local canvas = image_create(8, 8, RED)
   local editable = load_image("sheet.png", {mutable = true})
@@ -213,6 +223,10 @@ mv.set_color(mv.colors.RED)
 mv.circle {radius = 2, color = {r = 2, g = 0, b = 0}}
 mv.graphics.rect {width = 2, height = 2, color = mv.colors.PINK, pivot = "top-left"}
 mv.draw_line {x1 = 0, y1 = 0, x2 = 2, y2 = 2, color = mv.colors.YELLOW}
+mv.draw.set_color(mv.colors.RED)
+mv.draw.sector {x = 9, y = 9, radius = 5, start_angle = 0, sweep_angle = 90}
+mv.draw.polyline {points = {{x = 0, y = 0}, {x = 9, y = 9}}, closed = false}
+mv.draw_arc {x = 9, y = 9, radius = 5, start_angle = 0, sweep_angle = 90}
 local image = mv.load_image("sheet.png")
 local canvas = mv.image.create(8, 8)
 mv.image.clear(canvas, mv.colors.WHITE)
@@ -494,7 +508,8 @@ def main():
             'local mv = require("malvado")\n'
             'local image = mv.load_image("sheet.png")\n'
             'mv.draw_image {image = image, x = 0, y = 0, scale = "large"}\n'
-            'mv.draw_text {text = "x", x = 1, y = 2, align = "middle"}\n',
+            'mv.draw_text {text = "x", x = 1, y = 2, align = "middle"}\n'
+            'mv.draw.polygon {points = {{x = 0, y = 0}, {x = "9", y = 0}, {x = 9, y = 9}}}\n',
             encoding="utf-8")
         (project / "bad-methods.lua").write_text(
             'local mv = require("malvado")\n'
@@ -598,6 +613,9 @@ def main():
         if not any(line == 4 and "Cannot assign `string`" in message
                    for line, message in diagnose(output, "bad-drawing.lua")):
             failures.append("namespaced project: draw_text should reject unknown alignment")
+        if not any(line == 5 and "Cannot assign `string`" in message
+                   for line, message in diagnose(output, "bad-drawing.lua")):
+            failures.append("namespaced project: draw.polygon should reject a string coordinate")
         if "probe-globals.lua:1:1 [Warning] Undefined global `write`" not in output:
             failures.append("namespaced project: global `write` should be undefined")
         if "Undefined global `RED`" not in output:

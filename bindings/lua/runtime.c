@@ -3213,17 +3213,68 @@ drawing_integer(lua_State *L, int options, const char *name)
 }
 
 static int
-drawing_filled(lua_State *L)
+drawing_flag(lua_State *L, const char *name, int fallback)
 {
-    raw_option(L, 1, "filled");
-    int filled = 1;
+    raw_option(L, 1, name);
+    int value = fallback;
     if (!lua_isnil(L, -1)) {
         if (!lua_isboolean(L, -1))
-            luaL_error(L, "filled must be a boolean");
-        filled = lua_toboolean(L, -1);
+            luaL_error(L, "%s must be a boolean", name);
+        value = lua_toboolean(L, -1);
     }
     lua_pop(L, 1);
-    return filled;
+    return value;
+}
+
+static double
+drawing_number(lua_State *L, const char *name)
+{
+    raw_option(L, 1, name);
+    if (lua_type(L, -1) != LUA_TNUMBER)
+        luaL_error(L, "%s must be a number", name);
+    double value = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    return value;
+}
+
+static double
+drawing_optional_number(lua_State *L, const char *name, double fallback)
+{
+    raw_option(L, 1, name);
+    int absent = lua_isnil(L, -1);
+    lua_pop(L, 1);
+    return absent ? fallback : drawing_number(L, name);
+}
+
+/* Read a list of {x = integer, y = integer} tables. Return the number of points. */
+static size_t
+drawing_points(lua_State *L, MvDrawPoint points[MV_DRAW_MAX_POINTS])
+{
+    static const char *const keys[] = {"x", "y"};
+    raw_option(L, 1, "points");
+    if (!lua_istable(L, -1))
+        luaL_error(L, "points must be a list of {x = integer, y = integer} tables");
+    int list = lua_absindex(L, -1);
+    size_t count = (size_t)lua_rawlen(L, list), fields = 0;
+    if (count > MV_DRAW_MAX_POINTS)
+        luaL_error(L, "points must have at most %d items", MV_DRAW_MAX_POINTS);
+    lua_pushnil(L);
+    while (fields <= count && lua_next(L, list)) {
+        ++fields;
+        lua_pop(L, 1);
+    }
+    if (fields > count) luaL_error(L, "points must be a list without other fields");
+    for (size_t i = 0; i < count; ++i) {
+        /* A missing item makes this fail, so the list has no holes. */
+        if (lua_rawgeti(L, list, (lua_Integer)i + 1) != LUA_TTABLE)
+            luaL_error(L, "point %d must be a table with x and y", (int)i + 1);
+        int point = lua_absindex(L, -1);
+        validate_table_keys(L, point, keys, 2);
+        points[i] = (MvDrawPoint){drawing_integer(L, point, "x"), drawing_integer(L, point, "y")};
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    return count;
 }
 
 static MvColor
@@ -3266,32 +3317,36 @@ drawing_result(lua_State *L, MvResult result, const char *geometry_error)
 static int
 draw_rect(lua_State *L)
 {
-    static const char *const keys[] = {"x", "y", "width", "height", "filled", "color"};
+    static const char *const keys[] = {"x", "y", "width", "height", "radius", "filled",
+                                       "thickness", "color"};
     check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
     int x = drawing_integer(L, 1, "x");
     int y = drawing_integer(L, 1, "y");
     int width = drawing_integer(L, 1, "width");
     int height = drawing_integer(L, 1, "height");
-    int filled = drawing_filled(L);
+    double radius = drawing_optional_number(L, "radius", 0);
+    int filled = drawing_flag(L, "filled", 1);
+    double thickness = drawing_optional_number(L, "thickness", 1);
     MvColor color = option_color(L, engine.draw.color);
-    MvResult result = mv_process_draw_box(engine.context, drawing_process(L),
-        x, y, width, height, filled, color);
-    return drawing_result(L, result, "invalid rectangle dimensions or bounds");
+    MvResult result = mv_process_draw_rect(engine.context, drawing_process(L),
+        x, y, width, height, radius, filled, thickness, color);
+    return drawing_result(L, result, "invalid rectangle dimensions, bounds, corner radius or thickness");
 }
 
 static int
 draw_circle(lua_State *L)
 {
-    static const char *const keys[] = {"x", "y", "radius", "filled", "color"};
+    static const char *const keys[] = {"x", "y", "radius", "filled", "thickness", "color"};
     check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
     int x = drawing_integer(L, 1, "x");
     int y = drawing_integer(L, 1, "y");
     int radius = drawing_integer(L, 1, "radius");
-    int filled = drawing_filled(L);
+    int filled = drawing_flag(L, "filled", 1);
+    double thickness = drawing_optional_number(L, "thickness", 1);
     MvColor color = option_color(L, engine.draw.color);
-    MvResult result = mv_process_draw_circle(engine.context, drawing_process(L),
-        x, y, radius, filled, color);
-    return drawing_result(L, result, "invalid circle radius or bounds");
+    MvResult result = mv_process_draw_circle_styled(engine.context, drawing_process(L),
+        x, y, radius, filled, thickness, color);
+    return drawing_result(L, result, "invalid circle radius, bounds or thickness");
 }
 
 static int
@@ -3303,18 +3358,144 @@ draw_line(lua_State *L)
     int y1 = drawing_integer(L, 1, "y1");
     int x2 = drawing_integer(L, 1, "x2");
     int y2 = drawing_integer(L, 1, "y2");
-    raw_option(L, 1, "thickness");
-    double thickness = 1;
-    if (!lua_isnil(L, -1)) {
-        if (lua_type(L, -1) != LUA_TNUMBER)
-            return luaL_error(L, "thickness must be a number");
-        thickness = lua_tonumber(L, -1);
-    }
-    lua_pop(L, 1);
+    double thickness = drawing_optional_number(L, "thickness", 1);
     MvColor color = option_color(L, engine.draw.color);
     MvResult result = mv_process_draw_line(engine.context, drawing_process(L),
         x1, y1, x2, y2, thickness, color);
     return drawing_result(L, result, "thickness is outside the supported positive range");
+}
+
+static int
+draw_point(lua_State *L)
+{
+    static const char *const keys[] = {"x", "y", "color"};
+    check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
+    int x = drawing_integer(L, 1, "x");
+    int y = drawing_integer(L, 1, "y");
+    MvColor color = option_color(L, engine.draw.color);
+    MvResult result = mv_process_draw_point(engine.context, drawing_process(L),
+        x, y, color);
+    return drawing_result(L, result, "point is outside the supported coordinate range");
+}
+
+static int
+draw_triangle(lua_State *L)
+{
+    static const char *const keys[] = {"x1", "y1", "x2", "y2", "x3", "y3", "filled", "thickness",
+                                       "color"};
+    check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
+    int x1 = drawing_integer(L, 1, "x1");
+    int y1 = drawing_integer(L, 1, "y1");
+    int x2 = drawing_integer(L, 1, "x2");
+    int y2 = drawing_integer(L, 1, "y2");
+    int x3 = drawing_integer(L, 1, "x3");
+    int y3 = drawing_integer(L, 1, "y3");
+    int filled = drawing_flag(L, "filled", 1);
+    double thickness = drawing_optional_number(L, "thickness", 1);
+    MvColor color = option_color(L, engine.draw.color);
+    MvResult result = mv_process_draw_triangle(engine.context, drawing_process(L),
+        x1, y1, x2, y2, x3, y3, filled, thickness, color);
+    return drawing_result(L, result, "invalid triangle: the corners are on one line or too far apart, or the thickness is invalid");
+}
+
+static int
+draw_ellipse(lua_State *L)
+{
+    static const char *const keys[] = {"x", "y", "radius_x", "radius_y", "angle", "filled",
+                                       "thickness", "color"};
+    check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
+    int x = drawing_integer(L, 1, "x");
+    int y = drawing_integer(L, 1, "y");
+    int radius_x = drawing_integer(L, 1, "radius_x");
+    int radius_y = drawing_integer(L, 1, "radius_y");
+    double angle = drawing_optional_number(L, "angle", 0);
+    int filled = drawing_flag(L, "filled", 1);
+    double thickness = drawing_optional_number(L, "thickness", 1);
+    MvColor color = option_color(L, engine.draw.color);
+    MvResult result = mv_process_draw_ellipse(engine.context, drawing_process(L),
+        x, y, radius_x, radius_y, angle, filled, thickness, color);
+    return drawing_result(L, result, "invalid ellipse radii, bounds, angle or thickness");
+}
+
+static int
+draw_polygon(lua_State *L)
+{
+    static const char *const keys[] = {"points", "filled", "thickness", "color"};
+    check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
+    MvDrawPoint points[MV_DRAW_MAX_POINTS];
+    size_t count = drawing_points(L, points);
+    int filled = drawing_flag(L, "filled", 1);
+    double thickness = drawing_optional_number(L, "thickness", 1);
+    MvColor color = option_color(L, engine.draw.color);
+    MvResult result = mv_process_draw_polygon(engine.context, drawing_process(L),
+        points, count, filled, thickness, color);
+    return drawing_result(L, result, "invalid polygon: use 3 to 256 different points, edges that do not touch or cross, and a valid thickness");
+}
+
+static int
+draw_polyline(lua_State *L)
+{
+    static const char *const keys[] = {"points", "closed", "thickness", "color"};
+    check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
+    MvDrawPoint points[MV_DRAW_MAX_POINTS];
+    size_t count = drawing_points(L, points);
+    int closed = drawing_flag(L, "closed", 0);
+    double thickness = drawing_optional_number(L, "thickness", 1);
+    MvColor color = option_color(L, engine.draw.color);
+    MvResult result = mv_process_draw_polyline(engine.context, drawing_process(L),
+        points, count, closed, thickness, color);
+    return drawing_result(L, result, "invalid polyline: use 2 to 256 points, at least 3 different points if closed, and a valid thickness");
+}
+
+static int
+draw_arc(lua_State *L)
+{
+    static const char *const keys[] = {"x", "y", "radius", "start_angle", "sweep_angle",
+                                       "thickness", "color"};
+    check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
+    int x = drawing_integer(L, 1, "x");
+    int y = drawing_integer(L, 1, "y");
+    int radius = drawing_integer(L, 1, "radius");
+    double start = drawing_number(L, "start_angle");
+    double sweep = drawing_number(L, "sweep_angle");
+    double thickness = drawing_optional_number(L, "thickness", 1);
+    MvColor color = option_color(L, engine.draw.color);
+    MvResult result = mv_process_draw_arc(engine.context, drawing_process(L),
+        x, y, radius, start, sweep, thickness, color);
+    return drawing_result(L, result, "invalid arc radius, bounds, angle or thickness: sweep_angle must be in -360..360");
+}
+
+static int
+draw_sector(lua_State *L)
+{
+    static const char *const keys[] = {"x", "y", "radius", "start_angle", "sweep_angle",
+                                       "filled", "thickness", "color"};
+    check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
+    int x = drawing_integer(L, 1, "x");
+    int y = drawing_integer(L, 1, "y");
+    int radius = drawing_integer(L, 1, "radius");
+    double start = drawing_number(L, "start_angle");
+    double sweep = drawing_number(L, "sweep_angle");
+    int filled = drawing_flag(L, "filled", 1);
+    double thickness = drawing_optional_number(L, "thickness", 1);
+    MvColor color = option_color(L, engine.draw.color);
+    MvResult result = mv_process_draw_sector(engine.context, drawing_process(L),
+        x, y, radius, start, sweep, filled, thickness, color);
+    return drawing_result(L, result, "invalid sector radius, bounds, angle or thickness: sweep_angle must be in -360..360");
+}
+
+static int
+draw_bezier(lua_State *L)
+{
+    static const char *const keys[] = {"points", "thickness", "color"};
+    check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
+    MvDrawPoint points[MV_DRAW_MAX_POINTS];
+    size_t count = drawing_points(L, points);
+    double thickness = drawing_optional_number(L, "thickness", 1);
+    MvColor color = option_color(L, engine.draw.color);
+    MvResult result = mv_process_draw_bezier(engine.context, drawing_process(L),
+        points, count, thickness, color);
+    return drawing_result(L, result, "invalid Bezier curve: use 3 or 4 points and a valid thickness");
 }
 
 static int
@@ -7709,6 +7890,14 @@ static const char *const global_names[] = {
     "draw_rect",
     "draw_circle",
     "draw_line",
+    "draw_point",
+    "draw_triangle",
+    "draw_ellipse",
+    "draw_polygon",
+    "draw_polyline",
+    "draw_arc",
+    "draw_sector",
+    "draw_bezier",
     "rand",
     "rand_seed",
     "play_music",
@@ -9345,6 +9534,14 @@ open_module(lua_State *L)
         {"draw_rect", draw_rect},
         {"draw_circle", draw_circle},
         {"draw_line", draw_line},
+        {"draw_point", draw_point},
+        {"draw_triangle", draw_triangle},
+        {"draw_ellipse", draw_ellipse},
+        {"draw_polygon", draw_polygon},
+        {"draw_polyline", draw_polyline},
+        {"draw_arc", draw_arc},
+        {"draw_sector", draw_sector},
+        {"draw_bezier", draw_bezier},
         {"set_assets_dir", set_assets_dir},
         {"get_assets_dir", get_assets_dir},
         {"asset_read", asset_read},
@@ -9757,6 +9954,23 @@ open_module(lua_State *L)
     };
     luaL_setfuncs(L, image_functions, 0);
     lua_setfield(L, -2, "image");
+    /* Each name is the flat draw_* function without its prefix. */
+    static const char *const draw_functions[] = {
+        "draw_point", "draw_line", "draw_rect", "draw_circle", "draw_triangle", "draw_ellipse",
+        "draw_polygon", "draw_polyline", "draw_arc", "draw_sector", "draw_bezier", "draw_text",
+        "draw_image",
+#ifdef MALVADO_BUILD_ASSETS
+        "draw_sprite",
+#endif
+    };
+    lua_newtable(L);
+    for (size_t i = 0; i < sizeof(draw_functions) / sizeof(draw_functions[0]); ++i) {
+        lua_getfield(L, module, draw_functions[i]);
+        lua_setfield(L, -2, draw_functions[i] + strlen("draw_"));
+    }
+    lua_pushcfunction(L, set_color);
+    lua_setfield(L, -2, "set_color");
+    lua_setfield(L, -2, "draw");
     lua_newtable(L);
     lua_pushcfunction(L, game_info);
     lua_setfield(L, -2, "info");

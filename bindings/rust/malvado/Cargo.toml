@@ -30,6 +30,16 @@ path = "examples/pixel-editor.rs"
 required-features = ["graphics"]
 
 [[example]]
+name = "drawing-showcase"
+path = "examples/drawing-showcase.rs"
+required-features = ["graphics"]
+
+[[example]]
+name = "vector-asteroids"
+path = "examples/vector-asteroids.rs"
+required-features = ["graphics"]
+
+[[example]]
 name = "visual-particles"
 path = "examples/visual-particles.rs"
 required-features = ["graphics", "assets"]

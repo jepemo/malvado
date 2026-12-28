@@ -265,6 +265,14 @@ numeric limits, angle units and process-collider behavior.
 | `draw_rect` | `mv.draw_rect` |
 | `draw_circle` | `mv.draw_circle` |
 | `draw_line` | `mv.draw_line` |
+| `draw_point` | `mv.draw_point` |
+| `draw_triangle` | `mv.draw_triangle` |
+| `draw_ellipse` | `mv.draw_ellipse` |
+| `draw_polygon` | `mv.draw_polygon` |
+| `draw_polyline` | `mv.draw_polyline` |
+| `draw_arc` | `mv.draw_arc` |
+| `draw_sector` | `mv.draw_sector` |
+| `draw_bezier` | `mv.draw_bezier` |
 | `rand` | `mv.rand` |
 | `rand_seed` | `mv.rand_seed` |
 | `play_music` | `mv.play_music` |

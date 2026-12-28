@@ -26,6 +26,7 @@
 #include "log_internal.h"
 #include "../core/camera_internal.h"
 #include "../core/context_internal.h"
+#include "../core/draw_geometry.h"
 #include "../core/process.h"
 #include "../core/process_graphics.h"
 #include "../core/indexed_image.h"
@@ -176,6 +177,8 @@ static RenderTexture2D game_target;
 static int game_framebuffer_width, game_framebuffer_height;
 static MvCameraViewport current_clip;
 static float current_scroll_x, current_scroll_y;
+#define STROKE_DEPTH_STEPS 32768 /* Safe for 16-bit depth buffers. */
+static size_t stroke_depth; /* Steps used since the last depth clear. */
 typedef struct {
     MvColor tint;
     double alpha;
@@ -1515,6 +1518,7 @@ void mv_window_begin(MvColor c)
     image_render_frame_advance();
     BeginDrawing();
     drawing_active = 1;
+    stroke_depth = 0; /* ClearBackground also clears the depth buffer. */
     game_target_presented = 0;
     if (game_target_active) {
         game_framebuffer_width = rlGetFramebufferWidth();
@@ -1942,6 +1946,54 @@ draw_stored_line(const MvStoredDraw *command)
     DrawLineEx(start, end, thickness, color);
 }
 
+/* Triangle i has depth z. A later triangle is farther than an earlier one. */
+static void
+draw_triangles(const MvDrawMesh *mesh, Color color, int use_depth)
+{
+    rlBegin(RL_TRIANGLES);
+    rlColor4ub(color.r, color.g, color.b, color.a);
+    for (size_t i = 0; i < mesh->count; ++i) {
+        const float *t = mesh->points + 6 * i;
+        float z = use_depth ? -1 + (float)(stroke_depth + mesh->count - i) / STROKE_DEPTH_STEPS : 0;
+        for (int k = 0; k < 3; ++k) rlVertex3f(t[2 * k], t[2 * k + 1], z);
+    }
+    rlEnd();
+}
+
+/* Paint each pixel of a stroke once. The depth test rejects a second triangle on
+ * the same pixel. The next stroke is nearer, so it still blends with this one.
+ * Do not return between the enable and disable calls. */
+static void
+draw_stroke_once(const MvDrawMesh *mesh, Color color)
+{
+    mv_window_flush();
+    if (stroke_depth + mesh->count > STROKE_DEPTH_STEPS) {
+        if (clip_active) rlDisableScissorTest(); /* A clear obeys the clip. */
+        rlColorMask(false, false, false, false);
+        rlClearScreenBuffers(); /* Depth only. */
+        rlColorMask(true, true, true, true);
+        if (clip_active) rlEnableScissorTest();
+        stroke_depth = 0;
+    }
+    rlEnableDepthTest();
+    draw_triangles(mesh, color, 1);
+    mv_window_flush();
+    rlDisableDepthTest();
+    stroke_depth += mesh->count;
+}
+
+static void
+draw_stored_mesh(const MvDrawMesh *mesh, MvColor color)
+{
+    Color c = {color.r, color.g, color.b, color.a};
+    int blended = color.a < 255 ||
+                  (process_draw_style_active && process_draw_style.blend != MV_BLEND_ALPHA);
+    if (mesh->stroke && blended)
+        draw_stroke_once(mesh, c);
+    else
+        draw_triangles(mesh, c, 0);
+}
+
 static void
 draw_stored_command(const MvStoredDraw *command, void *user)
 {
@@ -1968,6 +2020,9 @@ draw_stored_command(const MvStoredDraw *command, void *user)
         break;
     case MV_STORED_CUSTOM:
         (void)command->draw(command->data);
+        break;
+    case MV_STORED_MESH:
+        draw_stored_mesh(command->data, color);
         break;
     }
 }
@@ -2473,6 +2528,119 @@ mv_window_draw_circle(int x, int y, int radius, int filled, MvColor color)
     else
         DrawCircleLines(x, y, (float)radius, c);
     return 1;
+}
+
+/* Draw a prepared shape now, with the same code as a stored command. */
+static int
+draw_prepared(MvStoredDraw *command, MvResult prepared)
+{
+    if (prepared != MV_OK) return 0;
+    if (command->kind != MV_STORED_MESH || command->data)
+        draw_stored_command(command, NULL);
+    if (command->destroy) command->destroy(command->data);
+    return 1;
+}
+
+static int
+frame_active(void)
+{
+    return IsWindowReady() && drawing_active;
+}
+
+int
+mv_window_draw_point(int x, int y, MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_point(&command, x, y, color));
+}
+
+int
+mv_window_draw_line(int x1, int y1, int x2, int y2, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_line(&command, x1, y1, x2, y2, thickness, color));
+}
+
+int
+mv_window_draw_rect(int x, int y, int width, int height, double radius, int filled,
+                    double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_rect(&command, x, y, width, height, radius, filled, thickness, color));
+}
+
+int
+mv_window_draw_circle_styled(int x, int y, int radius, int filled, double thickness,
+                             MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_circle(&command, x, y, radius, filled, thickness, color));
+}
+
+int
+mv_window_draw_triangle(int x1, int y1, int x2, int y2, int x3, int y3, int filled, double thickness,
+                        MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_triangle(&command, x1, y1, x2, y2, x3, y3, filled, thickness, color));
+}
+
+int
+mv_window_draw_ellipse(int x, int y, int radius_x, int radius_y, double angle, int filled,
+                       double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_ellipse(&command, x, y, radius_x, radius_y, angle, filled, thickness, color));
+}
+
+int
+mv_window_draw_polygon(const MvDrawPoint *points, size_t count, int filled, double thickness,
+                       MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_polygon(&command, points, count, filled, thickness, color));
+}
+
+int
+mv_window_draw_polyline(const MvDrawPoint *points, size_t count, int closed, double thickness,
+                        MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_polyline(&command, points, count, closed, thickness, color));
+}
+
+int
+mv_window_draw_arc(int x, int y, int radius, double start, double sweep, double thickness,
+                   MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_arc(&command, x, y, radius, start, sweep, thickness, color));
+}
+
+int
+mv_window_draw_sector(int x, int y, int radius, double start, double sweep, int filled,
+                      double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_sector(&command, x, y, radius, start, sweep, filled, thickness, color));
+}
+
+int
+mv_window_draw_bezier(const MvDrawPoint *points, size_t count, double thickness, MvColor color)
+{
+    MvStoredDraw command;
+    return frame_active() && draw_prepared(&command,
+        malvado_prepare_bezier(&command, points, count, thickness, color));
 }
 
 int
