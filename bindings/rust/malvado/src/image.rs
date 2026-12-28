@@ -177,7 +177,8 @@ fn native_region(area: Rectangle) -> ffi::MvImageRegion {
 /// not mutable returns `Error::InvalidArgument`. Coordinates start at the top
 /// left. Pixel bytes are packed RGBA rows with straight alpha.
 impl Image {
-    /// Create a mutable image with one color. Each side is 1 to 8192 pixels.
+    /// Create a mutable image with one color. Each side is 1 to 8192 pixels. A
+    /// device that supports only smaller textures returns an error.
     pub fn create(
         window: Rc<Window>,
         width: i32,
@@ -245,8 +246,12 @@ impl Image {
     }
     /// Copy pixel bytes. `None` selects the whole image.
     pub fn get_pixels(&self, region: Option<Rectangle>) -> Result<Vec<u8>, Error> {
+        // Check the image and the region before allocating memory for the pixels.
+        // The 8192-pixel limit of a mutable image keeps the size in range.
+        if !self.is_mutable() {
+            return Err(Error::InvalidArgument);
+        }
         let region = self.region(region);
-        // Check the region before allocating memory for it.
         // SAFETY: live shared image and copied geometry.
         valid(unsafe {
             ffi::mv_image_region_valid(self.native(), region, Transform::default().native())

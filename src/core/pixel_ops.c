@@ -83,7 +83,7 @@ blend_pixel(uint8_t *destination, const uint8_t *source)
     uint32_t alpha = source[3];
     if (alpha == 0) return;
     if (alpha == 255) {
-        memcpy(destination, source, 4);
+        memmove(destination, source, 4); /* Both can be the same pixel. */
         return;
     }
     /* Both weights are alpha values multiplied by 255. Their sum is at least 255. */
@@ -105,16 +105,23 @@ blend_row(uint8_t *destination, const uint8_t *source, int count, int backward)
     }
 }
 
+int
+malvado_pixels_blit_visible(int width, int height, MvImageRegion region, int x, int y)
+{
+    return x < width && y < height &&
+           (int64_t)x + region.width > 0 && (int64_t)y + region.height > 0;
+}
+
 void
 malvado_pixels_blit(uint8_t *destination, int width, int height,
                     const uint8_t *source, int source_width, MvImageRegion region,
                     int x, int y, int replace)
 {
+    if (!malvado_pixels_blit_visible(width, height, region, x, y)) return;
     int64_t left = x < 0 ? 0 : x, top = y < 0 ? 0 : y;
     int64_t right = (int64_t)x + region.width, bottom = (int64_t)y + region.height;
     if (right > width) right = width;
     if (bottom > height) bottom = height;
-    if (left >= right || top >= bottom) return;
     int columns = (int)(right - left), rows = (int)(bottom - top);
     int source_x = (int)(region.x + (left - x)), source_y = (int)(region.y + (top - y));
     /* For a self copy that moves pixels forward, go backward. Each source pixel

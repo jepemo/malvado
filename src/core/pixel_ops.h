@@ -31,6 +31,8 @@ void malvado_pixels_read(const uint8_t *pixels, int width, MvImageRegion region,
 void malvado_pixels_write(uint8_t *pixels, int width, MvImageRegion region, const uint8_t *in);
 /* Convert packed 8-bit gray, gray and alpha, RGB, or RGBA pixels (1..4 channels). */
 void malvado_pixels_expand(const uint8_t *in, int channels, size_t count, uint8_t *out);
+/* Return 0 if a region at (x, y) is fully outside the destination. */
+int malvado_pixels_blit_visible(int width, int height, MvImageRegion region, int x, int y);
 /* Copy a source region to (x, y) and clip it to the destination. The source and
  * destination can be the same buffer. The result then uses the old source pixels. */
 void malvado_pixels_blit(uint8_t *destination, int width, int height,

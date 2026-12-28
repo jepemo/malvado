@@ -15,6 +15,15 @@ local task = mv.process(function()
   assert(os.remove(temporary))
   local atlas = mv.load_asset("atlas.json")
   assert(mv.atlas_sprite_id(atlas, "red") == 7)
+  -- The clone reads the pixels of a read-only image back from the GPU.
+  local picture = mv.image_clone(mv.load_image("red.png"))
+  local red = mv.image_get_pixel(picture, 0, 0)
+  assert(red[1] == 255 and red[2] == 0 and red[3] == 0 and red[4] == 255)
+  mv.image_set_pixel(picture, 0, 0, mv.colors.GREEN)
+  local width, height = mv.image_size(picture)
+  local bytes = mv.image_get_pixels(mv.image_clone(picture))
+  assert(#bytes == width * height * 4 and bytes:sub(1, 4) == "\0\255\0\255")
+  assert(mv.image_encode(picture, "png"):sub(2, 4) == "PNG")
   if os.getenv("MALVADO_APK_AUDIO") then audio = require("audio")() end
   local keyboard
   if os.getenv("MALVADO_APK_KEYBOARD") then keyboard = require("keyboard")() end

@@ -4,6 +4,7 @@ import { publishExample } from './examples.mjs';
 import { learnLessons } from './learn-lessons.mjs';
 import { siteLink } from './guide-migration.mjs';
 import content from './lua-api-content.mjs';
+import { beforeMutableImages } from './lua-reference/graphics-images.mjs';
 import { checkLuaReference } from './check-lua-reference.mjs';
 
 // Generate the Lua API reference from the repository inventories:
@@ -262,6 +263,13 @@ const hasTiming = globals.some(({ name }) => name === 'game_ticks');
 if (!hasTiming) groups.splice(groups.findIndex(({ id }) => id === 'timer'), 1);
 if (revision && !globals.some(({name}) => name === 'storage_dir'))
   groups.splice(groups.findIndex(({ id }) => id === 'storage'), 1);
+if (revision && !globals.some(({name}) => name === 'image_create')) {
+  groups.find(({ id }) => id === 'images').summary = 'Load image and atlas assets and draw them.';
+  for (const [key, { omitParam, ...details }] of Object.entries(beforeMutableImages)) {
+    Object.assign(content[key], details);
+    content[key].params = content[key].params.filter(([name]) => name !== omitParam);
+  }
+}
 if (namespaceFunctions.length < 40 || globals.length < 100)
   throw new Error('Unexpected Lua inventory shape; check docs/api/lua-*.md');
 
