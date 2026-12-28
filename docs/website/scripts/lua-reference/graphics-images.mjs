@@ -74,6 +74,30 @@ const atlasHandle = 'Required atlas handle from `load_asset`, `parse_atlas` or `
 
 const imageHandle = 'Required live managed image, such as from `load_image` or PNG `load_asset`.';
 
+const mutableImage = 'Required live mutable image, such as from `image_create` or `image_clone`.';
+
+const loadImageNotes = 'The image uses the upper-left pivot for process drawing and its default collider. Call during startup after the window opens or from a process. Lua releases the image when its references are gone.';
+
+const pixelX = 'Required whole number from 0 to the image width minus 1.';
+
+const pixelY = 'Required whole number from 0 to the image height minus 1. Zero is the top row.';
+
+const regionFields = 'It has whole numbers `x`, `y`, `width` and `height` in image pixels. It must not be empty and must fit in the image.';
+
+const requiredRegion = `Required region table. ${regionFields}`;
+
+const optionalRegion = `Optional region table. Defaults to the whole image. ${regionFields}`;
+
+const pixelBytes = 'Each pixel has four bytes: red, green, blue and straight alpha. Rows go from top to bottom without gaps.';
+
+const readOnlySource = 'The source can be read-only, but the engine must then read its pixels back from the GPU, which is slow. An indexed image gives its current palette colors.';
+
+const pixelEditorExample = {
+  exampleId: 'pixel-editor',
+  exampleSetup: 'With the graphical Malvado SDK and a desktop display, save `main.lua` in an empty directory. Open a terminal there and run `malvado run main.lua`.',
+  exampleResult: 'A cyan and white checkerboard appears in the corner of a black canvas. Hold the left mouse button to paint. Press X to copy an area, Space to stamp it, C to clear and U to undo the clear. Press S to write `pixel-editor.png`. Press Escape to exit.',
+};
+
 const assetPath = 'Required nonempty Lua string without zero bytes. An absolute path is used directly. A relative path starts at the current game asset directory.';
 
 const imageDrawPosition = 'Required finite Lua number in world pixels for the pivot location. The process camera and scroll apply.';
@@ -90,6 +114,17 @@ const imageTransformBounds = 'Transform values, scaled dimensions and the scaled
 const animationName = 'Required exact, case-sensitive animation name string without zero bytes.';
 
 const loopField = 'Optional boolean. Defaults to true. False holds the last frame after the sequence ends.';
+
+// Older SDK snapshots without mutable images use these values instead.
+export const beforeMutableImages = {
+  'images/load_asset': { omitParam: 'options.mutable' },
+  'images/load_image': {
+    signatures: ['mv.load_image(path)', 'load_image(path)'],
+    params: [['path', assetPath]],
+    notes: loadImageNotes,
+  },
+  'images/image_size': { signatures: ['mv.image_size(image)', 'image_size(image)', 'image:size()'] },
+};
 
 export default {
   'images/asset_read': {
@@ -295,6 +330,7 @@ export default {
       ['options', 'Optional table. Omission or nil uses the defaults.'],
       ['options.format', 'Optional string. Omit it to detect the format from file contents. Use "png", "fpg", "atlas", "aseprite" or "fpg-manifest" to select an importer explicitly.'],
       ['options.pivot', 'Optional PNG-only string. Defaults to "top-left". Use "center" for the exact center when drawing as a process graph or deriving a collider.'],
+      ['options.mutable', 'Optional PNG-only boolean. Defaults to false. True returns a separate image with pixels that the game can change.'],
       ['options.transparent_zero', 'Optional binary-FPG-only boolean. Defaults to true, which makes palette entry 0 transparent when used as a library graphic.']],
     returns: 'One managed image, atlas, FPG or manifest handle, according to the format. Invalid arguments or options, missing or invalid files, unsupported formats and failed loads raise a Lua error.',
     ...atlasExample,
@@ -303,12 +339,13 @@ export default {
   },
   'images/load_image': {
     description: 'Load a standalone PNG. Use the image with `draw_image` or as a process graph.',
-    signatures: ['mv.load_image(path)', 'load_image(path)'],
-    params: [['path', assetPath]],
+    signatures: ['mv.load_image(path, options?)', 'load_image(path, options?)', 'mv.image.load(path, options?)'],
+    params: [['path', assetPath], ['options', 'Optional table. Omission or nil uses the defaults.'],
+      ['options.mutable', 'Optional boolean. Defaults to false. True returns a separate image with pixels that the game can change.']],
     returns: 'One managed image handle. An invalid path, an absent window, unsupported image data or a load failure raises a Lua error.',
     ...imagesExample,
-    notes: 'The image uses the upper-left pivot for process drawing and its default collider. Call during startup after the window opens or from a process. Lua releases the image when its references are gone.',
-    related: ['image_size', 'draw_image', 'load_asset'],
+    notes: loadImageNotes + ' A mutable load does not share the texture cache and accepts files of at most 64 MiB.',
+    related: ['image_size', 'draw_image', 'load_asset', 'image_create'],
   },
   'images/load_indexed_image': {
     description: 'Load a PNG as an indexed image using the supplied source palette. Use a process palette override to recolor the same source pixels across actors.',
@@ -323,11 +360,127 @@ export default {
   },
   'images/image_size': {
     description: 'Read the dimensions of a loaded image. Use them to choose a source region or place the image.',
-    signatures: ['mv.image_size(image)', 'image_size(image)', 'image:size()'],
+    signatures: ['mv.image_size(image)', 'image_size(image)', 'mv.image.size(image)', 'image:size()'],
     params: [['image', imageHandle]],
     returns: 'Two Lua integers in source pixels, width then height. An invalid image or argument count raises a Lua error.',
     ...imagesExample,
     related: ['load_image', 'draw_image'],
+  },
+  'images/image_create': {
+    description: 'Create a mutable image with one color. Use it for a drawing canvas or a texture that the game generates.',
+    signatures: ['mv.image_create(width, height, color?)', 'image_create(width, height, color?)', 'mv.image.create(width, height, color?)'],
+    params: [['width', 'Required whole number from 1 to 8192. Width in pixels.'], ['height', 'Required whole number from 1 to 8192. Height in pixels.'], ['color', `Optional ${luaColor}. Defaults to \`TRANSPARENT\`.`]],
+    returns: 'One managed mutable image. Invalid arguments, an absent window or an allocation failure raises a Lua error.',
+    ...pixelEditorExample,
+    notes: 'The image uses the upper-left pivot. Assign it to `self.graph` or draw it with `draw_image`.',
+    related: ['image_clone', 'load_image', 'image_set_pixel'],
+  },
+  'images/image_clone': {
+    description: 'Copy an image to a new mutable image. Use it to edit a read-only image or to keep a backup.',
+    signatures: ['mv.image_clone(image)', 'image_clone(image)', 'mv.image.clone(image)', 'image:clone()'],
+    params: [['image', imageHandle]],
+    returns: 'One managed mutable image with separate pixels. An absent window or a failed copy raises a Lua error.',
+    ...pixelEditorExample,
+    notes: readOnlySource + ' Assignment shares an image and does not copy it.',
+    related: ['image_crop', 'image_blit'],
+  },
+  'images/image_crop': {
+    description: 'Copy one region to a new mutable image.',
+    signatures: ['mv.image_crop(image, region)', 'image_crop(image, region)', 'mv.image.crop(image, region)', 'image:crop(region)'],
+    params: [['image', imageHandle], ['region', requiredRegion]],
+    returns: 'One managed mutable image with the size of the region. An invalid region or a failed copy raises a Lua error.',
+    ...pixelEditorExample,
+    notes: readOnlySource,
+    related: ['image_clone', 'image_blit'],
+  },
+  'images/image_is_mutable': {
+    description: 'Check if a game can change the pixels of an image.',
+    signatures: ['mv.image_is_mutable(image)', 'image_is_mutable(image)', 'mv.image.is_mutable(image)', 'image:is_mutable()'],
+    params: [['image', imageHandle]],
+    returns: 'One boolean. False means that the image is read-only.',
+    ...pixelEditorExample,
+    notes: 'Images from `image_create`, `image_clone`, `image_crop` and loads with `mutable = true` are mutable.',
+    related: ['image_clone', 'load_image'],
+  },
+  'images/image_get_pixel': {
+    description: 'Read the color of one pixel.',
+    signatures: ['mv.image_get_pixel(image, x, y)', 'image_get_pixel(image, x, y)', 'mv.image.get_pixel(image, x, y)', 'image:get_pixel(x, y)'],
+    params: [['image', mutableImage], ['x', pixelX], ['y', pixelY]],
+    returns: 'One new `{r, g, b, a}` table. An invalid position or a read-only image raises a Lua error.',
+    ...pixelEditorExample,
+    notes: 'Use `image_get_pixels` to read many pixels.',
+    related: ['image_set_pixel', 'image_get_pixels'],
+  },
+  'images/image_set_pixel': {
+    description: 'Replace the color of one pixel.',
+    signatures: ['mv.image_set_pixel(image, x, y, color)', 'image_set_pixel(image, x, y, color)', 'mv.image.set_pixel(image, x, y, color)', 'image:set_pixel(x, y, color)'],
+    params: [['image', mutableImage], ['x', pixelX], ['y', pixelY], ['color', colorParameter]],
+    returns: 'No values. An invalid position, an invalid color or a read-only image raises a Lua error.',
+    ...pixelEditorExample,
+    notes: 'This replaces alpha and does not blend. Use `image_set_pixels` or `image_fill` to change many pixels.',
+    related: ['image_get_pixel', 'image_set_pixels', 'image_fill'],
+  },
+  'images/image_clear': {
+    description: 'Replace all pixels of an image with one color.',
+    signatures: ['mv.image_clear(image, color?)', 'image_clear(image, color?)', 'mv.image.clear(image, color?)', 'image:clear(color?)'],
+    params: [['image', mutableImage], ['color', `Optional ${luaColor}. Defaults to \`TRANSPARENT\`.`]],
+    returns: 'No values. An invalid color or a read-only image raises a Lua error.',
+    ...pixelEditorExample,
+    related: ['image_fill'],
+  },
+  'images/image_fill': {
+    description: 'Replace the pixels of one region with one color.',
+    signatures: ['mv.image_fill(image, color, region)', 'image_fill(image, color, region)', 'mv.image.fill(image, color, region)', 'image:fill(color, region)'],
+    params: [['image', mutableImage], ['color', colorParameter], ['region', requiredRegion]],
+    returns: 'No values. An invalid color, an invalid region or a read-only image raises a Lua error.',
+    ...pixelEditorExample,
+    notes: 'This replaces alpha and does not blend.',
+    related: ['image_clear', 'image_blit'],
+  },
+  'images/image_get_pixels': {
+    description: 'Read many pixels as one string of bytes.',
+    signatures: ['mv.image_get_pixels(image, region?)', 'image_get_pixels(image, region?)', 'mv.image.get_pixels(image, region?)', 'image:get_pixels(region?)'],
+    params: [['image', mutableImage], ['region', optionalRegion]],
+    returns: 'One Lua string with `width * height * 4` bytes. An invalid region or a read-only image raises a Lua error.',
+    ...pixelEditorExample,
+    notes: pixelBytes,
+    related: ['image_set_pixels', 'image_get_pixel'],
+  },
+  'images/image_set_pixels': {
+    description: 'Replace many pixels from one string of bytes. Use it for generated textures.',
+    signatures: ['mv.image_set_pixels(image, pixels, region?)', 'image_set_pixels(image, pixels, region?)', 'mv.image.set_pixels(image, pixels, region?)', 'image:set_pixels(pixels, region?)'],
+    params: [['image', mutableImage], ['pixels', 'Required Lua string with exactly `width * height * 4` bytes for the region.'], ['region', optionalRegion]],
+    returns: 'No values. A wrong length, an invalid region or a read-only image raises a Lua error.',
+    ...pixelEditorExample,
+    notes: pixelBytes,
+    related: ['image_get_pixels', 'image_set_pixel'],
+  },
+  'images/image_blit': {
+    description: 'Copy pixels from one image into another image. This does not draw to the screen.',
+    signatures: ['mv.image_blit(destination, source, options?)', 'image_blit(destination, source, options?)', 'mv.image.blit(destination, source, options?)', 'image:blit(source, options?)'],
+    params: [['destination', mutableImage], ['source', imageHandle + ' It can be the same image as the destination.'], ['options', 'Optional table. Omission or nil uses the defaults.'], ['options.x', 'Optional whole number in the C int range. Defaults to 0. Left edge in the destination.'], ['options.y', 'Optional whole number in the C int range. Defaults to 0. Top edge in the destination.'], ['options.source', 'Optional region table of the source image. Defaults to the whole image.'], ['options.blend', 'Optional string. Defaults to `"alpha"`, which draws the source over the destination. Use `"replace"` to copy all four channels, also from transparent pixels.']],
+    returns: 'No values. Invalid options or a read-only destination raises a Lua error.',
+    ...pixelEditorExample,
+    notes: 'Pixels outside the destination are skipped. ' + readOnlySource,
+    related: ['image_crop', 'image_fill', 'draw_image'],
+  },
+  'images/image_encode': {
+    description: 'Turn an image into PNG bytes without writing a file. Use the bytes with `storage_write`.',
+    signatures: ['mv.image_encode(image, format)', 'image_encode(image, format)', 'mv.image.encode(image, format)', 'image:encode(format)'],
+    params: [['image', imageHandle], ['format', 'Required string. Only `"png"` is supported.']],
+    returns: 'One Lua string with the encoded file. An unknown format or an encoder failure raises a Lua error.',
+    ...pixelEditorExample,
+    notes: 'Encoding stops the game until it is done. `storage_write` accepts at most 64 MiB. ' + readOnlySource,
+    related: ['image_save', 'storage_write'],
+  },
+  'images/image_save': {
+    description: 'Write an image to a PNG file. Use it when the player exports a picture.',
+    signatures: ['mv.image_save(image, path)', 'image_save(image, path)', 'mv.image.save(image, path)', 'image:save(path)'],
+    params: [['image', imageHandle], ['path', 'Required nonempty string without zero bytes. The name must end in `.png`. A relative path starts at the current working directory, never at the asset or storage directory. The folder must exist.']],
+    returns: 'True. An invalid path, an absent folder, an encoder failure or a file system failure raises a Lua error.',
+    ...pixelEditorExample,
+    notes: 'The save replaces an old file in one step. It rejects a folder, a symbolic link and a file with more than one hard link. In an exported Lua game on Android, the working directory is a temporary folder that the app deletes at exit. Save once for each request, not in every frame. ' + readOnlySource,
+    related: ['image_encode', 'storage_write'],
   },
   'images/draw_image': {
     description: 'Queue an entire image or a cropped region. Use this to draw a single tile or a portion of a sprite sheet.',

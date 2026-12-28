@@ -12,6 +12,7 @@ pub const GREEN: Color = Color::rgb(0, 255, 0);
 pub const BLUE: Color = Color::rgb(0, 0, 255);
 pub const CYAN: Color = Color::rgb(0, 255, 255);
 pub const ORANGE: Color = Color::rgb(255, 165, 0);
+pub const TRANSPARENT: Color = Color::rgba(0, 0, 0, 0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pivot {

@@ -232,6 +232,11 @@ int main(void)
            offsetof(MvGameResolution, width), offsetof(MvGameResolution, height),
            offsetof(MvGameResolution, scale_mode));
     printf("%u %u ", (unsigned)MV_SCALE_INTEGER, (unsigned)MV_SCALE_FIT);
+    printf("%zu %zu %zu %zu %zu %zu ", sizeof(MvImageBlit), _Alignof(MvImageBlit),
+           offsetof(MvImageBlit, x), offsetof(MvImageBlit, y),
+           offsetof(MvImageBlit, source), offsetof(MvImageBlit, mode));
+    printf("%u %u %u %zu ", (unsigned)MV_IMAGE_BLIT_ALPHA, (unsigned)MV_IMAGE_BLIT_REPLACE,
+           (unsigned)MV_IMAGE_FORMAT_PNG, sizeof(MvImageFormat));
     return 0;
 }
 
@@ -246,6 +251,21 @@ _Static_assert(_Generic(&mv_resource_adopt_music, MvResult (*)(MvContext *, cons
 _Static_assert(_Generic(&mv_image_from_png, MvImage * (*)(const uint8_t *, size_t): 1, default: 0), "mv_image_from_png signature");
 _Static_assert(_Generic(&mv_image_from_indexed_png, MvResult (*)(const uint8_t *, size_t, MvPalette *, MvImage **, char *, size_t): 1, default: 0), "mv_image_from_indexed_png signature");
 
+_Static_assert(_Generic(&mv_image_create, MvResult (*)(int, int, MvColor, MvImage **): 1, default: 0), "mv_image_create signature");
+_Static_assert(_Generic(&mv_image_mutable_from_png, MvResult (*)(const uint8_t *, size_t, MvImage **): 1, default: 0), "mv_image_mutable_from_png signature");
+_Static_assert(_Generic(&mv_image_clone, MvResult (*)(const MvImage *, MvImage **): 1, default: 0), "mv_image_clone signature");
+_Static_assert(_Generic(&mv_image_crop, MvResult (*)(const MvImage *, MvImageRegion, MvImage **): 1, default: 0), "mv_image_crop signature");
+_Static_assert(_Generic(&mv_image_is_mutable, int (*)(const MvImage *): 1, default: 0), "mv_image_is_mutable signature");
+_Static_assert(_Generic(&mv_image_get_pixel, MvResult (*)(const MvImage *, int, int, MvColor *): 1, default: 0), "mv_image_get_pixel signature");
+_Static_assert(_Generic(&mv_image_set_pixel, MvResult (*)(MvImage *, int, int, MvColor): 1, default: 0), "mv_image_set_pixel signature");
+_Static_assert(_Generic(&mv_image_clear, MvResult (*)(MvImage *, MvColor): 1, default: 0), "mv_image_clear signature");
+_Static_assert(_Generic(&mv_image_fill, MvResult (*)(MvImage *, MvImageRegion, MvColor): 1, default: 0), "mv_image_fill signature");
+_Static_assert(_Generic(&mv_image_get_pixels, MvResult (*)(const MvImage *, MvImageRegion, uint8_t *, size_t): 1, default: 0), "mv_image_get_pixels signature");
+_Static_assert(_Generic(&mv_image_set_pixels, MvResult (*)(MvImage *, MvImageRegion, const uint8_t *, size_t): 1, default: 0), "mv_image_set_pixels signature");
+_Static_assert(_Generic(&mv_image_blit, MvResult (*)(MvImage *, const MvImage *, const MvImageBlit *): 1, default: 0), "mv_image_blit signature");
+_Static_assert(_Generic(&mv_image_encode, MvResult (*)(const MvImage *, MvImageFormat, uint8_t **, size_t *): 1, default: 0), "mv_image_encode signature");
+_Static_assert(_Generic(&mv_image_bytes_free, void (*)(uint8_t *): 1, default: 0), "mv_image_bytes_free signature");
+_Static_assert(_Generic(&mv_image_save, MvResult (*)(const MvImage *, const char *, const char **): 1, default: 0), "mv_image_save signature");
 _Static_assert(_Generic(&mv_image_retain, int (*)(MvImage *): 1, default: 0), "mv_image_retain signature");
 
 _Static_assert(_Generic(&mv_process_image_set, MvResult (*)(MvContext *, MvProcessRef, MvImageGraphic): 1, default: 0), "mv_process_image_set signature");

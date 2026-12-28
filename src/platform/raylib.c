@@ -29,6 +29,8 @@
 #include "../core/process.h"
 #include "../core/process_graphics.h"
 #include "../core/indexed_image.h"
+#include "../core/pixel_ops.h"
+#include "../core/storage_internal.h"
 #include "raylib.h"
 #ifdef MV_DESKTOP_GLFW
 #define GLFW_INCLUDE_NONE
@@ -42,6 +44,7 @@
 #endif
 #ifdef __ANDROID__
 #include "android_window.h"
+#include <GLES2/gl2.h>
 #include <pthread.h>
 #endif
 #include "rlgl.h"
@@ -93,6 +96,10 @@ struct MvImage {
     size_t references;
     char *path;
     IndexedImage *indexed;
+    /* Packed RGBA8 pixels of a mutable image, otherwise NULL. Dirty pixels
+     * differ from the texture until the next draw uploads them. */
+    uint8_t *pixels;
+    int dirty;
     struct MvImage *next;
     struct MvImage *next_live;
 };
@@ -184,6 +191,8 @@ static unsigned test_multiply_shader_attempt_count, test_multiply_shader_unload_
 static int test_multiply_shader_fell_back;
 static unsigned test_indexed_texture_failures, test_indexed_texture_attempts;
 static unsigned test_indexed_texture_warnings;
+static unsigned test_image_upload_count;
+static int test_texture_limit;
 #endif
 static uint64_t window_end_calls, live_images, live_fonts, live_sound_samples;
 static uint64_t live_music_streams, live_sound_instances;
@@ -2494,6 +2503,41 @@ void mv_window_draw_text(const char *text, int x, int y, int size, MvColor c)
     DrawText(text, x, y, size, (Color){c.r, c.g, c.b, c.a});
 }
 
+/* Convert 8-bit pixels to RGBA8 without rounding. Return 0 and unload the image
+ * if this fails. ImageFormat is not used because it does not check allocations. */
+static int
+image_to_rgba8(Image *image)
+{
+    int channels = 0;
+    switch (image->data ? image->format : 0) {
+    case PIXELFORMAT_UNCOMPRESSED_GRAYSCALE: channels = 1; break;
+    case PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA: channels = 2; break;
+    case PIXELFORMAT_UNCOMPRESSED_R8G8B8: channels = 3; break;
+    case PIXELFORMAT_UNCOMPRESSED_R8G8B8A8: return 1;
+    default: break;
+    }
+    /* Files can be larger than the size limit of mutable images. */
+    size_t count = channels ? (size_t)image->width * (size_t)image->height : 0;
+    uint8_t *pixels = count && count <= SIZE_MAX / 4 ? RL_MALLOC(count * 4) : NULL;
+    if (pixels) malvado_pixels_expand(image->data, channels, count, pixels);
+    UnloadImage(*image);
+    image->data = pixels;
+    image->format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    return pixels != NULL;
+}
+
+/* OpenGL ES can only read back RGBA textures, so Android uploads PNG files as
+ * RGBA8. Clone, crop, blit, save and encode need that readback. */
+static int
+prepare_png_upload(Image *image)
+{
+#ifdef __ANDROID__
+    return image_to_rgba8(image);
+#else
+    return IsImageValid(*image);
+#endif
+}
+
 MvImage *
 mv_image_load(const char *path)
 {
@@ -2514,7 +2558,7 @@ mv_image_load(const char *path)
         }
     }
     Image source = LoadImage(path);
-    if (!IsImageValid(source)) { free(resolved); return NULL; }
+    if (!prepare_png_upload(&source)) { free(resolved); return NULL; }
     Texture2D texture = LoadTextureFromImage(source);
     UnloadImage(source);
     if (!IsTextureValid(texture)) { free(resolved); return NULL; }
@@ -2581,7 +2625,7 @@ mv_image_from_png(const uint8_t *data, size_t length)
     size_t pixels;
     if (!IsWindowReady() || png_pixel_count(data, length, &pixels)) return NULL;
     Image source = LoadImageFromMemory(".png", data, (int)length);
-    if (!IsImageValid(source)) return NULL;
+    if (!prepare_png_upload(&source)) return NULL;
     Texture2D texture = LoadTextureFromImage(source);
     UnloadImage(source);
     if (!IsTextureValid(texture)) return NULL;
@@ -2833,6 +2877,7 @@ mv_image_destroy(MvImage *image)
         free(image->indexed);
     }
     UnloadTexture(image->texture);
+    RL_FREE(image->pixels);
     free(image);
     if (live_images) --live_images;
 }
@@ -2849,10 +2894,348 @@ mv_image_height(const MvImage *image)
     return image ? image->texture.height : 0;
 }
 
+static Image
+rgba8_image(uint8_t *pixels, int width, int height)
+{
+    return (Image){.data = pixels, .width = width, .height = height, .mipmaps = 1,
+                   .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+}
+
+/* Return the largest texture side of the device. raylib does not check it. */
+static int
+device_texture_side(void)
+{
+    int side = 0;
+#ifdef MV_VISUAL_TEST_HOOKS
+    if (test_texture_limit) return test_texture_limit;
+#endif
+#if defined(MV_DESKTOP_GLFW) || defined(__ANDROID__)
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &side);
+#endif
+    return side > 0 ? side : INT_MAX;
+}
+
+/* The engine limit is an input error. A smaller device limit is a backend error. */
+static MvResult
+check_new_image_size(int width, int height)
+{
+    if (!malvado_pixels_size(width, height)) return MV_INVALID_ARGUMENT;
+    int side = device_texture_side();
+    return width > side || height > side ? MV_IO_ERROR : MV_OK;
+}
+
+/* Take the RL_MALLOC pixels in all cases, and free them on failure. */
+static MvResult
+image_from_owned_pixels(int width, int height, uint8_t *pixels, MvImage **out)
+{
+    MvImage *image = calloc(1, sizeof(*image));
+    if (!image) { RL_FREE(pixels); return MV_OUT_OF_MEMORY; }
+    image->texture = LoadTextureFromImage(rgba8_image(pixels, width, height));
+    if (!IsTextureValid(image->texture)) {
+        free(image);
+        RL_FREE(pixels);
+        return MV_IO_ERROR;
+    }
+    image->pixels = pixels;
+    image->references = 1;
+    diagnostic_increment(&live_images);
+    *out = image;
+    return MV_OK;
+}
+
+/* Borrow the pixels of a mutable image, or allocate a copy in *owned. The caller
+ * frees the copy with RL_FREE. */
+static MvResult
+image_source_pixels(const MvImage *image, const uint8_t **pixels, uint8_t **owned)
+{
+    *owned = NULL;
+    if (image->pixels) {
+        *pixels = image->pixels;
+        return MV_OK;
+    }
+    if (image->indexed) {
+        const IndexedImage *indexed = image->indexed;
+        MvColor colors[256];
+        MvResult result = mv_palette_copy(indexed->source_palette, colors, 256);
+        if (result != MV_OK) return result;
+        *owned = RL_MALLOC(indexed->pixel_count * 4);
+        if (!*owned) return MV_OUT_OF_MEMORY;
+        malvado_indexed_rgba_expand(indexed->indices, indexed->mask, indexed->pixel_count, colors, *owned);
+    } else {
+        if (drawing_active) return MV_BUSY;
+        Image source = LoadImageFromTexture(image->texture);
+        if (!source.data) return MV_IO_ERROR;
+        if (!image_to_rgba8(&source)) return MV_OUT_OF_MEMORY;
+        *owned = source.data;
+    }
+    *pixels = *owned;
+    return MV_OK;
+}
+
+static MvImageRegion
+full_region(const MvImage *image)
+{
+    return (MvImageRegion){0, 0, mv_image_width(image), mv_image_height(image)};
+}
+
+static int
+image_has_region(const MvImage *image, MvImageRegion region)
+{
+    return image && malvado_pixels_region_valid(mv_image_width(image), mv_image_height(image), region);
+}
+
+/* Check an edit completely before it changes a pixel. */
+static MvResult
+check_edit(const MvImage *image, MvImageRegion region)
+{
+    if (!image_has_region(image, region) || !image->pixels) return MV_INVALID_ARGUMENT;
+    return drawing_active ? MV_BUSY : MV_OK;
+}
+
+MvResult
+mv_image_create(int width, int height, MvColor color, MvImage **out)
+{
+    if (!out || !IsWindowReady()) return MV_INVALID_ARGUMENT;
+    MvResult result = check_new_image_size(width, height);
+    if (result != MV_OK) return result;
+    uint8_t *pixels = RL_MALLOC(malvado_pixels_size(width, height));
+    if (!pixels) return MV_OUT_OF_MEMORY;
+    malvado_pixels_fill(pixels, width, (MvImageRegion){0, 0, width, height}, color);
+    return image_from_owned_pixels(width, height, pixels, out);
+}
+
+MvResult
+mv_image_mutable_from_png(const uint8_t *data, size_t length, MvImage **out)
+{
+    size_t count;
+    if (!out || !IsWindowReady() || png_pixel_count(data, length, &count)) return MV_INVALID_ARGUMENT;
+    Image source = LoadImageFromMemory(".png", data, (int)length);
+    if (!source.data) return MV_INVALID_ARGUMENT;
+    MvResult result = check_new_image_size(source.width, source.height);
+    if (result != MV_OK) { UnloadImage(source); return result; }
+    if (!image_to_rgba8(&source)) return MV_OUT_OF_MEMORY;
+    return image_from_owned_pixels(source.width, source.height, source.data, out);
+}
+
+MvResult
+mv_image_crop(const MvImage *image, MvImageRegion region, MvImage **out)
+{
+    if (!out || !image_has_region(image, region)) return MV_INVALID_ARGUMENT;
+    MvResult result = check_new_image_size(region.width, region.height);
+    if (result != MV_OK) return result;
+    const uint8_t *source;
+    uint8_t *owned;
+    result = image_source_pixels(image, &source, &owned);
+    if (result != MV_OK) return result;
+    uint8_t *pixels = RL_MALLOC(malvado_pixels_size(region.width, region.height));
+    if (pixels) malvado_pixels_read(source, mv_image_width(image), region, pixels);
+    RL_FREE(owned);
+    if (!pixels) return MV_OUT_OF_MEMORY;
+    return image_from_owned_pixels(region.width, region.height, pixels, out);
+}
+
+MvResult
+mv_image_clone(const MvImage *image, MvImage **out)
+{
+    return mv_image_crop(image, full_region(image), out);
+}
+
+int
+mv_image_is_mutable(const MvImage *image)
+{
+    return image && image->pixels;
+}
+
+MvResult
+mv_image_get_pixel(const MvImage *image, int x, int y, MvColor *color)
+{
+    uint8_t rgba[4];
+    if (!color) return MV_INVALID_ARGUMENT;
+    MvResult result = mv_image_get_pixels(image, (MvImageRegion){x, y, 1, 1}, rgba, sizeof(rgba));
+    if (result == MV_OK) *color = (MvColor){rgba[0], rgba[1], rgba[2], rgba[3]};
+    return result;
+}
+
+MvResult
+mv_image_set_pixel(MvImage *image, int x, int y, MvColor color)
+{
+    return mv_image_fill(image, (MvImageRegion){x, y, 1, 1}, color);
+}
+
+MvResult
+mv_image_clear(MvImage *image, MvColor color)
+{
+    return mv_image_fill(image, full_region(image), color);
+}
+
+MvResult
+mv_image_fill(MvImage *image, MvImageRegion region, MvColor color)
+{
+    MvResult result = check_edit(image, region);
+    if (result != MV_OK) return result;
+    malvado_pixels_fill(image->pixels, mv_image_width(image), region, color);
+    image->dirty = 1;
+    return MV_OK;
+}
+
+MvResult
+mv_image_get_pixels(const MvImage *image, MvImageRegion region, uint8_t *out, size_t capacity)
+{
+    if (!out || !image_has_region(image, region) || !image->pixels) return MV_INVALID_ARGUMENT;
+    if (capacity < malvado_pixels_size(region.width, region.height)) return MV_BUFFER_TOO_SMALL;
+    malvado_pixels_read(image->pixels, mv_image_width(image), region, out);
+    return MV_OK;
+}
+
+MvResult
+mv_image_set_pixels(MvImage *image, MvImageRegion region, const uint8_t *pixels, size_t length)
+{
+    if (!pixels || !image_has_region(image, region) ||
+        length != malvado_pixels_size(region.width, region.height)) return MV_INVALID_ARGUMENT;
+    MvResult result = check_edit(image, region);
+    if (result != MV_OK) return result;
+    malvado_pixels_write(image->pixels, mv_image_width(image), region, pixels);
+    image->dirty = 1;
+    return MV_OK;
+}
+
+MvResult
+mv_image_blit(MvImage *destination, const MvImage *source, const MvImageBlit *options)
+{
+    MvImageBlit blit = options ? *options : (MvImageBlit){0};
+    MvImageRegion region = blit.source;
+    if (!region.x && !region.y && !region.width && !region.height) region = full_region(source);
+    if (!image_has_region(source, region) ||
+        (blit.mode != MV_IMAGE_BLIT_ALPHA && blit.mode != MV_IMAGE_BLIT_REPLACE))
+        return MV_INVALID_ARGUMENT;
+    MvResult result = check_edit(destination, full_region(destination));
+    if (result != MV_OK) return result;
+    if (!malvado_pixels_blit_visible(mv_image_width(destination), mv_image_height(destination),
+                                     region, blit.x, blit.y)) return MV_OK;
+    const uint8_t *pixels;
+    uint8_t *owned;
+    result = image_source_pixels(source, &pixels, &owned);
+    if (result != MV_OK) return result;
+    malvado_pixels_blit(destination->pixels, mv_image_width(destination), mv_image_height(destination),
+        pixels, mv_image_width(source), region, blit.x, blit.y, blit.mode == MV_IMAGE_BLIT_REPLACE);
+    RL_FREE(owned);
+    destination->dirty = 1;
+    return MV_OK;
+}
+
+MvResult
+mv_image_encode(const MvImage *image, MvImageFormat format, uint8_t **bytes, size_t *length)
+{
+    if (!image || !bytes || !length || format != MV_IMAGE_FORMAT_PNG) return MV_INVALID_ARGUMENT;
+    const uint8_t *pixels;
+    uint8_t *owned;
+    MvResult result = image_source_pixels(image, &pixels, &owned);
+    if (result != MV_OK) return result;
+    int size = 0;
+    uint8_t *encoded = ExportImageToMemory(
+        rgba8_image((uint8_t *)pixels, mv_image_width(image), mv_image_height(image)), ".png", &size);
+    RL_FREE(owned);
+    if (!encoded || size <= 0) { RL_FREE(encoded); return MV_IO_ERROR; }
+    *bytes = encoded;
+    *length = (size_t)size;
+    return MV_OK;
+}
+
+void
+mv_image_bytes_free(uint8_t *bytes)
+{
+    RL_FREE(bytes);
+}
+
+static int
+has_png_extension(const char *path)
+{
+    size_t length = strlen(path);
+    if (length < 4) return 0;
+    const char *end = path + length - 4;
+    return end[0] == '.' && (end[1] == 'p' || end[1] == 'P') &&
+           (end[2] == 'n' || end[2] == 'N') && (end[3] == 'g' || end[3] == 'G');
+}
+
+static MvResult
+image_write_result(MvStorageStatus status, const char **text)
+{
+    switch (status) {
+    case MV_STORAGE_OK: return MV_OK;
+    case MV_STORAGE_MISSING: *text = "the folder does not exist"; return MV_NOT_FOUND;
+    case MV_STORAGE_INVALID_ARGUMENT:
+    case MV_STORAGE_INVALID_PATH: *text = "the path is not valid"; return MV_INVALID_ARGUMENT;
+    case MV_STORAGE_WRONG_KIND:
+        *text = "the path names a folder, a link, or a file with more than one hard link";
+        return MV_INVALID_ARGUMENT;
+    case MV_STORAGE_OUT_OF_MEMORY: *text = "out of memory"; return MV_OUT_OF_MEMORY;
+    case MV_STORAGE_PERMISSION: *text = "permission denied"; return MV_IO_ERROR;
+    case MV_STORAGE_LIMIT: *text = "the path is too long or the file is too large"; return MV_IO_ERROR;
+    case MV_STORAGE_POST_COMMIT:
+        *text = "the folder sync failed, but the new file is already in place";
+        return MV_IO_ERROR;
+    default: *text = "the file system could not write the file"; return MV_IO_ERROR;
+    }
+}
+
+static const char *
+image_encode_error(MvResult result)
+{
+    if (result == MV_BUSY) return "a frame is open and the image is not mutable";
+    if (result == MV_OUT_OF_MEMORY) return "out of memory";
+    return "the image could not be read or encoded as PNG";
+}
+
+MvResult
+mv_image_save(const MvImage *image, const char *path, const char **diagnostic)
+{
+    const char *text = NULL;
+    MvResult result = MV_INVALID_ARGUMENT;
+    uint8_t *bytes;
+    size_t length;
+    if (!image) text = "the image is missing";
+    else if (!path || !*path) text = "the path is empty";
+    else if (!has_png_extension(path)) text = "the file name must end in .png";
+    else {
+        result = mv_image_encode(image, MV_IMAGE_FORMAT_PNG, &bytes, &length);
+        if (result == MV_OK) {
+            result = image_write_result(malvado_write_file_atomic(path, bytes, length), &text);
+            mv_image_bytes_free(bytes);
+        } else text = image_encode_error(result);
+    }
+    if (result != MV_OK && diagnostic) *diagnostic = text;
+    return result;
+}
+
+#ifdef MV_VISUAL_TEST_HOOKS
+unsigned
+malvado_test_image_uploads(void)
+{
+    return test_image_upload_count;
+}
+
+/* Replace the device texture limit, or restore it with 0. Return the limit. */
+int
+malvado_test_texture_limit(int limit)
+{
+    test_texture_limit = limit;
+    return device_texture_side();
+}
+#endif
+
 static Texture2D
 image_palette_texture(MvImage *image, MvPalette *palette)
 {
     IndexedImage *indexed=image->indexed;
+    if (image->pixels && image->dirty) {
+        /* Draw queued uses of the old pixels before the texture changes. */
+        mv_window_flush();
+        UpdateTexture(image->texture, image->pixels);
+        image->dirty = 0;
+#ifdef MV_VISUAL_TEST_HOOKS
+        ++test_image_upload_count;
+#endif
+    }
     if (!indexed) return palette ? (Texture2D){0} : image->texture;
     int is_default=palette==NULL || palette==indexed->source_palette;
     if (is_default) palette=indexed->source_palette;

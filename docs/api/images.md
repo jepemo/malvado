@@ -118,6 +118,193 @@ input is borrowed during the call; the caller owns the returned image and must
 destroy it before closing the window. It returns NULL on invalid input or
 failure. It is not available in headless mode.
 
+## Mutable images
+
+Use a mutable image to change pixels while the game runs. For example, use one
+for a drawing canvas, a generated texture, or damage on a wall. See the
+[pixel editor example](../../examples/pixel-editor/README.md) in Lua, C and Rust.
+
+```lua
+require("malvado").import_globals()
+
+local Picture = process(function(self)
+    local canvas = image_create(64, 64, BLACK)
+    image_fill(canvas, BLUE, {x = 8, y = 8, width = 16, height = 16})
+    image_set_pixel(canvas, 32, 32, ORANGE)
+    self.graph = canvas
+    while true do frame() end
+end)
+
+start(function() Picture() end, {width = 64, height = 64})
+```
+
+Create a mutable image in one of these ways:
+
+- `image_create(width, height, color?)` makes an image with one color. Each side
+  is 1 to 8192 pixels. The default color is `TRANSPARENT`.
+- `load_image(path, {mutable = true})` or `load_asset(path, {mutable = true})`
+  loads a PNG. Each call returns separate pixels and does not use the shared
+  texture cache. Other asset formats do not accept `mutable`.
+- `image_clone(image)` copies an image, and `image_crop(image, region)` copies
+  one region. The source can be any image. Each side of the copy can be at most
+  8192 pixels, so crop a part of a larger PNG.
+
+Some devices support only smaller textures. Creating an image above the limit of
+the device then raises an error. In C, the result is `MV_IO_ERROR`. The engine
+checks this limit, but the graphics library does not report every failure, such
+as a device without free texture memory.
+
+All of them need an open window. A new image uses the top-left pivot. Images from
+`load_image(path)` and other loaders stay read-only.
+`image_is_mutable(image)` tells you which kind you have.
+
+### Lua functions
+
+| Function | Result |
+| --- | --- |
+| `image_create(width, height, color?)` | New mutable image |
+| `image_clone(image)` | New mutable image |
+| `image_crop(image, region)` | New mutable image |
+| `image_is_mutable(image)` | Boolean |
+| `image_get_pixel(image, x, y)` | Color table `{r, g, b, a}` |
+| `image_set_pixel(image, x, y, color)` | None |
+| `image_clear(image, color?)` | None. The default color is `TRANSPARENT` |
+| `image_fill(image, color, region)` | None |
+| `image_get_pixels(image, region?)` | String of RGBA bytes |
+| `image_set_pixels(image, pixels, region?)` | None |
+| `image_blit(destination, source, options?)` | None |
+| `image_encode(image, format)` | String of PNG bytes |
+| `image_save(image, path)` | `true` |
+
+You can also call them as `mv.image.create(...)`, and as methods such as
+`image:set_pixel(x, y, color)`. The two constructors, `image_create` and
+`load_image`, have no method. Invalid input and failures raise an error and do
+not change the image.
+
+A region is a table with integer `x`, `y`, `width` and `height`. It must not be
+empty and must fit in the image. The default region is the whole image.
+Coordinates start at zero in the top-left corner.
+
+`image_clear`, `image_fill` and `image_set_pixel` replace all four channels. They
+do not blend. `image_get_pixels` and `image_set_pixels` use four bytes for each
+pixel, in the order red, green, blue, alpha. Rows go from top to bottom without
+gaps. Alpha is straight (not premultiplied). The string must have exactly
+`width * height * 4` bytes. Use these two functions for many pixels. They are
+much faster than one call for each pixel.
+
+### Copy pixels between images
+
+`image_blit` draws one image into another image. It does not draw to the screen.
+
+| Option | Value | Default |
+| --- | --- | --- |
+| `x`, `y` | Integer position in the destination | 0 |
+| `source` | Region of the source image | Whole image |
+| `blend` | `"alpha"` or `"replace"` | `"alpha"` |
+
+`"alpha"` draws the source over the destination. `"replace"` copies all four
+channels, also from transparent pixels. Pixels outside the destination are
+skipped. The source and the destination can be the same image, also when the
+regions overlap.
+
+### Shared images and drawing
+
+Assignment shares an image. If two processes use the same image, both show an
+edit at their next draw. This includes a queued draw command and a frozen
+process. Use `image_clone` when you want separate pixels.
+
+The CPU holds the pixels. The first draw after one or more edits uploads the full
+texture once. Edit a small image if you must change it in every frame. The
+graphics library does not report a failed upload.
+
+In C and Rust, an edit between the start and the end of a frame returns
+`MV_BUSY` or `Error::Busy`. Edit the image before you start the frame. Lua
+processes run outside a frame, so this does not affect them.
+
+### Save or encode an image
+
+`image_save(image, path)` writes a PNG file. The name must end in `.png`. This is
+a normal file system path. A relative path starts at the current working
+directory. It never uses the asset directory or the game storage directory, and
+it does not need an `app_id`.
+
+```lua
+if key_pressed(KEY_S) then image_save(canvas, "drawing.png") end
+```
+
+`image_encode(image, "png")` returns the same bytes and does not write a file.
+Use it to keep a drawing in the [game storage](storage.md):
+
+```lua
+storage_write("drawing.png", image_encode(canvas, "png"))
+```
+
+PNG is the only format. There is no function that decodes image bytes in Lua.
+
+The save writes a temporary file in the same folder and then replaces the old
+file in one step. If writing fails, the old file stays. Only one failure comes
+after the replacement: the folder sync. The error message says so. The new file
+gets the default permissions of the system. It does not copy those of the old
+file.
+
+- The folder must exist. `image_save` does not create folders.
+- A target that is a folder, a symbolic link, or a file with more than one hard
+  link is rejected.
+- On Windows, the path is UTF-8, and the file name cannot contain `:`.
+- An exported desktop game starts in the folder of its executable, so relative
+  paths go there. The player may not have write access to that folder.
+- An exported Lua game on Android uses a temporary folder as its working
+  directory. The app deletes this folder at exit. Use `image_encode` with
+  `storage_write` there.
+
+Encoding stops the game until it is done. A large image can take longer than one
+frame. Save when the player asks for it, and never in every frame.
+`storage_write`, `load_image` with `mutable = true`, and other functions that
+read PNG bytes accept at most 64 MiB. A large image with much detail can exceed
+this limit.
+
+### Read-only and indexed sources
+
+`image_clone`, `image_crop`, `image_blit`, `image_encode` and `image_save` accept a
+read-only image as the source. The engine must read these pixels back from the
+GPU. This is slow, so do it once and keep the copy.
+
+An image from `load_indexed_image` stays read-only. A copy, a saved file or
+encoded bytes use the current colors of its palette. The copy is an ordinary
+RGBA image, and later palette changes do not affect it. Process palette
+overrides, tint and opacity are not included.
+
+### Mutable images in C
+
+Include `malvado/platform.h`. The caller owns each new image. Destroy it before
+you close the window.
+
+```c
+MvImage *canvas = NULL;
+if (mv_image_create(64, 64, (MvColor){0, 0, 0, 255}, &canvas) == MV_OK) {
+    mv_image_set_pixel(canvas, 32, 32, (MvColor){255, 165, 0, 255});
+    const char *reason = NULL;
+    if (mv_image_save(canvas, "drawing.png", &reason) != MV_OK)
+        fprintf(stderr, "%s\n", reason);
+    mv_image_destroy(canvas);
+}
+```
+
+The functions return an `MvResult`. A failure does not change the image or the
+outputs. A missing window, invalid input, or an edit of a read-only image returns
+`MV_INVALID_ARGUMENT`. `mv_image_mutable_from_png` decodes PNG bytes.
+`mv_image_get_pixels` returns `MV_BUFFER_TOO_SMALL` if the buffer is too small.
+Release the bytes from `mv_image_encode` with `mv_image_bytes_free`.
+
+`mv_image_blit` takes an `MvImageBlit`. A source region of zeros selects the
+whole image, and NULL options select all defaults. `mv_image_save` returns
+`MV_NOT_FOUND` for a missing folder and `MV_IO_ERROR` for an encoder or file
+system failure. Its optional diagnostic gives the reason as static text.
+
+### Mutable images in Rust
+
+See [mutable images in Rust](rust-drawing.md#mutable-images).
+
 ## Draw part of an image
 
 Use `source` to draw a rectangle from a sprite sheet. The draw position is the
@@ -318,6 +505,8 @@ The optional `format` is `"png"`, `"fpg"`, `"atlas"`, `"aseprite"`, or
 For PNG process graphics, set `pivot = "center"` to rotate and collide around
 the image center. The default is `"top-left"`. See [PNG pivots](#shared-png-textures-and-automatic-pivots).
 
+Set `mutable = true` to load a PNG as a [mutable image](#mutable-images).
+
 Unknown options and format names raise errors. `transparent_zero` is an optional
 boolean only for FPG input, defaulting to true for loaded library graphics.
 Converted FPG PNGs retain the transparency already encoded by the converter.
@@ -426,8 +615,8 @@ Existing process/context resource ownership can retain references until cleanup.
 The key is the normalized absolute file path (with symlink resolution on POSIX),
 not file content. Equivalent relative/absolute paths share that key. A live
 texture is a snapshot; changing the file does not reload it. Release its last
-native reference before loading a changed version. RGBA-created images are not
-file-cached. This does not add a hot-reload or asset-packaging system.
+native reference before loading a changed version. RGBA-created images and
+[mutable images](#mutable-images) are not file-cached. This does not add a hot-reload or asset-packaging system.
 
 By default, an image assigned to `self.graph` keeps its top-left origin. Select a
 centered pivot explicitly for rotating actors:

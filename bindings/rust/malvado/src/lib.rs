@@ -215,7 +215,7 @@ pub mod prelude {
     pub use crate::{
         Blend, ColorError, DebugConfig, DebugPatch, Error, Game, GameOptions, Handle, Palette,
         ProcessContext, Signal, SpawnOptions,
-        graphic::{BLACK, BLUE, CYAN, Color, GREEN, ORANGE, RED, WHITE, circle, rect},
+        graphic::{BLACK, BLUE, CYAN, Color, GREEN, ORANGE, RED, TRANSPARENT, WHITE, circle, rect},
     };
 }
 

@@ -23,6 +23,8 @@ from prepare_versioned_site import prepare
 from release_notes import candidate, read_tree
 
 VERSION = '2.999.0-rc.1'
+# The last main commit before mutable images.
+BEFORE_MUTABLE_IMAGES = 'c176c7e6'
 CHANGELOG = 'docs/changelog/'
 PUBLISHED_SNAPSHOTS = {
     f'/{entry["version"]}/'
@@ -330,6 +332,24 @@ class VersionedDocsTests(unittest.TestCase):
         self.assertFalse((site / CHANGELOG / VERSION).exists())
         self.assertIn('https://github.com/jepemo/malvado/tree/main/examples/catch',
                       Page((site / CATCH / 'index.html').read_text()).links)
+
+    def test_older_snapshot_has_no_mutable_image_details(self):
+        revision = subprocess.check_output(
+            ['git', '-C', str(ROOT), 'rev-parse', BEFORE_MUTABLE_IMAGES], text=True).strip()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'older docs'
+            prepare(VERSION, revision, output)
+            images = output / VERSION / 'docs/reference/lua/images'
+            self.assertFalse((images / 'image_create').exists())
+            for page in images.rglob('index.html'):
+                with self.subTest(page=page.parent.name):
+                    text = page.read_text(encoding='utf-8')
+                    self.assertNotIn('mv.image.', text)
+                    self.assertNotIn('mutable', text)
+            self.assertIn('load_image(path)', (images / 'load_image/index.html').read_text(encoding='utf-8'))
+        current = ROOT / 'docs/website/dist/docs/reference/lua/images'
+        for name in ('load_image', 'load_asset'):
+            self.assertIn('options.mutable', (current / name / 'index.html').read_text(encoding='utf-8'))
 
     def test_candidate_has_versioned_urls_and_locked_source_links(self):
         with tempfile.TemporaryDirectory() as directory:

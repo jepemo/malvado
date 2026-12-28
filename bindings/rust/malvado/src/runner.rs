@@ -30,6 +30,15 @@ impl Game {
         Ok(game)
     }
 
+    /// Share the window of a game made with [`Game::windowed`]. Use it to create
+    /// images before `run`. The window stays open after `run` while you keep it
+    /// or one of its images.
+    pub fn window(&self) -> Result<Rc<Window>, Error> {
+        self.window
+            .clone()
+            .ok_or(Error::Platform("no managed window"))
+    }
+
     /// Open the managed audio device on demand. The runner services this
     /// device every render iteration. Call before moving the game into run.
     pub fn audio(&mut self) -> Result<Rc<Audio>, Error> {
@@ -48,10 +57,7 @@ impl Game {
     /// its last process. Errors propagate after native safe-point cleanup.
     /// The game is consumed so all remaining processes are cancelled on exit.
     pub fn run(mut self) -> Result<(), Error> {
-        let window = self
-            .window
-            .clone()
-            .ok_or(Error::Platform("no managed window"))?;
+        let window = self.window()?;
         let mut previous = Instant::now();
         while !self.quit_requested() && self.process_count() != 0 && !window.should_close() {
             let now = Instant::now();
