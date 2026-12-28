@@ -17,6 +17,7 @@
 #undef NDEBUG
 #endif
 #include "malvado/storage.h"
+#include "storage_internal.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -44,6 +45,46 @@ replace_repeatedly(void *argument)
     return 0;
 }
 
+static void
+check_file(const WCHAR *path, const char *expected)
+{
+    char bytes[16];
+    DWORD count = 0;
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    assert(file != INVALID_HANDLE_VALUE);
+    assert(ReadFile(file, bytes, sizeof(bytes), &count, NULL));
+    assert(CloseHandle(file));
+    assert(count == strlen(expected) && !memcmp(bytes, expected, count));
+}
+
+static void
+check_file_export(const WCHAR *base)
+{
+    WCHAR old_directory[MAX_PATH], path[MAX_PATH];
+    assert(GetCurrentDirectoryW(MAX_PATH, old_directory));
+    assert(SetCurrentDirectoryW(base));
+    assert(malvado_write_file_atomic("naïve-雪.png", "first", 5) == MV_STORAGE_OK);
+    assert(malvado_write_file_atomic("naïve-雪.png", "next", 4) == MV_STORAGE_OK);
+    assert(MultiByteToWideChar(CP_UTF8, 0, "naïve-雪.png", -1, path, MAX_PATH));
+    check_file(path, "next");
+    assert(malvado_write_file_atomic("", "x", 1) == MV_STORAGE_INVALID_ARGUMENT);
+    assert(malvado_write_file_atomic("missing\\out.png", "x", 1) == MV_STORAGE_MISSING);
+    assert(malvado_write_file_atomic("file:stream.png", "x", 1) == MV_STORAGE_INVALID_PATH);
+    assert(CreateDirectoryW(L"folder", NULL));
+    assert(malvado_write_file_atomic("folder", "x", 1) == MV_STORAGE_WRONG_KIND);
+    assert(malvado_write_file_atomic("folder/", "x", 1) == MV_STORAGE_INVALID_PATH);
+    assert(malvado_write_file_atomic("folder/in.png", "inside", 6) == MV_STORAGE_OK);
+    assert(CreateHardLinkW(L"hard.png", L"folder\\in.png", NULL));
+    assert(malvado_write_file_atomic("hard.png", "x", 1) == MV_STORAGE_WRONG_KIND);
+    check_file(L"folder\\in.png", "inside");
+    assert(DeleteFileW(L"hard.png") && DeleteFileW(L"folder\\in.png") && DeleteFileW(path));
+    /* This call fails if an export left a temporary file. */
+    assert(RemoveDirectoryW(L"folder"));
+    WIN32_FIND_DATAW found;
+    assert(FindFirstFileW(L".mvtmp-*", &found) == INVALID_HANDLE_VALUE);
+    assert(SetCurrentDirectoryW(old_directory));
+}
+
 int
 main(void)
 {
@@ -53,6 +94,7 @@ main(void)
     assert(GetTempPathW(MAX_PATH, temp));
     assert(swprintf(base, MAX_PATH, L"%lsmv-storage-test-%lu", temp, GetCurrentProcessId()) > 0);
     assert(CreateDirectoryW(base, NULL));
+    check_file_export(base);
     assert(swprintf(root, MAX_PATH, L"%ls\\deep\\storage", base) > 0);
     char utf8_root[MAX_PATH * 4];
     assert(WideCharToMultiByte(CP_UTF8, 0, root, -1, utf8_root, sizeof(utf8_root), NULL, NULL));

@@ -4,6 +4,7 @@ import { publishExample } from './examples.mjs';
 import { learnLessons } from './learn-lessons.mjs';
 import { siteLink } from './guide-migration.mjs';
 import content from './lua-api-content.mjs';
+import { beforeMutableImages } from './lua-reference/graphics-images.mjs';
 import { checkLuaReference } from './check-lua-reference.mjs';
 
 // Generate the Lua API reference from the repository inventories:
@@ -76,9 +77,12 @@ const groups = [
       'palette_colors', 'palette_clone', 'palette_find', 'palette_rotate'],
   },
   {
-    id: 'images', label: 'Images and sprites', guide: 'images',
-    summary: 'Load image and atlas assets and draw them.',
+    id: 'images', label: 'Images and sprites', ns: 'image', guide: 'images',
+    summary: 'Load, edit and draw images and atlas assets.',
+    aliases: { load_image: 'load' },
     flat: ['set_assets_dir', 'get_assets_dir', 'asset_read', 'load_asset', 'load_image', 'load_indexed_image', 'image_size', 'draw_image',
+      'image_create', 'image_clone', 'image_crop', 'image_is_mutable', 'image_get_pixel', 'image_set_pixel', 'image_clear', 'image_fill',
+      'image_get_pixels', 'image_set_pixels', 'image_blit', 'image_encode', 'image_save',
       'parse_atlas', 'parse_aseprite', 'draw_sprite', 'atlas_sprite_info', 'atlas_sprite_id',
       'atlas_animation_frame', 'atlas_animation_color', 'atlas_animation_repeats', 'atlas_pivot_color'],
   },
@@ -189,9 +193,7 @@ const flatSummaries = {
   asset_read: 'Read game asset bytes or decode a JSON asset.',
   get_assets_dir: 'Return the absolute asset directory.',
   load_asset: 'Load an image or atlas asset by path.',
-  load_image: 'Load a PNG image.',
   load_indexed_image: 'Load an indexed PNG image.',
-  image_size: 'Read the width and height of an image.',
   draw_image: 'Queue a full image or source rectangle.',
   parse_atlas: 'Parse Malvado atlas metadata in memory.',
   parse_aseprite: 'Parse Aseprite atlas metadata in memory.',
@@ -261,6 +263,13 @@ const hasTiming = globals.some(({ name }) => name === 'game_ticks');
 if (!hasTiming) groups.splice(groups.findIndex(({ id }) => id === 'timer'), 1);
 if (revision && !globals.some(({name}) => name === 'storage_dir'))
   groups.splice(groups.findIndex(({ id }) => id === 'storage'), 1);
+if (revision && !globals.some(({name}) => name === 'image_create')) {
+  groups.find(({ id }) => id === 'images').summary = 'Load image and atlas assets and draw them.';
+  for (const [key, { omitParam, ...details }] of Object.entries(beforeMutableImages)) {
+    Object.assign(content[key], details);
+    content[key].params = content[key].params.filter(([name]) => name !== omitParam);
+  }
+}
 if (namespaceFunctions.length < 40 || globals.length < 100)
   throw new Error('Unexpected Lua inventory shape; check docs/api/lua-*.md');
 
@@ -272,7 +281,7 @@ for (const group of groups) {
   for (const global of group.flat ?? []) {
     if (!hasTiming && ['game_ticks', 'game_time_ms', 'time_ms', 'wait'].includes(global)) continue;
     if (revision && !globals.some(({name}) => name === global) &&
-        /^(collision_(contains|raycast)|process_(query|raycast)|world_(raycast|overlap_all|get_rect|update_rect|remove_rect|rects))$/.test(global)) continue;
+        /^(collision_(contains|raycast)|process_(query|raycast)|world_(raycast|overlap_all|get_rect|update_rect|remove_rect|rects)|image_(?!size$)\w+)$/.test(global)) continue;
     const alias = [...entries.values()].find((entry) =>
       entry.name === global || entry.name === (group.aliases?.[global] ?? global.replace(`${group.ns}_`, '')));
     if (alias) {

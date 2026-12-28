@@ -2,7 +2,8 @@
 use malvado::{
     Error, Game,
     drawing::Rectangle,
-    image::{Image, Transform},
+    graphic::{BLUE, GREEN, RED, TRANSPARENT, WHITE},
+    image::{Blit, BlitMode, Image, ImageFormat, Transform},
     window::{Color, Window},
 };
 use std::{cell::RefCell, path::Path, rc::Rc};
@@ -17,10 +18,125 @@ fn pixel(x: i32, y: i32, color: Color) {
         "pixel at {x},{y}"
     );
 }
+fn invalid<T>(result: Result<T, Error>) {
+    assert!(matches!(result, Err(Error::InvalidArgument)));
+}
+fn mutable_images(png: &[u8]) {
+    let window = Rc::new(Window::open(160, 120, "Rust mutable images").unwrap());
+    for (width, height) in [(0, 1), (1, -1), (8193, 1)] {
+        invalid(Image::create(window.clone(), width, height, RED));
+    }
+    invalid(Image::mutable_from_png(window.clone(), b"not png"));
+    let image = Image::create(window.clone(), 4, 2, TRANSPARENT).unwrap();
+    assert!(image.is_mutable() && image.size() == (4, 2));
+    assert_eq!(image.get_pixels(None).unwrap(), vec![0; 32]);
+
+    // A clone shares its pixels. A deep copy has its own pixels.
+    let shared = image.clone();
+    let copy = image.deep_copy().unwrap();
+    image.set_pixel(3, 1, RED).unwrap();
+    assert_eq!(shared.get_pixel(3, 1).unwrap(), RED);
+    assert_eq!(copy.get_pixel(3, 1).unwrap(), TRANSPARENT);
+    invalid(image.set_pixel(4, 0, RED));
+    invalid(image.get_pixel(0, -1));
+
+    let area = |x, y, width, height| Rectangle {
+        x,
+        y,
+        width,
+        height,
+    };
+    image.fill(GREEN, area(0, 0, 2, 2)).unwrap();
+    for bad in [area(0, 0, 0, 0), area(3, 0, 2, 1), area(-1, 0, 1, 1)] {
+        invalid(image.fill(GREEN, bad));
+        invalid(image.crop(bad));
+        invalid(image.get_pixels(Some(bad)));
+        invalid(image.set_pixels(&[], Some(bad)));
+        invalid(image.blit(
+            &copy,
+            Blit {
+                source: Some(bad),
+                ..Default::default()
+            },
+        ));
+    }
+    let crop = image.crop(area(1, 0, 2, 1)).unwrap();
+    assert_eq!(crop.get_pixels(None).unwrap(), [0, 255, 0, 255, 0, 0, 0, 0]);
+    image
+        .set_pixels(&[1, 2, 3, 4], Some(area(2, 0, 1, 1)))
+        .unwrap();
+    assert_eq!(image.get_pixel(2, 0).unwrap(), Color::rgba(1, 2, 3, 4));
+    invalid(image.set_pixels(&[1, 2, 3], Some(area(2, 0, 1, 1))));
+
+    copy.clear(WHITE).unwrap();
+    copy.blit(&crop, Blit::default()).unwrap();
+    assert_eq!(copy.get_pixel(0, 0).unwrap(), GREEN);
+    assert_eq!(copy.get_pixel(1, 0).unwrap(), WHITE);
+    let replace = Blit {
+        position: (2, 1),
+        source: Some(area(1, 0, 1, 1)),
+        mode: BlitMode::Replace,
+    };
+    copy.blit(&crop, replace).unwrap();
+    assert_eq!(copy.get_pixel(2, 1).unwrap(), TRANSPARENT);
+
+    // Encoding does not need a file. Saving uses the same bytes.
+    let bytes = image.encode(ImageFormat::Png).unwrap();
+    let decoded = Image::mutable_from_png(window.clone(), &bytes).unwrap();
+    assert_eq!(
+        decoded.get_pixels(None).unwrap(),
+        image.get_pixels(None).unwrap()
+    );
+    let folder = std::env::temp_dir().join(format!("malvado images {}", std::process::id()));
+    let path = folder.join("saved.png");
+    assert!(matches!(image.save(&path), Err(Error::NotFound)));
+    std::fs::create_dir(&folder).unwrap();
+    image.save(&path).unwrap();
+    image.save(&path).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    invalid(image.save(folder.join("saved.jpg")));
+    invalid(image.save("bad\0.png"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode));
+        mode(0o500).unwrap();
+        // A privileged user can still write, so test only a real refusal.
+        if std::fs::write(folder.join("probe"), "").is_err() {
+            assert!(matches!(image.save(&path), Err(Error::Platform(_))));
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+        mode(0o700).unwrap();
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+
+    // Images that are not mutable are valid sources outside a frame.
+    let fixed = Image::from_png(window.clone(), png).unwrap();
+    assert!(!fixed.is_mutable());
+    invalid(fixed.clear(RED));
+    invalid(fixed.get_pixel(0, 0));
+    invalid(fixed.get_pixels(None));
+    invalid(fixed.get_pixels(Some(area(0, 0, 1, 1))));
+    assert_eq!(fixed.deep_copy().unwrap().get_pixel(0, 0).unwrap(), RED);
+
+    let frame = window.frame(BLUE).unwrap();
+    assert!(matches!(image.clear(RED), Err(Error::Busy)));
+    assert!(matches!(fixed.deep_copy(), Err(Error::Busy)));
+    assert_eq!(image.get_pixel(3, 1).unwrap(), RED);
+    frame.image(&image, (10, 10)).unwrap();
+    pixel(11, 11, GREEN);
+    pixel(13, 11, RED);
+    drop(frame);
+    image.clear(WHITE).unwrap();
+    let frame = window.frame(BLUE).unwrap();
+    frame.image(&shared, (10, 10)).unwrap();
+    pixel(11, 11, WHITE);
+}
 fn main() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/red.png");
+    mutable_images(&std::fs::read(&fixture).unwrap());
     let window = Rc::new(Window::open(160, 120, "Rust image ownership").unwrap());
     let weak = Rc::downgrade(&window);
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/red.png");
     assert!(Image::load(window.clone(), fixture.with_file_name("missing.png")).is_err());
     assert!(matches!(
         Image::load(window.clone(), "bad\0path"),

@@ -1012,7 +1012,7 @@ parse_signal(lua_State *L, int argument)
 }
 
 static void
-validate_options_extra(lua_State *L, int index, const char *first, const char *second, const char *third)
+validate_options(lua_State *L, int index, const char *first, const char *second)
 {
     index = lua_absindex(L, index);
     luaL_checktype(L, index, LUA_TTABLE);
@@ -1021,17 +1021,10 @@ validate_options_extra(lua_State *L, int index, const char *first, const char *s
         size_t length = 0;
         const char *name = lua_type(L, -2) == LUA_TSTRING ? lua_tolstring(L, -2, &length) : NULL;
         if (!name || strlen(name) != length ||
-            (strcmp(name, first) != 0 && (!second || strcmp(name, second) != 0) &&
-             (!third || strcmp(name, third) != 0)))
+            (strcmp(name, first) != 0 && (!second || strcmp(name, second) != 0)))
             luaL_error(L, "unknown process option");
         lua_pop(L, 1);
     }
-}
-
-static void
-validate_options(lua_State *L, int index, const char *first, const char *second)
-{
-    validate_options_extra(L, index, first, second, NULL);
 }
 
 static void
@@ -4360,12 +4353,56 @@ load_resolved_image(lua_State *L, const char *path, const char *resolved)
     return 1;
 }
 
+/* Push a handle before native creation, so Lua can always release the image. */
+static LuaImage *
+new_image_handle(lua_State *L)
+{
+    LuaImage *image = lua_newuserdatauv(L, sizeof(*image), 0);
+    *image = (LuaImage){0};
+    luaL_setmetatable(L, "malvado.image");
+    return image;
+}
+
+static int
+decode_mutable_image(lua_State *L, const char *path, const char *resolved,
+                     const char *bytes, size_t length)
+{
+    LuaImage *image = new_image_handle(L);
+    MvResult result = mv_image_mutable_from_png((const uint8_t *)bytes, length, &image->image);
+    if (result != MV_OK)
+        return luaL_error(L, "could not load PNG image: %s (resolved to %s)", path, resolved);
+    manage_image(L, image);
+    return 1;
+}
+
+static int
+boolean_option(lua_State *L, int options, const char *name, int *value)
+{
+    raw_option(L, options, name);
+    int present = !lua_isnil(L, -1);
+    if (present && !lua_isboolean(L, -1)) luaL_error(L, "%s must be a boolean", name);
+    if (present) *value = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return present;
+}
+
 static int
 load_image(lua_State *L)
 {
-    check_arity(L, 1, 1, "load_image(path)");
+    static const char *const keys[] = {"mutable"};
+    check_arity(L, 1, 2, "load_image(path, options?)");
     const char *path = check_asset_path(L, 1);
-    return load_resolved_image(L, path, resolve_asset_path(L, path));
+    int editable = 0;
+    if (!lua_isnoneornil(L, 2)) {
+        validate_table_keys(L, 2, keys, sizeof(keys) / sizeof(keys[0]));
+        (void)boolean_option(L, 2, "mutable", &editable);
+    }
+    const char *resolved = resolve_asset_path(L, path);
+    if (!editable) return load_resolved_image(L, path, resolved);
+    if (!engine.window) return luaL_error(L, "load_image requires an open window");
+    size_t length = 0;
+    const char *bytes = read_asset_file(L, path, resolved, &length);
+    return decode_mutable_image(L, path, resolved, bytes, length);
 }
 
 static int
@@ -4400,6 +4437,278 @@ image_size(lua_State *L)
     lua_pushinteger(L, mv_image_width(image->image));
     lua_pushinteger(L, mv_image_height(image->image));
     return 2;
+}
+
+static LuaImage *
+check_image(lua_State *L, int index)
+{
+    LuaImage *image = luaL_checkudata(L, index, "malvado.image");
+    if (!image->image) luaL_error(L, "image is closed");
+    return image;
+}
+
+static MvImage *
+check_mutable_image(lua_State *L, int index)
+{
+    MvImage *image = check_image(L, index)->image;
+    if (!mv_image_is_mutable(image))
+        luaL_error(L, "image is not mutable; use image_clone(image) or load_image(path, {mutable = true})");
+    return image;
+}
+
+static MvColor
+image_color(lua_State *L, int index)
+{
+    return lua_isnoneornil(L, index) ? (MvColor){0, 0, 0, 0} : check_color(L, index);
+}
+
+static MvImageRegion
+region_table(lua_State *L, int index)
+{
+    static const char *const keys[] = {"x", "y", "width", "height"};
+    validate_table_keys(L, index, keys, sizeof(keys) / sizeof(keys[0]));
+    return (MvImageRegion){
+        drawing_integer(L, index, "x"), drawing_integer(L, index, "y"),
+        drawing_integer(L, index, "width"), drawing_integer(L, index, "height")
+    };
+}
+
+/* Read a region table. Nil selects the whole image. */
+static MvImageRegion
+image_region(lua_State *L, int index, const MvImage *image)
+{
+    if (lua_isnoneornil(L, index))
+        return (MvImageRegion){0, 0, mv_image_width(image), mv_image_height(image)};
+    MvImageRegion region = region_table(L, index);
+    if (!mv_image_region_valid(image, region, (MvImageTransform){.scale = 1}))
+        luaL_error(L, "region must not be empty and must be inside the image");
+    return region;
+}
+
+static int
+image_coordinate(lua_State *L, int index, int size, const char *name)
+{
+    lua_Integer value = color_integer(L, index, name);
+    if (value < 0 || value >= size)
+        luaL_error(L, "%s must be in 0..%d", name, size - 1);
+    return (int)value;
+}
+
+static void
+check_image_result(lua_State *L, const char *name, MvResult result)
+{
+    if (result == MV_OK) return;
+    const char *reason = result == MV_BUSY ? "a frame is being drawn" :
+        result == MV_OUT_OF_MEMORY ? "out of memory" :
+        result == MV_IO_ERROR ? "the graphics device cannot hold the image, or the backend or PNG encoder failed" : "invalid image operation";
+    luaL_error(L, "%s: %s", name, reason);
+}
+
+static void
+check_new_image_size(lua_State *L, lua_Integer width, lua_Integer height)
+{
+    if (width < 1 || width > 8192 || height < 1 || height > 8192)
+        luaL_error(L, "image dimensions must be in 1..8192");
+}
+
+static int
+image_create(lua_State *L)
+{
+    check_arity(L, 2, 3, "image_create(width, height, color?)");
+    lua_Integer width = color_integer(L, 1, "image width");
+    lua_Integer height = color_integer(L, 2, "image height");
+    check_new_image_size(L, width, height);
+    MvColor color = image_color(L, 3);
+    if (!engine.window) return luaL_error(L, "image_create requires an open window");
+    LuaImage *image = new_image_handle(L);
+    check_image_result(L, "image_create", mv_image_create((int)width, (int)height, color, &image->image));
+    manage_image(L, image);
+    return 1;
+}
+
+static int
+image_clone(lua_State *L)
+{
+    check_arity(L, 1, 1, "image_clone(image)");
+    MvImage *source = check_image(L, 1)->image;
+    check_new_image_size(L, mv_image_width(source), mv_image_height(source));
+    LuaImage *image = new_image_handle(L);
+    check_image_result(L, "image_clone", mv_image_clone(source, &image->image));
+    manage_image(L, image);
+    return 1;
+}
+
+static int
+image_crop(lua_State *L)
+{
+    check_arity(L, 2, 2, "image_crop(image, region)");
+    MvImage *source = check_image(L, 1)->image;
+    luaL_checktype(L, 2, LUA_TTABLE);
+    MvImageRegion region = image_region(L, 2, source);
+    check_new_image_size(L, region.width, region.height);
+    LuaImage *image = new_image_handle(L);
+    check_image_result(L, "image_crop", mv_image_crop(source, region, &image->image));
+    manage_image(L, image);
+    return 1;
+}
+
+static int
+image_is_mutable(lua_State *L)
+{
+    check_arity(L, 1, 1, "image_is_mutable(image)");
+    lua_pushboolean(L, mv_image_is_mutable(check_image(L, 1)->image));
+    return 1;
+}
+
+static int
+image_get_pixel(lua_State *L)
+{
+    check_arity(L, 3, 3, "image_get_pixel(image, x, y)");
+    MvImage *image = check_mutable_image(L, 1);
+    int x = image_coordinate(L, 2, mv_image_width(image), "x");
+    int y = image_coordinate(L, 3, mv_image_height(image), "y");
+    MvColor color;
+    check_image_result(L, "image_get_pixel", mv_image_get_pixel(image, x, y, &color));
+    push_color(L, color);
+    return 1;
+}
+
+static int
+image_set_pixel(lua_State *L)
+{
+    check_arity(L, 4, 4, "image_set_pixel(image, x, y, color)");
+    MvImage *image = check_mutable_image(L, 1);
+    int x = image_coordinate(L, 2, mv_image_width(image), "x");
+    int y = image_coordinate(L, 3, mv_image_height(image), "y");
+    check_image_result(L, "image_set_pixel", mv_image_set_pixel(image, x, y, check_color(L, 4)));
+    return 0;
+}
+
+static int
+image_clear(lua_State *L)
+{
+    check_arity(L, 1, 2, "image_clear(image, color?)");
+    MvImage *image = check_mutable_image(L, 1);
+    check_image_result(L, "image_clear", mv_image_clear(image, image_color(L, 2)));
+    return 0;
+}
+
+static int
+image_fill(lua_State *L)
+{
+    check_arity(L, 3, 3, "image_fill(image, color, region)");
+    MvImage *image = check_mutable_image(L, 1);
+    MvColor color = check_color(L, 2);
+    luaL_checktype(L, 3, LUA_TTABLE);
+    check_image_result(L, "image_fill", mv_image_fill(image, image_region(L, 3, image), color));
+    return 0;
+}
+
+static int
+image_get_pixels(lua_State *L)
+{
+    check_arity(L, 1, 2, "image_get_pixels(image, region?)");
+    MvImage *image = check_mutable_image(L, 1);
+    MvImageRegion region = image_region(L, 2, image);
+    size_t length = (size_t)region.width * (size_t)region.height * 4;
+    luaL_Buffer buffer;
+    char *bytes = luaL_buffinitsize(L, &buffer, length);
+    check_image_result(L, "image_get_pixels", mv_image_get_pixels(image, region, (uint8_t *)bytes, length));
+    luaL_pushresultsize(&buffer, length);
+    return 1;
+}
+
+static int
+image_set_pixels(lua_State *L)
+{
+    check_arity(L, 2, 3, "image_set_pixels(image, pixels, region?)");
+    MvImage *image = check_mutable_image(L, 1);
+    size_t length;
+    const char *pixels = check_string(L, 2, &length);
+    MvImageRegion region = image_region(L, 3, image);
+    size_t expected = (size_t)region.width * (size_t)region.height * 4;
+    if (length != expected)
+        return luaL_error(L, "pixels must have exactly %I bytes, got %I",
+                          (lua_Integer)expected, (lua_Integer)length);
+    check_image_result(L, "image_set_pixels", mv_image_set_pixels(image, region, (const uint8_t *)pixels, length));
+    return 0;
+}
+
+static int
+image_blit(lua_State *L)
+{
+    static const char *const keys[] = {"x", "y", "source", "blend"};
+    check_arity(L, 2, 3, "image_blit(destination, source, options?)");
+    MvImage *destination = check_mutable_image(L, 1);
+    MvImage *source = check_image(L, 2)->image;
+    MvImageBlit blit = {0};
+    if (!lua_isnoneornil(L, 3)) {
+        validate_table_keys(L, 3, keys, sizeof(keys) / sizeof(keys[0]));
+        raw_option(L, 3, "x");
+        if (!lua_isnil(L, -1)) blit.x = drawing_integer(L, 3, "x");
+        raw_option(L, 3, "y");
+        if (!lua_isnil(L, -1)) blit.y = drawing_integer(L, 3, "y");
+        raw_option(L, 3, "source");
+        blit.source = image_region(L, lua_gettop(L), source);
+        raw_option(L, 3, "blend");
+        if (!lua_isnil(L, -1)) {
+            size_t length;
+            const char *blend = check_string(L, -1, &length);
+            if (length == 7 && !memcmp(blend, "replace", 7)) blit.mode = MV_IMAGE_BLIT_REPLACE;
+            else if (length != 5 || memcmp(blend, "alpha", 5))
+                return luaL_error(L, "blend must be 'alpha' or 'replace'");
+        }
+    }
+    check_image_result(L, "image_blit", mv_image_blit(destination, source, &blit));
+    return 0;
+}
+
+static int
+image_bytes_gc(lua_State *L)
+{
+    uint8_t **bytes = luaL_checkudata(L, 1, "malvado.image_bytes");
+    mv_image_bytes_free(*bytes);
+    *bytes = NULL;
+    return 0;
+}
+
+static int
+image_encode(lua_State *L)
+{
+    check_arity(L, 2, 2, "image_encode(image, format)");
+    MvImage *image = check_image(L, 1)->image;
+    size_t length;
+    const char *format = check_string(L, 2, &length);
+    if (length != 3 || memcmp(format, "png", 3))
+        return luaL_error(L, "image_encode format must be 'png'");
+    if (luaL_newmetatable(L, "malvado.image_bytes")) {
+        lua_pushcfunction(L, image_bytes_gc);
+        lua_setfield(L, -2, "__gc");
+    }
+    /* Lua frees the native bytes if the string allocation fails. */
+    uint8_t **bytes = lua_newuserdatauv(L, sizeof(*bytes), 0);
+    *bytes = NULL;
+    luaL_setmetatable(L, "malvado.image_bytes");
+    check_image_result(L, "image_encode", mv_image_encode(image, MV_IMAGE_FORMAT_PNG, bytes, &length));
+    lua_pushlstring(L, (const char *)*bytes, length);
+    mv_image_bytes_free(*bytes);
+    *bytes = NULL;
+    return 1;
+}
+
+static int
+image_save(lua_State *L)
+{
+    check_arity(L, 2, 2, "image_save(image, path)");
+    MvImage *image = check_image(L, 1)->image;
+    size_t length;
+    const char *path = check_string(L, 2, &length);
+    if (memchr(path, '\0', length)) luaL_argerror(L, 2, "image path contains a zero byte");
+    const char *reason = NULL;
+    if (mv_image_save(image, path, &reason) != MV_OK)
+        return luaL_error(L, "image_save '%s': %s", path, reason);
+    lua_pushboolean(L, 1);
+    return 1;
 }
 
 /* Keep the Lua resource alive until the process clears its native commands. */
@@ -4462,15 +4771,10 @@ image_draw_source(lua_State *L, LuaImage *image)
     MvImageRegion region = {0, 0, mv_image_width(image->image), mv_image_height(image->image)};
     raw_option(L, 1, "source");
     if (!lua_isnil(L, -1)) {
-        static const char *const keys[] = {"x", "y", "width", "height"};
         int source = lua_gettop(L);
         if (!lua_istable(L, source))
             luaL_error(L, "source must be a table");
-        validate_table_keys(L, source, keys, sizeof(keys) / sizeof(keys[0]));
-        region = (MvImageRegion){
-            drawing_integer(L, source, "x"), drawing_integer(L, source, "y"),
-            drawing_integer(L, source, "width"), drawing_integer(L, source, "height")
-        };
+        region = region_table(L, source);
     }
     lua_pop(L, 1);
     return region;
@@ -5508,8 +5812,11 @@ load_asset(lua_State *L)
     const char *path = check_asset_path(L, 1);
     const char *requested = NULL;
     int transparent = 1, has_transparent = 0, has_pivot = 0, centered = 0;
+    int editable = 0, has_mutable = 0;
     if (!lua_isnoneornil(L, 2)) {
-        validate_options_extra(L, 2, "format", "transparent_zero", "pivot");
+        static const char *const keys[] = {"format", "transparent_zero", "pivot", "mutable"};
+        validate_table_keys(L, 2, keys, sizeof(keys) / sizeof(keys[0]));
+        has_mutable = boolean_option(L, 2, "mutable", &editable);
         raw_option(L, 2, "format");
         if (!lua_isnil(L, -1)) {
             size_t length;
@@ -5543,7 +5850,6 @@ load_asset(lua_State *L)
     size_t length;
     const char *resolved = resolve_asset_path(L, path);
     const char *bytes = read_asset_file(L, path, resolved, &length);
-    (void)bytes;
 #ifdef MALVADO_BUILD_ASSETS
     MvAssetSource *source = ((LuaAssetSource *)lua_touserdata(L, -1))->source;
     int png = mv_asset_source_format(source) == MV_ASSET_PNG;
@@ -5553,7 +5859,9 @@ load_asset(lua_State *L)
     if ((requested && !strcmp(requested, "png")) || (!requested && png)) {
         if (has_transparent)
             return luaL_error(L, "transparent_zero is only valid for FPG assets");
-        (void)load_resolved_image(L, path, resolved);
+        if (!editable) (void)load_resolved_image(L, path, resolved);
+        else if (engine.window) (void)decode_mutable_image(L, path, resolved, bytes, length);
+        else return luaL_error(L, "load_asset requires an open window");
         if (centered) {
             LuaImage *image = lua_touserdata(L, -1);
             image->pivot_x = mv_image_width(image->image) / 2.0;
@@ -5562,6 +5870,7 @@ load_asset(lua_State *L)
         return 1;
     }
     if (has_pivot) return luaL_error(L, "pivot option is only valid for PNG assets");
+    if (has_mutable) return luaL_error(L, "mutable option is only valid for PNG assets");
 #ifdef MALVADO_BUILD_ASSETS
     MvAssetFormat format = mv_asset_source_format(source);
     if (requested) {
@@ -7344,6 +7653,19 @@ static const char *const global_names[] = {
     "load_image",
     "load_indexed_image",
     "image_size",
+    "image_create",
+    "image_clone",
+    "image_crop",
+    "image_is_mutable",
+    "image_get_pixel",
+    "image_set_pixel",
+    "image_clear",
+    "image_fill",
+    "image_get_pixels",
+    "image_set_pixels",
+    "image_blit",
+    "image_encode",
+    "image_save",
     "draw_image",
     "parse_atlas",
     "parse_aseprite",
@@ -9035,6 +9357,19 @@ open_module(lua_State *L)
         {"load_image", load_image},
         {"load_indexed_image", load_indexed_image},
         {"image_size", image_size},
+        {"image_create", image_create},
+        {"image_clone", image_clone},
+        {"image_crop", image_crop},
+        {"image_is_mutable", image_is_mutable},
+        {"image_get_pixel", image_get_pixel},
+        {"image_set_pixel", image_set_pixel},
+        {"image_clear", image_clear},
+        {"image_fill", image_fill},
+        {"image_get_pixels", image_get_pixels},
+        {"image_set_pixels", image_set_pixels},
+        {"image_blit", image_blit},
+        {"image_encode", image_encode},
+        {"image_save", image_save},
         {"draw_image", draw_image},
         {"legacy_fpg", legacy_fpg},
 #ifdef MALVADO_BUILD_ASSETS
@@ -9194,6 +9529,18 @@ open_module(lua_State *L)
     lua_pop(L, 1);
     static const luaL_Reg image_methods[] = {
         {"size", image_size},
+        {"clone", image_clone},
+        {"crop", image_crop},
+        {"is_mutable", image_is_mutable},
+        {"get_pixel", image_get_pixel},
+        {"set_pixel", image_set_pixel},
+        {"clear", image_clear},
+        {"fill", image_fill},
+        {"get_pixels", image_get_pixels},
+        {"set_pixels", image_set_pixels},
+        {"blit", image_blit},
+        {"encode", image_encode},
+        {"save", image_save},
         {NULL, NULL}
     };
     luaL_newmetatable(L, "malvado.image");
@@ -9390,6 +9737,26 @@ open_module(lua_State *L)
     lua_pushliteral(L, "malvado palette"); lua_setfield(L, -2, "__metatable");
     lua_pop(L, 2);
     lua_pop(L, 1);
+    lua_newtable(L);
+    static const luaL_Reg image_functions[] = {
+        {"load", load_image}, {"size", image_size},
+        {"create", image_create},
+        {"clone", image_clone},
+        {"crop", image_crop},
+        {"is_mutable", image_is_mutable},
+        {"get_pixel", image_get_pixel},
+        {"set_pixel", image_set_pixel},
+        {"clear", image_clear},
+        {"fill", image_fill},
+        {"get_pixels", image_get_pixels},
+        {"set_pixels", image_set_pixels},
+        {"blit", image_blit},
+        {"encode", image_encode},
+        {"save", image_save},
+        {NULL, NULL}
+    };
+    luaL_setfuncs(L, image_functions, 0);
+    lua_setfield(L, -2, "image");
     lua_newtable(L);
     lua_pushcfunction(L, game_info);
     lua_setfield(L, -2, "info");

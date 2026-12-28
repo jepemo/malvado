@@ -391,8 +391,9 @@ function set_assets_dir(path) end
 function get_assets_dir() end
 
 ---@param path string
+---@param options? MvLoadImageOptions
 ---@return MvImage image
-function load_image(path) end
+function load_image(path, options) end
 
 ---@param path string Asset path to a PNG.
 ---@param source MvPalette Original colors used by the PNG.
@@ -403,6 +404,84 @@ function load_indexed_image(path, source) end
 ---@return integer width
 ---@return integer height
 function image_size(image) end
+
+---Create a mutable image. Requires an open window.
+---@param width integer Width in 1..8192.
+---@param height integer Height in 1..8192.
+---@param color? MvColor Initial color. Default: TRANSPARENT.
+---@return MvImage image
+function image_create(width, height, color) end
+
+---Copy an image to a new mutable image.
+---@param image MvImage
+---@return MvImage copy
+function image_clone(image) end
+
+---Copy a region to a new mutable image.
+---@param image MvImage
+---@param region MvImageSource
+---@return MvImage copy
+function image_crop(image, region) end
+
+---Check if the pixels of an image can change.
+---@param image MvImage
+---@return boolean
+function image_is_mutable(image) end
+
+---Read one pixel of a mutable image. Coordinates start at zero.
+---@param image MvImage
+---@param x integer
+---@param y integer
+---@return MvColorRGBA color
+function image_get_pixel(image, x, y) end
+
+---Replace one pixel of a mutable image. Coordinates start at zero.
+---@param image MvImage
+---@param x integer
+---@param y integer
+---@param color MvColor
+function image_set_pixel(image, x, y, color) end
+
+---Replace all pixels of a mutable image.
+---@param image MvImage
+---@param color? MvColor Default: TRANSPARENT.
+function image_clear(image, color) end
+
+---Replace the pixels of a region, including alpha.
+---@param image MvImage
+---@param color MvColor
+---@param region MvImageSource
+function image_fill(image, color, region) end
+
+---Read packed RGBA bytes, one row after another from the top.
+---@param image MvImage
+---@param region? MvImageSource Default: the whole image.
+---@return string pixels
+function image_get_pixels(image, region) end
+
+---Replace packed RGBA bytes. The string must have width * height * 4 bytes.
+---@param image MvImage
+---@param pixels string
+---@param region? MvImageSource Default: the whole image.
+function image_set_pixels(image, pixels, region) end
+
+---Copy pixels to a mutable image. Pixels outside the destination are skipped.
+---@param destination MvImage
+---@param source MvImage
+---@param options? MvImageBlitOptions
+function image_blit(destination, source, options) end
+
+---Return the image as encoded bytes. This function does not write files.
+---@param image MvImage
+---@param format "png"
+---@return string bytes
+function image_encode(image, format) end
+
+---Write the image to a PNG file. Relative paths use the current working directory.
+---@param image MvImage
+---@param path string Path that ends in .png.
+---@return true
+function image_save(image, path) end
 
 ---Queue an image draw until the process next activates.
 ---Must be called inside a process.

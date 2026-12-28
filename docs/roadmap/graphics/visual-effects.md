@@ -125,7 +125,9 @@ updates must not compile another shader unnecessarily.
 - **Sketch/direction:** provisional `camera.effects = {fx.pixelate(320, 180),
   fx.vignette(0.3), fx.scanlines(0.2)}`. C needs explicit target ownership and
   pass APIs; Lua should present a small camera option; Rust typed handles.
-- **Dependencies:** #32 GPU canvas precedent and #34 virtual resolution. Build
+- **Dependencies:** a GPU canvas, which does not exist yet, and #34 virtual
+  resolution. The delivered [mutable images](../../api/images.md#mutable-images)
+  keep their pixels on the CPU and are not render targets. Build
   target/resolution infrastructure before effect consumers; settle startup and
   resize behavior first.
 - **Scope/exclusions:** one bounded camera output experiment, not arbitrary

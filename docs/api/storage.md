@@ -57,6 +57,15 @@ if scores ~= nil then print(scores) end
 storage_delete("profile/highscores.txt")
 ```
 
+To store a drawing, encode the image first. `image_encode` returns PNG bytes and
+does not write a file. `image_save` is different. It writes to a normal file
+system path and does not use this storage. See
+[mutable images](images.md#save-or-encode-an-image).
+
+```lua
+storage_write("drawing.png", image_encode(canvas, "png"))
+```
+
 ## Rust
 
 `Game::storage()` and `ProcessContext::storage()` return optional borrowed views of context-owned storage. `StorageOptions` configures an explicit `app_id` and optional absolute directory. Use `Game::with_options` for a headless context or `Game::windowed_with_options` to set storage before opening the managed window. `Game::windowed` remains the default-options wrapper. `Storage::new` creates an owned standalone service. `read` returns `Ok(None)` when missing and `Ok(Some(bytes))` otherwise. Other failures use `StorageError`. Values and list results are Rust-owned; dropping a standalone service closes it, while a context view does not own its service. A retained context view checks the game context on each operation and returns `StorageError::Closed` after shutdown.

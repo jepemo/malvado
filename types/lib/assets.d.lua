@@ -12,15 +12,56 @@
 ---@class MvLoadAssetPivotOptions
 ---@field pivot "center"|"top-left" Pivot position: "center" or "top-left".
 
+---Options for `load_image`.
+---@class MvLoadImageOptions
+---@field mutable boolean? Load an independent image with pixels that can change. Default false.
+
+---Options for `image_blit`.
+---@class MvImageBlitOptions
+---@field x integer? Destination position of the source's left edge. Default 0.
+---@field y integer? Destination position of the source's top edge. Default 0.
+---@field source MvImageSource? Source region. Default: the whole source image.
+---@field blend "alpha"|"replace"? "alpha" draws over the destination. "replace" copies all channels. Default "alpha".
+
 ---Options for `load_asset`.
 ---@class MvLoadAssetOptions
 ---@field format "png"|"fpg"|"atlas"|"aseprite"|"fpg-manifest"? Force an asset format. Default: detected from the file.
 ---@field transparent_zero boolean? Treat palette index 0 as transparent (FPG only). Default true.
 ---@field pivot "center"|"top-left"? Pivot for PNG images. Default: keep the loaded pivot.
+---@field mutable boolean? Load an independent image with pixels that can change (PNG only). Default false.
 
----Image loaded with `load_image`, `load_indexed_image` or `load_asset`.
+---Image created with `image_create`, or loaded with `load_image`, `load_indexed_image` or `load_asset`.
 ---@class MvImage
 ---@field size fun(self: MvImage):integer, integer
+---@field clone fun(self: MvImage): MvImage
+---@field crop fun(self: MvImage, region: MvImageSource): MvImage
+---@field is_mutable fun(self: MvImage): boolean
+---@field get_pixel fun(self: MvImage, x: integer, y: integer): MvColorRGBA
+---@field set_pixel fun(self: MvImage, x: integer, y: integer, color: MvColor)
+---@field clear fun(self: MvImage, color?: MvColor)
+---@field fill fun(self: MvImage, color: MvColor, region: MvImageSource)
+---@field get_pixels fun(self: MvImage, region?: MvImageSource): string
+---@field set_pixels fun(self: MvImage, pixels: string, region?: MvImageSource)
+---@field blit fun(self: MvImage, source: MvImage, options?: MvImageBlitOptions)
+---@field encode fun(self: MvImage, format: "png"): string
+---@field save fun(self: MvImage, path: string): true
+
+---@class MvImageNamespace
+---@field load fun(path: string, options?: MvLoadImageOptions): MvImage
+---@field size fun(image: MvImage): integer, integer
+---@field create fun(width: integer, height: integer, color?: MvColor): MvImage
+---@field clone fun(image: MvImage): MvImage
+---@field crop fun(image: MvImage, region: MvImageSource): MvImage
+---@field is_mutable fun(image: MvImage): boolean
+---@field get_pixel fun(image: MvImage, x: integer, y: integer): MvColorRGBA
+---@field set_pixel fun(image: MvImage, x: integer, y: integer, color: MvColor)
+---@field clear fun(image: MvImage, color?: MvColor)
+---@field fill fun(image: MvImage, color: MvColor, region: MvImageSource)
+---@field get_pixels fun(image: MvImage, region?: MvImageSource): string
+---@field set_pixels fun(image: MvImage, pixels: string, region?: MvImageSource)
+---@field blit fun(destination: MvImage, source: MvImage, options?: MvImageBlitOptions)
+---@field encode fun(image: MvImage, format: "png"): string
+---@field save fun(image: MvImage, path: string): true
 
 ---Sprite atlas loaded with `load_asset`, `parse_atlas` or `parse_aseprite`.
 ---@class MvAtlas

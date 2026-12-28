@@ -140,6 +140,21 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.graphics.animation_elapsed` | Inspect process playback time * | [animations](animations.md) |
 | `mv.graphics.animation_finished` | Check completion of a non-looping process animation * | [animations](animations.md) |
 | `mv.graphics.graph` | Select a static library graphic by ID or atlas sprite name * | [images](images.md#select-a-static-graphic) |
+| `mv.image.load` | Load a PNG image | [images](images.md) |
+| `mv.image.size` | Read an image size | [images](images.md) |
+| `mv.image.create` | Create a mutable image | [images](images.md#mutable-images) |
+| `mv.image.clone` | Copy an image to a new mutable image | [images](images.md#mutable-images) |
+| `mv.image.crop` | Copy a region to a new mutable image | [images](images.md#mutable-images) |
+| `mv.image.is_mutable` | Check if an image is mutable | [images](images.md#mutable-images) |
+| `mv.image.get_pixel` | Read one pixel | [images](images.md#mutable-images) |
+| `mv.image.set_pixel` | Replace one pixel | [images](images.md#mutable-images) |
+| `mv.image.clear` | Replace all pixels | [images](images.md#mutable-images) |
+| `mv.image.fill` | Replace the pixels of a region | [images](images.md#mutable-images) |
+| `mv.image.get_pixels` | Read RGBA bytes | [images](images.md#mutable-images) |
+| `mv.image.set_pixels` | Replace RGBA bytes | [images](images.md#mutable-images) |
+| `mv.image.blit` | Copy pixels between images | [images](images.md#mutable-images) |
+| `mv.image.encode` | Return the image as PNG bytes | [images](images.md#mutable-images) |
+| `mv.image.save` | Write the image to a PNG file | [images](images.md#mutable-images) |
 | `mv.window.set_mode` | Change the live window mode | [window modes](window-modes.md) |
 | `mv.window.mode` | Read the live window mode | [window modes](window-modes.md) |
 | `mv.window.set_title` | Set the live window title | [window modes](window-modes.md) |

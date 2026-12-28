@@ -20,6 +20,7 @@
 #undef NDEBUG
 #endif
 #include "malvado/storage.h"
+#include "storage_internal.h"
 #include <assert.h>
 #include <dirent.h>
 #include <errno.h>
@@ -118,6 +119,31 @@ static unsigned check_temporaries(const char *root, int remove)
     return seen;
 }
 
+static void check_export_faults(const char *root)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/export.png", root);
+    fail_strdup = 1;
+    assert(malvado_write_file_atomic(path, "old", 3) == MV_STORAGE_OUT_OF_MEMORY);
+    fail_strdup = 0;
+    assert(access(path, F_OK) == -1);
+    fault = SHORT;
+    assert(malvado_write_file_atomic(path, "old", 3) == MV_STORAGE_OK);
+    for (enum Fault mode = FULL; mode <= DIRECTORY_SYNC; ++mode) {
+        fault = mode;
+        assert(malvado_write_file_atomic(path, "new", 3) ==
+            (mode == DIRECTORY_SYNC ? MV_STORAGE_POST_COMMIT : MV_STORAGE_IO));
+        fault = NONE;
+        char bytes[4];
+        FILE *file = fopen(path, "rb");
+        assert(file && fread(bytes, 1, sizeof(bytes), file) == 3);
+        fclose(file);
+        assert(!memcmp(bytes, mode == DIRECTORY_SYNC ? "new" : "old", 3));
+        assert(check_temporaries(root, 0) == 0);
+    }
+    assert(unlink(path) == 0);
+}
+
 int main(void)
 {
 #if defined(__ANDROID__)
@@ -132,6 +158,7 @@ int main(void)
     char tmp[] = "/tmp/mv-storage-fault-XXXXXX";
 #endif
     assert(mkdtemp(tmp));
+    check_export_faults(tmp);
     MvStorageConfig config = {"test.faults", tmp, NULL};
     MvStorage *storage = NULL;
     assert(mv_storage_create(&config, &storage) == MV_STORAGE_OK);

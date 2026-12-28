@@ -540,6 +540,77 @@ write_fail:
 }
 
 static MvStorageStatus
+check_export_target(const WCHAR *path)
+{
+    HANDLE old = CreateFileW(path, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (old == INVALID_HANDLE_VALUE) {
+        MvStorageStatus status = win_error(GetLastError());
+        return status == MV_STORAGE_MISSING ? MV_STORAGE_OK : status;
+    }
+    MvStorageStatus status = verify_handle(old, 0, 1);
+    CloseHandle(old);
+    return status;
+}
+
+static MvStorageStatus
+write_new_file(const WCHAR *path, const void *bytes, size_t length)
+{
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return win_error(GetLastError());
+    MvStorageStatus status = MV_STORAGE_OK;
+    size_t offset = 0;
+    while (status == MV_STORAGE_OK && offset < length) {
+        DWORD written = 0, request = (DWORD)((length - offset) > MAXDWORD ? MAXDWORD : length - offset);
+        if (!WriteFile(file, (const uint8_t *)bytes + offset, request, &written, NULL)) status = win_error(GetLastError());
+        else if (!written) status = MV_STORAGE_IO;
+        offset += written;
+    }
+    if (status == MV_STORAGE_OK && !FlushFileBuffers(file)) status = win_error(GetLastError());
+    if (!CloseHandle(file) && status == MV_STORAGE_OK) status = win_error(GetLastError());
+    if (status != MV_STORAGE_OK) DeleteFileW(path);
+    return status;
+}
+
+MvStorageStatus
+malvado_write_file_atomic(const char *path, const void *bytes, size_t length)
+{
+    if (!path || !*path || (!bytes && length)) return MV_STORAGE_INVALID_ARGUMENT;
+    if (!mv_storage_utf8_valid((const unsigned char *)path)) return MV_STORAGE_INVALID_PATH;
+    WCHAR *target = utf8_to_wide(path);
+    if (!target) return MV_STORAGE_OUT_OF_MEMORY;
+    size_t leaf = target[0] && target[1] == L':' ? 2 : 0;
+    for (size_t i = leaf; target[i]; ++i)
+        if (target[i] == L'\\' || target[i] == L'/') leaf = i + 1;
+    /* A later colon names an NTFS stream, not a file. */
+    if (!target[leaf] || wcschr(target + leaf, L':')) { free(target); return MV_STORAGE_INVALID_PATH; }
+    uint8_t random[12];
+    if (!malvado_random_bytes(random, sizeof(random))) { free(target); return MV_STORAGE_IO; }
+    WCHAR *temp = malloc((leaf + 32) * sizeof(*temp));
+    if (!temp) { free(target); return MV_STORAGE_OUT_OF_MEMORY; }
+    static const WCHAR hex[] = L"0123456789abcdef";
+    memcpy(temp, target, leaf * sizeof(*temp));
+    memcpy(temp + leaf, L".mvtmp-", 7 * sizeof(*temp));
+    for (size_t i = 0; i < sizeof(random); ++i) {
+        temp[leaf + 7 + 2 * i] = hex[random[i] >> 4];
+        temp[leaf + 8 + 2 * i] = hex[random[i] & 15];
+    }
+    temp[leaf + 31] = 0;
+    MvStorageStatus status = write_new_file(temp, bytes, length);
+    if (status == MV_STORAGE_OK) {
+        status = check_export_target(target);
+        if (status == MV_STORAGE_OK &&
+            !MoveFileExW(temp, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            status = win_error(GetLastError());
+        if (status != MV_STORAGE_OK) DeleteFileW(temp);
+    }
+    free(temp);
+    free(target);
+    return status;
+}
+
+static MvStorageStatus
 open_path(MvStorage *storage, const char *path, ACCESS_MASK access, HANDLE *handle)
 {
     HANDLE parent; WCHAR *leaf;
