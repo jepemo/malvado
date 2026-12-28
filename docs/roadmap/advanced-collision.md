@@ -79,8 +79,8 @@ Use CPU pixels in headless builds, no per-query GPU readback. Select a source
 region before mapping trim and pivot to local coordinates, once. For atlas,
 FPG and animation assets, prototype a separate mask per frame with explicit
 frame selection. Do not implicitly change masks with tint, visual alpha,
-effects, or blend rules. Coordinate with [#32](https://github.com/jepemo/malvado/issues/32)
-and the [visual effects proposal](graphics/visual-effects.md).
+effects, or blend rules. Decide if a mask follows edits of a
+[mutable image](../api/images.md#mutable-images). Coordinate with the [visual effects proposal](graphics/visual-effects.md).
 
 Prototype point containment with half-open pixel cells and translation-only
 mask/mask overlap. Shape/mask overlap needs an explicit rule for positive area

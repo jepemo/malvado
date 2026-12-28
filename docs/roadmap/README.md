@@ -81,7 +81,8 @@ renamed to [E1: live inspection and built-in property editing](tools/live-editin
 | #36 | API candidates, physics, spatial attachments |
 | #35 | API candidates, graphics modes, live editing, visual effects |
 | #31 | Delivered C/Lua/Rust gameplay math and movement docs; see [reference](../api/gameplay-math.md), [compatibility review](../api/compatibility.md#historical-gameplay-utility-review), and [candidate catalog](research/api-candidates.md). No release is assigned by this docs milestone. |
-| #32–33 | API candidates and relevant domain topics; exact topic coordination remains pending |
+| #32 | CPU images that C, Lua and Rust games can edit and save, documented in [mutable images](../api/images.md#mutable-images). Image decoding in Lua and GPU canvases remain candidates in the [catalog](research/api-candidates.md). |
+| #33 | API candidates and relevant domain topics; exact topic coordination remains pending |
 | #34 | Bounded desktop window-mode first block documented in [window modes](../api/window-modes.md); remaining startup options and resize/display behavior remain pending. No release assignment and issue remains open. |
 | #143 | Managed project identity documented in the [manifest reference](../development/project-manifest.md), language guides, and project tools roadmap. |
 

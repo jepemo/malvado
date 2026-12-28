@@ -189,6 +189,16 @@ const _: () = {
         offset_of!(MvGameResolution, scale_mode),
         MV_SCALE_INTEGER as usize,
         MV_SCALE_FIT as usize,
+        size_of::<MvImageBlit>(),
+        align_of::<MvImageBlit>(),
+        offset_of!(MvImageBlit, x),
+        offset_of!(MvImageBlit, y),
+        offset_of!(MvImageBlit, source),
+        offset_of!(MvImageBlit, mode),
+        MV_IMAGE_BLIT_ALPHA as usize,
+        MV_IMAGE_BLIT_REPLACE as usize,
+        MV_IMAGE_FORMAT_PNG as usize,
+        size_of::<MvImageFormat>(),
     ];
     assert!(native.len() == rust.len(), "graphics ABI count mismatch");
     let mut i = 0;
@@ -313,6 +323,19 @@ pub struct MvImageTransform {
     pub scale: f32,
     pub rotation: f32,
 }
+pub type MvImageBlitMode = c_int;
+pub const MV_IMAGE_BLIT_ALPHA: MvImageBlitMode = 0;
+pub const MV_IMAGE_BLIT_REPLACE: MvImageBlitMode = 1;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MvImageBlit {
+    pub x: c_int,
+    pub y: c_int,
+    pub source: MvImageRegion,
+    pub mode: MvImageBlitMode,
+}
+pub type MvImageFormat = c_int;
+pub const MV_IMAGE_FORMAT_PNG: MvImageFormat = 0;
 unsafe extern "C" {
     pub fn mv_image_load(path: *const c_char) -> *mut MvImage;
     pub fn mv_image_from_png(data: *const u8, length: usize) -> *mut MvImage;
@@ -330,6 +353,62 @@ unsafe extern "C" {
         pixels: *const u8,
         length: usize,
     ) -> *mut MvImage;
+    pub fn mv_image_create(
+        width: c_int,
+        height: c_int,
+        color: MvColor,
+        out: *mut *mut MvImage,
+    ) -> c_int;
+    pub fn mv_image_mutable_from_png(
+        data: *const u8,
+        length: usize,
+        out: *mut *mut MvImage,
+    ) -> c_int;
+    pub fn mv_image_clone(image: *const MvImage, out: *mut *mut MvImage) -> c_int;
+    pub fn mv_image_crop(
+        image: *const MvImage,
+        region: MvImageRegion,
+        out: *mut *mut MvImage,
+    ) -> c_int;
+    pub fn mv_image_is_mutable(image: *const MvImage) -> c_int;
+    pub fn mv_image_get_pixel(
+        image: *const MvImage,
+        x: c_int,
+        y: c_int,
+        color: *mut MvColor,
+    ) -> c_int;
+    pub fn mv_image_set_pixel(image: *mut MvImage, x: c_int, y: c_int, color: MvColor) -> c_int;
+    pub fn mv_image_clear(image: *mut MvImage, color: MvColor) -> c_int;
+    pub fn mv_image_fill(image: *mut MvImage, region: MvImageRegion, color: MvColor) -> c_int;
+    pub fn mv_image_get_pixels(
+        image: *const MvImage,
+        region: MvImageRegion,
+        out: *mut u8,
+        capacity: usize,
+    ) -> c_int;
+    pub fn mv_image_set_pixels(
+        image: *mut MvImage,
+        region: MvImageRegion,
+        pixels: *const u8,
+        length: usize,
+    ) -> c_int;
+    pub fn mv_image_blit(
+        destination: *mut MvImage,
+        source: *const MvImage,
+        options: *const MvImageBlit,
+    ) -> c_int;
+    pub fn mv_image_encode(
+        image: *const MvImage,
+        format: MvImageFormat,
+        bytes: *mut *mut u8,
+        length: *mut usize,
+    ) -> c_int;
+    pub fn mv_image_bytes_free(bytes: *mut u8) -> ();
+    pub fn mv_image_save(
+        image: *const MvImage,
+        path: *const c_char,
+        diagnostic: *mut *const c_char,
+    ) -> c_int;
     pub fn mv_image_retain(image: *mut MvImage) -> c_int;
     pub fn mv_image_destroy(image: *mut MvImage) -> ();
     pub fn mv_image_width(image: *const MvImage) -> c_int;

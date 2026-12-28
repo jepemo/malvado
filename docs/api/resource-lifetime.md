@@ -31,6 +31,7 @@ its native handle and drops it automatically. In C, release it with
 | Family | Acquisition and assignment | Retention and release |
 | --- | --- | --- |
 | Image | Load a PNG with a window. A Lua image wrapper can be shared by assignment. | A queued image draw retains the image until the draw is replaced or removed. The owner and Lua wrapper references are separate. |
+| Mutable image | Create, clone, crop or load it with a window. Assignment shares its pixels. `image_clone` makes separate pixels. | A queued draw or process graph retains the image and shows later edits at its next draw. It is never in the PNG texture cache. |
 | Atlas | Parse metadata for an image. A Lua atlas keeps the image used to create it. The C atlas parser owns metadata only; its caller owns the image. | Pending sprite draws retain what they need to draw. Release the atlas metadata and image references separately. |
 | Font | `font` uses the default font; `load_font` loads a custom font with a window. Lua font tables can be shared. | A text object or pending text draw keeps its font alive. A custom font is destroyed after its owner, wrappers, and pending work release it. |
 | Text | `write` creates persistent text and stores its font. `change_text` assigns the replacement font without changing the font's owner. | The creating process owns the text, or the game context owns it outside a process. `delete_text` explicitly removes it and releases its font reference. Owner cleanup removes remaining text once. |

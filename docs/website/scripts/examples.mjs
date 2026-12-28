@@ -36,6 +36,9 @@ const examples = {
   ].map((name) => [`dodge-${name}`, { directory: 'examples/dodge/', source: name + '.lua' }])),
   ...Object.fromEntries(recipeNames.map((name) =>
     [`recipe-${name}`, { directory: 'examples/gameplay-recipes/', source: name + '.lua' }])),
+  'pixel-editor': { directory: 'examples/pixel-editor/', source: 'main.lua' },
+  'pixel-editor-c': { directory: 'examples/pixel-editor/', source: 'c/main.c' },
+  'pixel-editor-rust': { directory: 'bindings/rust/malvado/examples/', source: 'pixel-editor.rs' },
   'two-workers-c': { directory: 'examples/features/processes/', source: 'c/main.c' },
   'two-workers-rust': { directory: 'examples/features/processes/', source: 'rust/main.rs' },
   'two-workers': { directory: 'examples/features/processes/', source: 'lua/main.lua' },

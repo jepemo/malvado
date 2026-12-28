@@ -210,6 +210,38 @@ MvImage *mv_image_from_rgba(int width, int height, const uint8_t *pixels, size_t
     (void)width; (void)height; (void)pixels; (void)length;
     return NULL;
 }
+MvResult mv_image_create(int width, int height, MvColor color, MvImage **out)
+{ (void)width; (void)height; (void)color; (void)out; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_mutable_from_png(const uint8_t *data, size_t length, MvImage **out)
+{ (void)data; (void)length; (void)out; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_clone(const MvImage *image, MvImage **out)
+{ (void)image; (void)out; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_crop(const MvImage *image, MvImageRegion region, MvImage **out)
+{ (void)image; (void)region; (void)out; return MV_INVALID_ARGUMENT; }
+int mv_image_is_mutable(const MvImage *image) { (void)image; return 0; }
+MvResult mv_image_get_pixel(const MvImage *image, int x, int y, MvColor *color)
+{ (void)image; (void)x; (void)y; (void)color; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_set_pixel(MvImage *image, int x, int y, MvColor color)
+{ (void)image; (void)x; (void)y; (void)color; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_clear(MvImage *image, MvColor color)
+{ (void)image; (void)color; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_fill(MvImage *image, MvImageRegion region, MvColor color)
+{ (void)image; (void)region; (void)color; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_get_pixels(const MvImage *image, MvImageRegion region, uint8_t *out, size_t capacity)
+{ (void)image; (void)region; (void)out; (void)capacity; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_set_pixels(MvImage *image, MvImageRegion region, const uint8_t *pixels, size_t length)
+{ (void)image; (void)region; (void)pixels; (void)length; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_blit(MvImage *destination, const MvImage *source, const MvImageBlit *options)
+{ (void)destination; (void)source; (void)options; return MV_INVALID_ARGUMENT; }
+MvResult mv_image_encode(const MvImage *image, MvImageFormat format, uint8_t **bytes, size_t *length)
+{ (void)image; (void)format; (void)bytes; (void)length; return MV_INVALID_ARGUMENT; }
+void mv_image_bytes_free(uint8_t *bytes) { (void)bytes; }
+MvResult mv_image_save(const MvImage *image, const char *path, const char **diagnostic)
+{
+    (void)image; (void)path;
+    if (diagnostic) *diagnostic = "saving an image needs a graphics window";
+    return MV_INVALID_ARGUMENT;
+}
 int mv_image_retain(MvImage *image) { (void)image; return 0; }
 void mv_image_destroy(MvImage *image) { (void)image; }
 int mv_image_width(const MvImage *image) { (void)image; return 0; }

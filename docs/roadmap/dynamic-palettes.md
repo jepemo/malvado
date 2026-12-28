@@ -36,6 +36,10 @@ colors for team variants, extract a compact palette for a small art tool, or
 quantize a screenshot for a constrained target. Colorize can provide a simple
 single-color treatment for monochrome artwork.
 
+**Available base.** [Mutable images](../api/images.md#mutable-images) deliver
+image creation, copies, pixel access and one upload for each group of edits.
+The color operations below are still proposals.
+
 **Provisional API sketches:** C `mv_image_replace_color`,
 `mv_image_remap_colors`, `mv_image_extract_palette`,
 `mv_image_quantize`, `mv_image_colorize`; Lua `image_replace_color(image, ...)`,

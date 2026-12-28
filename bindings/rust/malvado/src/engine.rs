@@ -175,6 +175,62 @@ impl Runtime {
     pub(crate) fn live(&self) -> Result<*mut sys::MvContext, Error> {
         self.native.get().map(NonNull::as_ptr).ok_or(Error::Closed)
     }
+    pub(crate) fn asset_read(&self, path: &Path) -> Result<Vec<u8>, Error> {
+        struct NativeBytes(*mut c_char);
+        impl Drop for NativeBytes {
+            fn drop(&mut self) {
+                // SAFETY: this pointer is returned by mv_asset_read and is freed once.
+                unsafe { sys::mv_asset_bytes_free(self.0) }
+            }
+        }
+
+        let path = native_path(path)?;
+        let mut bytes = ptr::null_mut();
+        let mut length = 0;
+        // SAFETY: the Game-owned context is live on its owner thread; both
+        // outputs are initialized and native writes them only on success.
+        result(unsafe {
+            sys::mv_asset_read(self.live()?, path.as_ptr(), &mut bytes, &mut length)
+        })?;
+        let bytes = NativeBytes(bytes);
+        if bytes.0.is_null() {
+            return Err(Error::UnexpectedNative(sys::MV_IO_ERROR));
+        }
+        let mut owned = Vec::new();
+        owned
+            .try_reserve_exact(length)
+            .map_err(|_| Error::OutOfMemory)?;
+        // SAFETY: native allocated at least length readable bytes, including
+        // for an empty file; the guard keeps that allocation alive while copying.
+        let native = unsafe { std::slice::from_raw_parts(bytes.0.cast::<u8>(), length) };
+        owned.extend_from_slice(native);
+        Ok(owned)
+    }
+    pub(crate) fn resolve_asset_path(&self, path: &Path) -> Result<PathBuf, Error> {
+        let path = native_path(path)?;
+        let ctx = self.live()?;
+        let mut size = 0;
+        // SAFETY: valid C string and initialized size output.
+        result(unsafe {
+            sys::mv_resolve_asset_path(ctx, path.as_ptr(), ptr::null_mut(), 0, &mut size)
+        })?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(size)
+            .map_err(|_| Error::OutOfMemory)?;
+        bytes.resize(size, 0u8);
+        // SAFETY: output owns size writable bytes and does not overlap inputs.
+        result(unsafe {
+            sys::mv_resolve_asset_path(
+                ctx,
+                path.as_ptr(),
+                bytes.as_mut_ptr().cast::<c_char>(),
+                size,
+                ptr::null_mut(),
+            )
+        })?;
+        path_from_bytes(&bytes[..size - 1])
+    }
 }
 
 /// Primary game owner over the native scheduler. Dropping it cancels all
@@ -206,35 +262,7 @@ impl Game {
     /// [`Error::NotFound`], an oversized file returns [`Error::Overflow`], and
     /// other file-system failures return [`Error::Io`].
     pub fn asset_read(&self, path: impl AsRef<Path>) -> Result<Vec<u8>, Error> {
-        struct NativeBytes(*mut c_char);
-        impl Drop for NativeBytes {
-            fn drop(&mut self) {
-                // SAFETY: this pointer is returned by mv_asset_read and is freed once.
-                unsafe { sys::mv_asset_bytes_free(self.0) }
-            }
-        }
-
-        let path = native_path(path.as_ref())?;
-        let mut bytes = ptr::null_mut();
-        let mut length = 0;
-        // SAFETY: the Game-owned context is live on its owner thread; both
-        // outputs are initialized and native writes them only on success.
-        result(unsafe {
-            sys::mv_asset_read(self.runtime.live()?, path.as_ptr(), &mut bytes, &mut length)
-        })?;
-        let bytes = NativeBytes(bytes);
-        if bytes.0.is_null() {
-            return Err(Error::UnexpectedNative(sys::MV_IO_ERROR));
-        }
-        let mut owned = Vec::new();
-        owned
-            .try_reserve_exact(length)
-            .map_err(|_| Error::OutOfMemory)?;
-        // SAFETY: native allocated at least length readable bytes, including
-        // for an empty file; the guard keeps that allocation alive while copying.
-        let native = unsafe { std::slice::from_raw_parts(bytes.0.cast::<u8>(), length) };
-        owned.extend_from_slice(native);
-        Ok(owned)
+        self.runtime.asset_read(path.as_ref())
     }
 
     /// Return a fresh owned copy of this game's immutable project identity.
@@ -501,29 +529,7 @@ impl Game {
 
     /// Resolve a top-level resource path once. Absolute paths pass through.
     pub fn resolve_asset_path(&self, path: impl AsRef<Path>) -> Result<PathBuf, Error> {
-        let path = native_path(path.as_ref())?;
-        let ctx = self.runtime.live()?;
-        let mut size = 0;
-        // SAFETY: valid C string and initialized size output.
-        result(unsafe {
-            sys::mv_resolve_asset_path(ctx, path.as_ptr(), ptr::null_mut(), 0, &mut size)
-        })?;
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(size)
-            .map_err(|_| Error::OutOfMemory)?;
-        bytes.resize(size, 0u8);
-        // SAFETY: output owns size writable bytes and does not overlap inputs.
-        result(unsafe {
-            sys::mv_resolve_asset_path(
-                ctx,
-                path.as_ptr(),
-                bytes.as_mut_ptr().cast::<c_char>(),
-                size,
-                ptr::null_mut(),
-            )
-        })?;
-        path_from_bytes(&bytes[..size - 1])
+        self.runtime.resolve_asset_path(path.as_ref())
     }
 
     /// Set the cadence inherited by subsequent root and child spawns.
@@ -1412,6 +1418,17 @@ impl ProcessContext {
     }
     pub fn resource<T: 'static>(&self, value: T) -> Result<Resource<T>, Error> {
         Resource::create(&self.current.inner.runtime, Some(&self.current), value)
+    }
+
+    /// Share the window of a game made with [`Game::windowed`]. Use it to create
+    /// images inside a process. A frame guard from this window makes the managed
+    /// runner fail with [`Error::Busy`] if you keep it across `frame().await`.
+    /// The window stays open after `run` while you keep it or one of its images.
+    #[cfg(feature = "graphics")]
+    pub fn window(&self) -> Result<Rc<crate::window::Window>, Error> {
+        self.current.inner.runtime.live()?;
+        self.managed_window()
+            .ok_or(Error::Platform("no managed window"))
     }
 
     #[cfg(feature = "graphics")]

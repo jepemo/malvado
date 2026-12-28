@@ -25,4 +25,10 @@ MvStorageStatus mv_storage_validate_path(const char *path);
 /* Apply a lower byte limit without changing storage path or ownership rules. */
 MvStorageStatus malvado_storage_read_bounded(MvStorage *storage, const char *path,
     size_t max_bytes, uint8_t **bytes, size_t *length);
+/* Replace one file at a normal path. Storage path and size rules do not apply.
+ * A relative path uses the current directory. The folder must exist. A target
+ * that is a folder, a link, or a file with more than one hard link returns
+ * MV_STORAGE_WRONG_KIND. MV_STORAGE_POST_COMMIT means the new file is in place
+ * but the folder sync failed. Other failures keep the old file. */
+MvStorageStatus malvado_write_file_atomic(const char *path, const void *bytes, size_t length);
 #endif

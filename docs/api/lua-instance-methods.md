@@ -47,6 +47,18 @@ animation descriptors require asset support.
 | `world:collision(process, options?)` | `world_collision(world, process, options?)` |
 | `world:move(process, dx, dy)` | `world_move(world, process, dx, dy)` |
 | `image:size()` | `image_size(image)` |
+| `image:clone()` | `image_clone(image)` |
+| `image:crop(region)` | `image_crop(image, region)` |
+| `image:is_mutable()` | `image_is_mutable(image)` |
+| `image:get_pixel(x, y)` | `image_get_pixel(image, x, y)` |
+| `image:set_pixel(x, y, color)` | `image_set_pixel(image, x, y, color)` |
+| `image:clear(color?)` | `image_clear(image, color?)` |
+| `image:fill(color, region)` | `image_fill(image, color, region)` |
+| `image:get_pixels(region?)` | `image_get_pixels(image, region?)` |
+| `image:set_pixels(pixels, region?)` | `image_set_pixels(image, pixels, region?)` |
+| `image:blit(source, options?)` | `image_blit(image, source, options?)` |
+| `image:encode(format)` | `image_encode(image, format)` |
+| `image:save(path)` | `image_save(image, path)` |
 | `animation:sample(elapsed_ms)` | `animation_sample(animation, elapsed_ms)` |
 
 See [cameras](cameras.md), [static worlds](collision.md), [images](images.md),

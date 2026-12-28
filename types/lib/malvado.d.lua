@@ -301,6 +301,7 @@
 ---@field palette_rotate fun(palette: MvPalette, options: MvPaletteRotateOptions)
 ---@field color MvColorNamespace
 ---@field palette MvPaletteNamespace
+---@field image MvImageNamespace
 local malvado = {}
 
 ---@param r integer
@@ -839,8 +840,9 @@ function malvado.get_assets_dir() end
 
 ---Load a PNG image. Requires an open window.
 ---@param path string
+---@param options? MvLoadImageOptions
 ---@return MvImage image
-function malvado.load_image(path) end
+function malvado.load_image(path, options) end
 
 ---Load a PNG as an indexed image using the supplied source palette. Requires an open window.
 ---@param path string Asset path to a PNG.
@@ -853,6 +855,84 @@ function malvado.load_indexed_image(path, source) end
 ---@return integer width
 ---@return integer height
 function malvado.image_size(image) end
+
+---Create a mutable image. Requires an open window.
+---@param width integer Width in 1..8192.
+---@param height integer Height in 1..8192.
+---@param color? MvColor Initial color. Default: TRANSPARENT.
+---@return MvImage image
+function malvado.image_create(width, height, color) end
+
+---Copy an image to a new mutable image.
+---@param image MvImage
+---@return MvImage copy
+function malvado.image_clone(image) end
+
+---Copy a region to a new mutable image.
+---@param image MvImage
+---@param region MvImageSource
+---@return MvImage copy
+function malvado.image_crop(image, region) end
+
+---Check if the pixels of an image can change.
+---@param image MvImage
+---@return boolean
+function malvado.image_is_mutable(image) end
+
+---Read one pixel of a mutable image. Coordinates start at zero.
+---@param image MvImage
+---@param x integer
+---@param y integer
+---@return MvColorRGBA color
+function malvado.image_get_pixel(image, x, y) end
+
+---Replace one pixel of a mutable image. Coordinates start at zero.
+---@param image MvImage
+---@param x integer
+---@param y integer
+---@param color MvColor
+function malvado.image_set_pixel(image, x, y, color) end
+
+---Replace all pixels of a mutable image.
+---@param image MvImage
+---@param color? MvColor Default: TRANSPARENT.
+function malvado.image_clear(image, color) end
+
+---Replace the pixels of a region, including alpha.
+---@param image MvImage
+---@param color MvColor
+---@param region MvImageSource
+function malvado.image_fill(image, color, region) end
+
+---Read packed RGBA bytes, one row after another from the top.
+---@param image MvImage
+---@param region? MvImageSource Default: the whole image.
+---@return string pixels
+function malvado.image_get_pixels(image, region) end
+
+---Replace packed RGBA bytes. The string must have width * height * 4 bytes.
+---@param image MvImage
+---@param pixels string
+---@param region? MvImageSource Default: the whole image.
+function malvado.image_set_pixels(image, pixels, region) end
+
+---Copy pixels to a mutable image. Pixels outside the destination are skipped.
+---@param destination MvImage
+---@param source MvImage
+---@param options? MvImageBlitOptions
+function malvado.image_blit(destination, source, options) end
+
+---Return the image as encoded bytes. This function does not write files.
+---@param image MvImage
+---@param format "png"
+---@return string bytes
+function malvado.image_encode(image, format) end
+
+---Write the image to a PNG file. Relative paths use the current working directory.
+---@param image MvImage
+---@param path string Path that ends in .png.
+---@return true
+function malvado.image_save(image, path) end
 
 ---Queue an image draw until the process next activates.
 ---Must be called inside a process.

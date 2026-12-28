@@ -20,6 +20,7 @@
 #undef NDEBUG
 #endif
 #include "malvado/storage.h"
+#include "storage_internal.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -57,6 +58,69 @@ check_concurrent_replacement(MvStorage *storage, const MvStorageConfig *config)
     int status;
     assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(mv_storage_delete(storage, "race") == MV_STORAGE_OK);
+}
+
+static void
+check_file(const char *path, const char *expected)
+{
+    char bytes[16];
+    FILE *file = fopen(path, "rb");
+    assert(file);
+    assert(fread(bytes, 1, sizeof(bytes), file) == strlen(expected));
+    assert(!memcmp(bytes, expected, strlen(expected)));
+    assert(fclose(file) == 0);
+}
+
+static void
+check_file_export(const char *root)
+{
+    char old_directory[1024];
+    assert(getcwd(old_directory, sizeof(old_directory)));
+    assert(chdir(root) == 0);
+    mode_t old_mask = umask(027);
+    assert(malvado_write_file_atomic("out.png", "first", 5) == MV_STORAGE_OK);
+    umask(old_mask);
+    struct stat info;
+    assert(stat("out.png", &info) == 0 && (info.st_mode & 0777) == 0640);
+    check_file("out.png", "first");
+    assert(malvado_write_file_atomic("./out.png", "next", 4) == MV_STORAGE_OK);
+    check_file("out.png", "next");
+    char path[600];
+    assert(snprintf(path, sizeof(path), "%s/out.png", root) > 0);
+    assert(malvado_write_file_atomic(path, "absolute", 8) == MV_STORAGE_OK);
+    check_file("out.png", "absolute");
+
+    assert(malvado_write_file_atomic(NULL, "x", 1) == MV_STORAGE_INVALID_ARGUMENT);
+    assert(malvado_write_file_atomic("", "x", 1) == MV_STORAGE_INVALID_ARGUMENT);
+    assert(malvado_write_file_atomic("missing/out.png", "x", 1) == MV_STORAGE_MISSING);
+    assert(access("missing", F_OK) == -1);
+    assert(malvado_write_file_atomic("out.png/child", "x", 1) == MV_STORAGE_WRONG_KIND);
+    assert(mkdir("folder", 0700) == 0);
+    assert(malvado_write_file_atomic("folder", "x", 1) == MV_STORAGE_WRONG_KIND);
+    assert(malvado_write_file_atomic("folder/", "x", 1) == MV_STORAGE_INVALID_PATH);
+    assert(symlink("out.png", "link.png") == 0);
+    assert(malvado_write_file_atomic("link.png", "x", 1) == MV_STORAGE_WRONG_KIND);
+    assert(unlink("link.png") == 0);
+    /* A link in the folder part is normal. Only the target must not be a link. */
+    assert(symlink("folder", "folder-link") == 0);
+    assert(malvado_write_file_atomic("folder-link/in.png", "inside", 6) == MV_STORAGE_OK);
+    check_file("folder/in.png", "inside");
+    if (link("folder/in.png", "hard.png") == 0) {
+        assert(malvado_write_file_atomic("hard.png", "x", 1) == MV_STORAGE_WRONG_KIND);
+        check_file("folder/in.png", "inside");
+        assert(unlink("hard.png") == 0);
+    }
+    if (geteuid() != 0) {
+        assert(chmod("folder", 0500) == 0);
+        assert(malvado_write_file_atomic("folder/in.png", "x", 1) == MV_STORAGE_PERMISSION);
+        assert(chmod("folder", 0700) == 0);
+        check_file("folder/in.png", "inside");
+    }
+    /* These calls fail if an export left a temporary file. */
+    assert(unlink("folder/in.png") == 0 && rmdir("folder") == 0);
+    assert(unlink("folder-link") == 0 && unlink("out.png") == 0);
+    assert(chdir(old_directory) == 0);
+    assert(rmdir(root) == 0 && mkdir(root, 0700) == 0);
 }
 
 int
@@ -105,6 +169,11 @@ main(void)
     mv_storage_free(default_dir);
     mv_storage_destroy(default_store);
 #endif
+    char export_root[512];
+    assert(snprintf(export_root, sizeof(export_root), "%s/export", tmp) > 0);
+    assert(mkdir(export_root, 0700) == 0);
+    check_file_export(export_root);
+    assert(rmdir(export_root) == 0);
     char root[512];
     assert(snprintf(root, sizeof(root), "%s/deep/storage", tmp) > 0);
     MvStorageConfig config = { "test.storage", root, NULL };
