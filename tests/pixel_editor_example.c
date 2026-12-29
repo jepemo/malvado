@@ -31,6 +31,21 @@ static const Input script[] = {
 };
 static int tick = -1;
 static int saves;
+static int checked_ticks;
+
+static MvResult
+checked_process_tick(MvContext *ctx)
+{
+    MvResult result = mv_process_tick(ctx);
+    if (result == MV_OK) {
+        MvProcessRef ref;
+        size_t count;
+        TEST_CHECK(mv_process_ref_create(ctx, 1, &ref) == MV_OK);
+        TEST_CHECK(mv_process_draw_count(ctx, ref, &count) == MV_OK && count == 2);
+        ++checked_ticks;
+    }
+    return result;
+}
 
 static int
 script_position(int *x, int *y)
@@ -54,6 +69,7 @@ script_save(const MvImage *image, const char *path, const char **diagnostic)
 #define mv_window_escape_down() 0
 #define mv_input_tick() (check_saved(), ++tick)
 #define mv_image_save script_save
+#define mv_process_tick(ctx) checked_process_tick(ctx)
 #define main example_main
 static void check_saved(void);
 #include "../examples/pixel-editor/c/main.c"
@@ -94,5 +110,6 @@ main(void)
 {
     TEST_CHECK(example_main() == 0);
     TEST_CHECK(saves == 2 && tick == (int)(sizeof script / sizeof script[0]) - 1);
+    TEST_CHECK(checked_ticks >= 2);
     return 0;
 }
