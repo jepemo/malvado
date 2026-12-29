@@ -16,7 +16,7 @@ assessment, not a tested port. Rust needs a separate toolchain proof.
 
 | Current evidence | Consequence for the proposed port |
 | --- | --- |
-| `CMakeLists.txt` separates `malvado_core`, platform adapters and Lua; raylib is pinned to 5.5 and Lua to 5.4.8 | Cross-compile the same sources with Emscripten; preserve C-only builds without Lua or raylib. Review target flags, POSIX definitions, libraries and host-only install/tests rather than assuming a toolchain switch is sufficient. |
+| `CMakeLists.txt` separates `malvado_core`, platform adapters and Lua; raylib is pinned to 5.5 and Lua to 5.5.1 | Cross-compile the same sources with Emscripten; preserve C-only builds without Lua or raylib. Review target flags, POSIX definitions, libraries and host-only install/tests rather than assuming a toolchain switch is sufficient. |
 | `src/platform/raylib.c` implements backend operations and resource cleanup | Reuse raylib's web backend. Keep browser glue at the platform/runner boundary and GPU resources on the owner thread. |
 | `bindings/lua/runtime.c` resumes Lua coroutines through the shared process runtime, but `start` runs a blocking loop with stack-local timing state | Retain scheduler semantics; make frame hosting browser-driven and keep callback state alive through shutdown. Lua state and resources cannot be destroyed when native `main` returns. |
 | `src/core/clock.c` and `src/core/process.c` provide timing and scheduling | Reuse bounded stepping, signals, messages and cleanup. Browser animation callbacks drive frames; they do not schedule game processes independently. |
@@ -54,7 +54,7 @@ validate custom effects when those features exist. See
 
 Lua should remain the bundled interpreter compiled into WASM with the existing
 bindings and coroutine model. Package source scripts and preserve project-relative
-`require` paths. The [Lua manual](https://www.lua.org/manual/5.4/manual.html#6.3)
+`require` paths. The [Lua manual](https://www.lua.org/manual/5.5/manual.html#6.4)
 describes module loading; desktop shared libraries cannot be loaded in the web
 build. Initially reject dynamic native modules. Any later static module must be
 rebuilt for the same toolchain and explicitly included. Audit `io`, `os`, `package`,

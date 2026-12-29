@@ -34,8 +34,8 @@ endif()
 # Read the same release components that LUA_RELEASE uses in the native runtime.
 foreach(part MAJOR MINOR RELEASE)
   file(STRINGS "${lua_SOURCE_DIR}/src/lua.h" definition
-    REGEX "^#define[ \t]+LUA_VERSION_${part}[ \t]+\"[0-9]+\"$")
-  if(NOT definition MATCHES "\"([0-9]+)\"$")
+    REGEX "^#define[ \t]+LUA_VERSION_${part}_N[ \t]+[0-9]+$")
+  if(NOT definition MATCHES "([0-9]+)$")
     message(FATAL_ERROR "Cannot determine the Lua release for malvado")
   endif()
   set(cli_lua_${part} "${CMAKE_MATCH_1}")

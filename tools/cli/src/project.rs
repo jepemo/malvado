@@ -201,7 +201,7 @@ fn lua_config(types: &Path) -> Option<String> {
     let library = json_string(&format!("{path}/lib"));
     let globals = json_string(&format!("{path}/globals"));
     Some(format!(
-        "{{\n  \"runtime.version\": \"Lua 5.4\",\n  \"workspace.library\": [\n    {library},\n    {globals}\n  ],\n  \"workspace.checkThirdParty\": false\n}}\n"
+        "{{\n  \"runtime.version\": \"Lua 5.5\",\n  \"workspace.library\": [\n    {library},\n    {globals}\n  ],\n  \"workspace.checkThirdParty\": false\n}}\n"
     ))
 }
 

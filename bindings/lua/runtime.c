@@ -10275,7 +10275,7 @@ open_legacy_module(lua_State *L)
 static int
 call_coroutine_operation(lua_State *L)
 {
-    lua_State *thread = lua_tothread(L, 1);
+    lua_State *thread = lua_isnone(L, 1) ? L : lua_tothread(L, 1);
     if (thread) {
         for (size_t i = 0; i < engine.count; i++) {
             if (engine.items[i].alive && engine.items[i].thread == thread) {

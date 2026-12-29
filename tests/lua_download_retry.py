@@ -48,10 +48,10 @@ def scenario(mode, declaration, payload):
         with tempfile.TemporaryDirectory(prefix="malvado-lua-download-") as directory:
             root = Path(directory)
             url = f"http://127.0.0.1:{server.server_port}/lua.tar.gz"
-            local = declaration.replace("https://www.lua.org/ftp/lua-5.4.8.tar.gz", url + "?origin=www")
-            local = local.replace("https://lua.org/ftp/lua-5.4.8.tar.gz", url + "?origin=bare")
+            local = declaration.replace("https://www.lua.org/ftp/lua-5.5.1.tar.gz", url + "?origin=www")
+            local = local.replace("https://lua.org/ftp/lua-5.5.1.tar.gz", url + "?origin=bare")
             local = local.replace(
-                "4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae",
+                "1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce",
                 hashlib.sha256(payload).hexdigest())
             (root / "CMakeLists.txt").write_text(
                 'cmake_minimum_required(VERSION 3.20)\nproject(download NONE)\n'
@@ -77,9 +77,9 @@ def scenario(mode, declaration, payload):
 def main():
     source = (ROOT / "CMakeLists.txt").read_text()
     declaration = re.search(r"FetchContent_Declare\(lua\s+URL\s.*?\)", source, re.S).group()
-    assert declaration.count("https://www.lua.org/ftp/lua-5.4.8.tar.gz") == 1
-    assert declaration.count("https://lua.org/ftp/lua-5.4.8.tar.gz") == 1
-    assert "SHA256=4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae" in declaration
+    assert declaration.count("https://www.lua.org/ftp/lua-5.5.1.tar.gz") == 1
+    assert declaration.count("https://lua.org/ftp/lua-5.5.1.tar.gz") == 1
+    assert "SHA256=1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce" in declaration
     payload = archive()
     for mode in ("transient", "permanent", "corrupt"):
         scenario(mode, declaration, payload)

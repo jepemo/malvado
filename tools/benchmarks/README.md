@@ -120,3 +120,72 @@ the bounds atomically with the collider; invalid updates preserve both. This
 linear scan can still become expensive at larger scales or with dense scenes.
 `visual_collision_render_frequency` checks identical process collision and tick
 traces with one and four rendered frames per tick.
+
+## Table-heavy Lua workload
+
+`tables.lua` runs one process for 600 ticks. Each tick updates 50,000 entries of
+a 200,000-number array and replaces 3,000 small tables. It prints the CPU time
+of this work in total and per tick (p50, p95 and p99). `live_kib` is the Lua
+memory after a full collection at the end. The time does not include the
+scheduler or rendering. The script sets no performance threshold.
+
+Build a Release headless runtime and run it from the repository root:
+
+```sh
+cmake -S . -B build-lua-release -DCMAKE_BUILD_TYPE=Release -DMALVADO_BUILD_RAYLIB=OFF
+cmake --build build-lua-release --parallel
+./build-lua-release/malvado-run --headless tools/benchmarks/tables.lua
+```
+
+On macOS, put `/usr/bin/time -l` before the last command to get the peak memory
+of the whole runner process (`maximum resident set size`).
+
+## Lua 5.4.8 and Lua 5.5.1
+
+On 2026-12-29, the same Malvado sources ran with both Lua versions on macOS
+26.6.2, Apple M2 Pro and Apple Clang 21.0.0. Both were Release headless builds.
+The runs alternated between the versions. Each cell shows the median and, in
+parentheses, the lowest and highest value.
+
+`tables.lua`, 10 runs with Lua 5.4.8 and 15 runs with Lua 5.5.1:
+
+| Measurement | Lua 5.4.8 | Lua 5.5.1 |
+| --- | ---: | ---: |
+| Total CPU time (ms) | 671.5 (665.6–693.4) | 638.6 (625.2–644.3) |
+| Tick p50 (ms) | 1.003 (0.994–1.033) | 0.969 (0.948–0.980) |
+| Tick p95 (ms) | 1.160 (1.129–1.290) | 1.489 (1.424–1.563) |
+| Tick p99 (ms) | 4.906 (4.723–5.065) | 3.737 (3.656–3.849) |
+| Live Lua memory (KiB) | 14,268 | 11,550 |
+| Peak process memory (MB) | 34.6 (34.5–34.7) | 41.4 (41.4–42.0) |
+
+`processes.lua` with `MALVADO_BENCH_PROCESSES=1000`, 10 runs per version:
+
+| Measurement | Lua 5.4.8 | Lua 5.5.1 |
+| --- | ---: | ---: |
+| Creation (ms) | 1.461 (1.432–1.624) | 1.342 (1.308–1.377) |
+| Completion (ms) | 101.5 (99.9–102.9) | 100.8 (99.3–101.5) |
+| Peak process memory (MB) | 6.27 (6.26–6.31) | 6.88 (6.82–6.91) |
+
+`process_collision.lua`, 5 runs per version:
+
+| Measurement | Lua 5.4.8 | Lua 5.5.1 |
+| --- | ---: | ---: |
+| Field updates (ms) | 4.167 (4.091–4.220) | 4.115 (4.029–4.159) |
+| Miss queries (ms) | 2,106 (2,097–2,137) | 2,079 (2,046–2,092) |
+| Peak process memory (MB) | 4.77 (4.73–4.80) | 4.88 (4.82–4.90) |
+
+Lua 5.5.1 is worse in two measurements:
+
+- **Peak memory:** about 20% higher in `tables.lua` and about 10% higher in
+  `processes.lua`. Lua 5.5 waits until memory reaches 250% of the last
+  collection before it starts a new one. Lua 5.4 waited until 200%. Five runs of
+  `tables.lua` with `collectgarbage("param", "pause", 200)` had a peak of
+  34.3–34.4 MB, the same level as Lua 5.4.8.
+- **Tick p95:** about 28% higher in `tables.lua`. The cause is not confirmed. The
+  setting above did not lower it (1.573–1.614 ms).
+
+Live memory is about 19% lower and tick p99 is about 24% lower in `tables.lua`.
+The other time differences are small.
+
+These are local results from one machine that also ran other programs. They do
+not cover rendering, other platforms or a complete game.

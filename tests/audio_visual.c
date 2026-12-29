@@ -57,12 +57,12 @@ voice_state(lua_State *L)
     return 2;
 }
 
-lua_State *test_audio_newstate(void) { return lua_newstate(allocate, NULL); }
+lua_State *test_audio_newstate(void) { return lua_newstate(allocate, NULL, 0); }
 
 void
-test_audio_openlibs(lua_State *L)
+test_audio_openlibs(lua_State *L, int load, int preload)
 {
-    luaL_openlibs(L);
+    luaL_openselectedlibs(L, load, preload);
     lua_pushcfunction(L, set_failure);
     lua_setglobal(L, "test_audio_failure");
     lua_pushcfunction(L, voice_state);

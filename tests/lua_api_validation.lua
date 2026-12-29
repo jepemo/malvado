@@ -8,6 +8,7 @@ local function rejects(fn, ...)
   return message
 end
 
+assert(_VERSION == "Lua 5.5")
 rejects(mv.import_globals, nil)
 assert(mv.LOG_TRACE == "trace" and mv.debug.LOG_OFF == "off")
 assert(type(debug.getinfo) == "function")
