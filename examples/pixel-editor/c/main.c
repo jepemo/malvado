@@ -107,8 +107,9 @@ editor_step(MvContext *ctx, MvProcessId id, void *user)
     /* Save once for each key press. Never write a file in every frame. */
     if (mv_key_pressed(MV_KEY_S)) save(editor);
 
-    /* The engine clears each process command list before its next activation. */
-    if (mv_process_draw_image_region(ctx, editor->self, editor->canvas, whole,
+    /* A C process clears its old commands itself. */
+    if (mv_process_draw_clear(ctx, editor->self) != MV_OK ||
+        mv_process_draw_image_region(ctx, editor->self, editor->canvas, whole,
                                      (MvImageTransform){.scale = SCALE}) != MV_OK ||
         mv_process_draw_text(ctx, editor->self, editor->status, 6, SIZE * SCALE + 8, 10, WHITE) != MV_OK)
         return MV_STEP_ERROR;
