@@ -114,6 +114,16 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
       - name: Build and test
         run: mise run test
+      # The full visual job does not run on pull requests.
+      - name: Test vector drawing pixels
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y libgl1-mesa-dri xvfb xauth
+          cmake -S . -B build -DMALVADO_VISUAL_TESTS=ON
+          cmake --build build --parallel --target vector-drawing-visual-test
+          xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build -R '^visual_vector_drawing$' --no-tests=error --output-on-failure
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
       - name: Test Lua with headless backend and no Cargo
         if: github.event_name != 'pull_request'
         run: mise run test-headless-no-cargo

@@ -24,6 +24,10 @@
 #define CURVE_TOLERANCE 0.25
 #define MAX_CURVE_SEGMENTS 256
 #define MAX_BEZIER_SEGMENTS 128
+/* These limits also leave room for the center and radial edges of a sector, and
+ * for four corners and the straight edges of a rectangle. */
+#define MAX_SECTOR_SEGMENTS (MAX_CURVE_SEGMENTS - 2)
+#define MAX_CORNER_SEGMENTS (MAX_CURVE_SEGMENTS / 4 - 1)
 #define MAX_PATH_POINTS (MAX_CURVE_SEGMENTS + 1)
 #define POLYGON_SIZE_LIMIT (INT64_C(1) << 30)
 
@@ -190,16 +194,13 @@ arc_segments(double radius, double sweep)
 typedef struct { double x, y, radius_x, radius_y, angle; } Ellipse;
 
 /* A full turn uses a multiple of 4 segments, to include the end of each axis,
- * and does not repeat its first point. A part of a turn gets its share of the
- * limit, so a sector with its center or four round corners fit in one path. */
+ * and does not repeat its first point. */
 static void
-add_arc(Path *path, Ellipse shape, double start, double sweep, double segments)
+add_arc(Path *path, Ellipse shape, double start, double sweep, double segments, double limit)
 {
     int full = fabs(sweep) == 360;
-    double limit = full ? MAX_CURVE_SEGMENTS
-                        : fmax(floor((MAX_CURVE_SEGMENTS - 1) * fabs(sweep) / 360), 1);
     if (full) segments = 4 * ceil(segments / 4);
-    size_t count = (size_t)fmin(segments, limit);
+    size_t count = (size_t)fmin(segments, full ? MAX_CURVE_SEGMENTS : limit);
     double cosine = cos(shape.angle * RADIANS), sine = sin(shape.angle * RADIANS);
     for (size_t i = 0; i < count + !full; ++i) {
         double angle = (start + sweep * (double)i / (double)count) * RADIANS;
@@ -210,19 +211,19 @@ add_arc(Path *path, Ellipse shape, double start, double sweep, double segments)
 
 static void
 add_circular_arc(Path *path, double x, double y, double radius, double start, double sweep,
-                 double thickness)
+                 double thickness, double limit)
 {
     add_arc(path, (Ellipse){x, y, radius, radius, 0}, start, sweep,
-            arc_segments(radius + thickness / 2, sweep));
+            arc_segments(radius + thickness / 2, sweep), limit);
 }
 
 static void
 add_rounded_rect(Path *path, Vec from, Vec to, double radius, double thickness)
 {
-    add_circular_arc(path, to.x - radius, to.y - radius, radius, 0, 90, thickness);
-    add_circular_arc(path, from.x + radius, to.y - radius, radius, 90, 90, thickness);
-    add_circular_arc(path, from.x + radius, from.y + radius, radius, 180, 90, thickness);
-    add_circular_arc(path, to.x - radius, from.y + radius, radius, 270, 90, thickness);
+    add_circular_arc(path, to.x - radius, to.y - radius, radius, 0, 90, thickness, MAX_CORNER_SEGMENTS);
+    add_circular_arc(path, from.x + radius, to.y - radius, radius, 90, 90, thickness, MAX_CORNER_SEGMENTS);
+    add_circular_arc(path, from.x + radius, from.y + radius, radius, 180, 90, thickness, MAX_CORNER_SEGMENTS);
+    add_circular_arc(path, to.x - radius, from.y + radius, radius, 270, 90, thickness, MAX_CORNER_SEGMENTS);
 }
 
 /* Square corners. The path runs through the centers of the outline pixels. */
@@ -449,7 +450,8 @@ malvado_prepare_ellipse(MvStoredDraw *command, int x, int y, int radius_x, int r
     if (!filled)
         segments = fmax(arc_segments(large + thickness / 2, 360),
                         arc_segments(thickness / 2, 360) * large / small);
-    add_arc(&path, (Ellipse){x, y, radius_x, radius_y, fmod(angle, 360)}, 0, 360, segments);
+    add_arc(&path, (Ellipse){x, y, radius_x, radius_y, fmod(angle, 360)}, 0, 360, segments,
+            MAX_CURVE_SEGMENTS);
     return filled ? store_fan(command, &path, color)
                   : store_stroke(command, &path, 1, thickness, color);
 }
@@ -490,7 +492,8 @@ malvado_prepare_arc(MvStoredDraw *command, int x, int y, int radius, double star
     if (!arc_valid(x, y, radius, start, sweep, thickness)) return MV_INVALID_ARGUMENT;
     if (sweep == 0) return empty_mesh(command, color);
     Path path = {0};
-    add_circular_arc(&path, x, y, radius, fmod(start, 360), sweep, thickness);
+    add_circular_arc(&path, x, y, radius, fmod(start, 360), sweep, thickness,
+                     MAX_CURVE_SEGMENTS);
     return store_stroke(command, &path, fabs(sweep) == 360, thickness, color);
 }
 
@@ -504,7 +507,8 @@ malvado_prepare_sector(MvStoredDraw *command, int x, int y, int radius, double s
     Path path = {0};
     /* A full turn has no radial edges. */
     if (fabs(sweep) != 360) add_point(&path, x, y);
-    add_circular_arc(&path, x, y, radius, fmod(start, 360), sweep, filled ? 0 : thickness);
+    add_circular_arc(&path, x, y, radius, fmod(start, 360), sweep, filled ? 0 : thickness,
+                     MAX_SECTOR_SEGMENTS);
     return filled ? store_fan(command, &path, color)
                   : store_stroke(command, &path, 1, thickness, color);
 }

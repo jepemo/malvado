@@ -82,7 +82,8 @@ typedef struct { int x, y; } MvDrawPoint;
  * of a line, and is checked also for a filled shape. Joins are beveled. Only a
  * rectangle with radius 0 has square outline corners.
  * Angles are finite degrees, clockwise from the right. Curves use at most 256
- * segments and stay within 0.25 pixels up to a radius of about 3300 pixels. */
+ * segments and stay within 0.25 pixels up to a radius of about 3200 pixels. A
+ * larger curve can be less exact. */
 MvResult mv_process_draw_point(MvContext *ctx, MvProcessRef process,
     int x, int y, MvColor color);
 /* Radius is the corner radius. It is finite, 0 or more, and limited to half the
@@ -120,8 +121,9 @@ MvResult mv_process_draw_arc(MvContext *ctx, MvProcessRef process, int x, int y,
 MvResult mv_process_draw_sector(MvContext *ctx, MvProcessRef process, int x, int y,
     int radius, double start, double sweep, int filled, double thickness, MvColor color);
 /* Three (quadratic) or four (cubic) points, with both ends included. The center
- * of the curve stays within 0.25 pixels, with at most 128 segments. If all
- * points are equal, draw a centered square. */
+ * of the curve uses at most 128 segments. The target error is 0.25 pixels, but a
+ * very large or sharply bent curve can be less exact. If all points are equal,
+ * draw a centered square. */
 MvResult mv_process_draw_bezier(MvContext *ctx, MvProcessRef process,
     const MvDrawPoint *points, size_t count, double thickness, MvColor color);
 MvResult mv_process_draw_text(MvContext *ctx, MvProcessRef process,

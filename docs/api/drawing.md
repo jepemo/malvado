@@ -142,9 +142,15 @@ straight edges, but a full circle has none.
 A Bezier curve starts at the first point and ends at the last point. The points
 between them pull the curve, but the curve does not go through them.
 
-The engine draws curves as short straight segments. The error is at most 0.25
-pixels, with at most 256 segments for a circle and 128 for a Bezier curve. A
-circle with a radius above about 3300 pixels is less exact.
+The engine draws curves as short straight segments. The target error is at most
+0.25 pixels, measured at the center of a line or outline. The number of segments
+has a limit, so very large curves can be less exact:
+
+- Circles, ellipses, arcs, sectors and round corners use at most 256 segments.
+  They keep the target up to a radius of about 3200 pixels.
+- A Bezier curve uses at most 128 segments. A very large or sharply bent curve can
+  go over the target. For example, a curve with the points (0, 0), (50000, 100000)
+  and (100000, 0) has an error of about 3 pixels.
 
 ### See-through shapes
 
