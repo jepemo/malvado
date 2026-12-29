@@ -479,6 +479,46 @@ arcs_and_sectors(void)
     }
 }
 
+/* A filled curve must cover all points that are 0.26 pixels inside its edge. */
+static void
+check_curve(const MvDrawMesh *mesh, double x, double y, double radius, double start, double sweep)
+{
+    for (int i = 1; i < 500; ++i) {
+        double angle = (start + sweep * i / 500) * acos(-1) / 180;
+        assert(layers(mesh, x + (radius - 0.26) * cos(angle), y + (radius - 0.26) * sin(angle)));
+    }
+}
+
+static void
+curve_tolerance(void)
+{
+    MvStoredDraw c;
+    const int radii[] = {30, 2000, 3200};
+    const double sweeps[] = {0.5, 2.8, 10, 90, 359};
+    for (size_t r = 0; r < COUNT(radii); ++r) {
+        for (size_t i = 0; i < COUNT(sweeps); ++i) for (int side = -1; side < 2; side += 2) {
+            assert(malvado_prepare_sector(&c, 0, 0, radii[r], 20, side * sweeps[i], 1, 1, color) == MV_OK);
+            check_curve(mesh_of(&c, 0), 0, 0, radii[r], 20, side * sweeps[i]);
+            release(&c);
+        }
+        assert(malvado_prepare_rect(&c, 0, 0, 7000, 7000, radii[r], 1, 1, color) == MV_OK);
+        check_curve(mesh_of(&c, 0), 7000 - radii[r], 7000 - radii[r], radii[r], 0, 90);
+        release(&c);
+    }
+    /* The largest outlines stay inside the triangle limit. */
+    assert(malvado_prepare_rect(&c, 0, 0, INT_MAX, INT_MAX, 1e9, 0, 3, color) == MV_OK);
+    (void)mesh_of(&c, 1);
+    release(&c);
+    for (int side = -1; side < 2; side += 2) {
+        assert(malvado_prepare_sector(&c, 0, 0, INT_MAX, 0, side * 359.0, 0, 3, color) == MV_OK);
+        (void)mesh_of(&c, 1);
+        release(&c);
+        assert(malvado_prepare_arc(&c, 0, 0, INT_MAX, 0, side * 359.0, 3, color) == MV_OK);
+        (void)mesh_of(&c, 1);
+        release(&c);
+    }
+}
+
 static void
 beziers(void)
 {
@@ -508,6 +548,15 @@ beziers(void)
     assert(malvado_prepare_bezier(&c, extreme, 4, 2, color) == MV_OK);
     assert(mesh_of(&c, 1)->count <= 128 * 5);
     release(&c);
+    /* The limit of 128 segments makes this large curve less exact: about 3.05 pixels. */
+    const MvDrawPoint large[] = {{0, 0}, {50000, 100000}, {100000, 0}};
+    const double middle = 63.5 / 128, x = 100000 * middle + 0.5, y = 200000 * middle * (1 - middle) + 0.5;
+    assert(malvado_prepare_bezier(&c, large, 3, 5, color) == MV_OK);
+    assert(mesh_of(&c, 1)->count <= 128 * 5 && !layers(c.data, x, y));
+    release(&c);
+    assert(malvado_prepare_bezier(&c, large, 3, 7, color) == MV_OK);
+    assert(layers(mesh_of(&c, 1), x, y));
+    release(&c);
     for (size_t count = 0; count < 7; ++count)
         if (count != 3 && count != 4)
             assert(malvado_prepare_bezier(&c, cubic, count, 1, color) == MV_INVALID_ARGUMENT);
@@ -524,6 +573,7 @@ main(void)
     polygons();
     polylines();
     arcs_and_sectors();
+    curve_tolerance();
     beziers();
     return 0;
 }
