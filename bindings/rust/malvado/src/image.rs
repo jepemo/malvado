@@ -9,10 +9,10 @@ use crate::{
 use malvado_sys::graphics as ffi;
 use std::{ffi::CStr, path::Path, ptr::NonNull, rc::Rc};
 
-/// Position and pivot use pixels; rotation is clockwise and scale is positive.
+/// Position uses double-precision pixels. Pivot uses pixels; rotation is clockwise and scale is positive.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
-    pub position: (f32, f32),
+    pub position: (f64, f64),
     pub pivot: (f32, f32),
     pub scale: f32,
     pub rotation: f32,

@@ -63,7 +63,7 @@
 #endif
 
 static int image_draw_region_palette(const MvImage *image, MvPalette *palette,
-    MvImageRegion region, MvImageTransform transform);
+    MvImageRegion region, MvImageTransform transform, int rebased);
 int malvado_image_indexed_palette_size(const MvImage *image, size_t *out);
 MvResult malvado_image_palette_lease(MvImage *image, MvPalette *palette, int acquire);
 #ifdef __ANDROID__
@@ -177,6 +177,17 @@ static RenderTexture2D game_target;
 static int game_framebuffer_width, game_framebuffer_height;
 static MvCameraViewport current_clip;
 static float current_scroll_x, current_scroll_y;
+typedef struct {
+    MvCameraViewport clip;
+    /* Unit zoom retains the legacy projected-origin translation. Other zooms
+     * use an integer world rebase and a small fractional camera offset. */
+    double x, y, zoom, origin_x, origin_y;
+    int scissor;
+} ProcessRenderView;
+static ProcessRenderView active_process_view;
+static int process_view_rebase_active;
+static int view_coordinate_valid(double local, double zoom, double offset);
+static int process_view_local(double x, double y, double *local_x, double *local_y);
 #define STROKE_DEPTH_STEPS 32768 /* Safe for 16-bit depth buffers. */
 static size_t stroke_depth; /* Steps used since the last depth clear. */
 typedef struct {
@@ -1713,7 +1724,16 @@ mv_font_draw(const MvFont *font, const char *text, int x, int y, int size, MvCol
     if (!font || !text || !IsWindowReady() || size < 1 || size > 1024)
         return 0;
     color = process_tint_color(color);
-    DrawTextEx(font->font, text, (Vector2){(float)x, (float)y}, (float)size, size / 10.0f,
+    Vector2 position = {(float)x, (float)y};
+    if (process_view_rebase_active) {
+        double local_x, local_y;
+        if (!process_view_local(x, y, &local_x, &local_y) ||
+            !view_coordinate_valid(local_x, active_process_view.zoom, active_process_view.x) ||
+            !view_coordinate_valid(local_y, active_process_view.zoom, active_process_view.y))
+            return 0;
+        position = (Vector2){(float)local_x, (float)local_y};
+    }
+    DrawTextEx(font->font, text, position, (float)size, size / 10.0f,
                (Color){color.r, color.g, color.b, color.a});
     return 1;
 }
@@ -1760,7 +1780,7 @@ draw_selected_graph(MvGraphic graphic, const MvImageGraphic *image,
     MvImageTransform visual = {(float)transform.x, (float)transform.y,
         (float)image->pivot_x, (float)image->pivot_y,
         (float)transform.scale, (float)transform.angle};
-    return image_draw_region_palette(image->image, palette, image->region, visual);
+    return image_draw_region_palette(image->image, palette, image->region, visual, 1);
 }
 
 static uint8_t
@@ -1936,8 +1956,24 @@ draw_stored_line(const MvStoredDraw *command)
 {
     Vector2 start = {(float)command->x + 0.5f, (float)command->y + 0.5f};
     Vector2 end = {(float)command->x2 + 0.5f, (float)command->y2 + 0.5f};
-    Color color = {command->color.r, command->color.g, command->color.b, command->color.a};
     float thickness = command->thickness;
+    if (process_view_rebase_active) {
+        double sx, sy, ex, ey;
+        if (!process_view_local(command->x, command->y, &sx, &sy) ||
+            !process_view_local(command->x2, command->y2, &ex, &ey))
+            return;
+        sx += 0.5; sy += 0.5; ex += 0.5; ey += 0.5;
+        if (!view_coordinate_valid(sx, active_process_view.zoom, active_process_view.x) ||
+            !view_coordinate_valid(sy, active_process_view.zoom, active_process_view.y) ||
+            !view_coordinate_valid(ex, active_process_view.zoom, active_process_view.x) ||
+            !view_coordinate_valid(ey, active_process_view.zoom, active_process_view.y) ||
+            !isfinite(thickness * active_process_view.zoom) ||
+            fabs(thickness * active_process_view.zoom) > FLT_MAX / 16)
+            return;
+        start = (Vector2){(float)sx, (float)sy};
+        end = (Vector2){(float)ex, (float)ey};
+    }
+    Color color = {command->color.r, command->color.g, command->color.b, command->color.a};
     if (start.x == end.x && start.y == end.y) {
         DrawRectangleRec((Rectangle){start.x - thickness / 2, start.y - thickness / 2,
             thickness, thickness}, color);
@@ -1953,9 +1989,28 @@ draw_triangles(const MvDrawMesh *mesh, Color color, int use_depth)
     rlBegin(RL_TRIANGLES);
     rlColor4ub(color.r, color.g, color.b, color.a);
     for (size_t i = 0; i < mesh->count; ++i) {
-        const float *t = mesh->points + 6 * i;
+        const double *t = mesh->points + 6 * i;
+        if (process_view_rebase_active) {
+            int valid = 1;
+            for (int k = 0; k < 3; ++k) {
+                double x = t[2 * k] - active_process_view.origin_x;
+                double y = t[2 * k + 1] - active_process_view.origin_y;
+                if (!view_coordinate_valid(x, active_process_view.zoom, active_process_view.x) ||
+                    !view_coordinate_valid(y, active_process_view.zoom, active_process_view.y)) {
+                    valid = 0;
+                    break;
+                }
+            }
+            if (!valid) continue;
+        }
         float z = use_depth ? -1 + (float)(stroke_depth + mesh->count - i) / STROKE_DEPTH_STEPS : 0;
-        for (int k = 0; k < 3; ++k) rlVertex3f(t[2 * k], t[2 * k + 1], z);
+        for (int k = 0; k < 3; ++k) {
+            double x = process_view_rebase_active ?
+                t[2 * k] - active_process_view.origin_x : t[2 * k];
+            double y = process_view_rebase_active ?
+                t[2 * k + 1] - active_process_view.origin_y : t[2 * k + 1];
+            rlVertex3f((float)x, (float)y, z);
+        }
     }
     rlEnd();
 }
@@ -2081,11 +2136,17 @@ typedef struct {
     float scroll_x, scroll_y;
 } ProcessRenderFrame;
 
-typedef struct {
-    MvCameraViewport clip;
-    double x, y;
-    int scissor;
-} ProcessRenderView;
+static double
+process_rebase(double camera, double scroll, double *origin)
+{
+    /* Keep the rounding error of camera + scroll as part of the offset.
+     * Subtract the larger term first so a small scroll or camera survives. */
+    double center = camera + scroll;
+    double residual = fabs(camera) >= fabs(scroll) ? scroll - (center - camera)
+                                                   : camera - (center - scroll);
+    *origin = floor(center);
+    return (center - *origin) + residual;
+}
 
 static int
 process_render_view(MvContext *ctx, MvProcessRef ref, ProcessRenderFrame frame,
@@ -2093,14 +2154,32 @@ process_render_view(MvContext *ctx, MvProcessRef ref, ProcessRenderFrame frame,
 {
     MvCamera camera;
     MvCameraViewport region;
+    float scroll_x, scroll_y;
     int has_region;
     if (mv_process_camera_resolve(ctx, ref, &camera) != MV_OK ||
         mv_process_region_get(ctx, ref, &region, &has_region) != MV_OK ||
+        mv_process_scroll_get(ctx, ref, &scroll_x, &scroll_y) != MV_OK ||
         mv_process_view_clip(ctx, ref, frame.host_clip, frame.width, frame.height, &view->clip) != MV_OK ||
-        !view->clip.width || mv_process_view_offset(ctx, ref, &view->x, &view->y) != MV_OK)
+        !view->clip.width ||
+        !mv_camera_zoom(&camera, &view->zoom))
         return 0;
-    view->x -= frame.scroll_x;
-    view->y -= frame.scroll_y;
+    view->origin_x = view->origin_y = 0;
+    if (view->zoom == 1) {
+        double projected_x, projected_y;
+        if (mv_process_view_offset(ctx, ref, &projected_x, &projected_y) != MV_OK)
+            return 0;
+        view->x = projected_x - frame.scroll_x;
+        view->y = projected_y - frame.scroll_y;
+    } else {
+        /* Rebase near the visible world origin before narrowing to floats. */
+        double residual_x = process_rebase(camera.x, scroll_x, &view->origin_x);
+        double residual_y = process_rebase(camera.y, scroll_y, &view->origin_y);
+        view->x = camera.viewport.x - residual_x * view->zoom - frame.scroll_x;
+        view->y = camera.viewport.y - residual_y * view->zoom - frame.scroll_y;
+        if (!isfinite(view->x) || !isfinite(view->y) ||
+            fabs(view->x) > FLT_MAX / 16 || fabs(view->y) > FLT_MAX / 16)
+            return 0;
+    }
     view->scissor = frame.host_clip || camera.viewport.width || has_region;
     return 1;
 }
@@ -2108,14 +2187,83 @@ process_render_view(MvContext *ctx, MvProcessRef ref, ProcessRenderFrame frame,
 static int
 begin_process_view(ProcessRenderView view)
 {
-    return !view.scissor || mv_window_clip_begin(view.clip.x, view.clip.y,
-                                                  view.clip.width, view.clip.height);
+    if (view.scissor && !mv_window_clip_begin(view.clip.x, view.clip.y,
+                                               view.clip.width, view.clip.height))
+        return 0;
+    if (view.zoom != 1) {
+        active_process_view = view;
+        process_view_rebase_active = 1;
+        Camera2D camera = {.offset = {(float)view.x, (float)view.y},
+                           .target = {0, 0}, .rotation = 0, .zoom = (float)view.zoom};
+        BeginMode2D(camera);
+    }
+    return 1;
+}
+
+static int
+end_process_view(ProcessRenderView view)
+{
+    if (view.zoom != 1) {
+        EndMode2D();
+        process_view_rebase_active = 0;
+    }
+    return !view.scissor || mv_window_clip_end();
+}
+
+static MvCollisionShape
+graphic_bounds_shape(MvGraphic graphic, const MvImageGraphic *image)
+{
+    if (!image) return graphic.shape;
+    double width = image->region.width, height = image->region.height;
+    return (MvCollisionShape){.kind = MV_COLLISION_RECT, .width = width, .height = height,
+        .offset_x = width / 2 - image->pivot_x, .offset_y = height / 2 - image->pivot_y};
+}
+
+static int
+view_coordinate_valid(double local, double zoom, double offset)
+{
+    double projected = local * zoom + offset;
+    return isfinite(local) && fabs(local) <= FLT_MAX / 16 &&
+           isfinite(projected) && fabs(projected) <= FLT_MAX / 16;
+}
+
+static int
+view_geometry_valid(MvCollisionShape shape, MvCollisionTransform transform,
+                    ProcessRenderView view)
+{
+    MvCollisionBounds b;
+    if (!mv_collision_bounds(shape, transform, &b) ||
+        !view_coordinate_valid(transform.x, view.zoom, view.x) ||
+        !view_coordinate_valid(transform.y, view.zoom, view.y))
+        return 0;
+    double left = b.x - b.half_width, right = b.x + b.half_width;
+    double top = b.y - b.half_height, bottom = b.y + b.half_height;
+    return view_coordinate_valid(left, view.zoom, view.x) &&
+           view_coordinate_valid(right, view.zoom, view.x) &&
+           view_coordinate_valid(top, view.zoom, view.y) &&
+           view_coordinate_valid(bottom, view.zoom, view.y);
+}
+
+static int
+graphic_view_valid(MvGraphic graphic, const MvImageGraphic *image,
+                   MvCollisionTransform transform, ProcessRenderView view)
+{
+    return view_geometry_valid(graphic_bounds_shape(graphic, image), transform, view);
+}
+
+static int
+process_view_local(double x, double y, double *local_x, double *local_y)
+{
+    *local_x = x - active_process_view.origin_x;
+    *local_y = y - active_process_view.origin_y;
+    return isfinite(*local_x) && isfinite(*local_y) &&
+           fabs(*local_x) <= FLT_MAX / 16 && fabs(*local_y) <= FLT_MAX / 16;
 }
 
 typedef struct {
     ProcessRenderView view;
     MvCollisionBounds bounds;
-    float pivot_x, pivot_y;
+    double pivot_x, pivot_y;
     int has_bounds;
 } DebugGraph;
 
@@ -2125,39 +2273,27 @@ static DebugGraph
 debug_graph(ProcessRenderView view, MvGraphic graphic, const MvImageGraphic *image,
             MvCollisionTransform transform, uint32_t flags)
 {
-    DebugGraph graph = {.view = view, .pivot_x = (float)transform.x, .pivot_y = (float)transform.y};
-    if (!(flags & MV_DEBUG_BOUNDS)) return graph;
-    MvCollisionShape shape = graphic.shape;
-    transform.x = graph.pivot_x;
-    transform.y = graph.pivot_y;
-    transform.angle = (float)transform.angle;
-    if (image) {
-        float scale = (float)transform.scale;
-        float width = image->region.width * scale, height = image->region.height * scale;
-        float px = (float)image->pivot_x * scale, py = (float)image->pivot_y * scale;
-        shape = (MvCollisionShape){.kind = MV_COLLISION_RECT, .width = width, .height = height,
-            .offset_x = (double)width / 2 - px, .offset_y = (double)height / 2 - py};
-    } else if (shape.kind == MV_COLLISION_RECT) {
-        shape.width = (float)(shape.width * transform.scale);
-        shape.height = (float)(shape.height * transform.scale);
-        if (shape.offset_x != 0 || shape.offset_y != 0) {
-            shape.offset_x = shape.width / 2;
-            shape.offset_y = shape.height / 2;
-        }
-    } else {
-        shape.radius = (float)(shape.radius * transform.scale);
-    }
-    transform.scale = 1;
-    graph.has_bounds = mv_collision_bounds(shape, transform, &graph.bounds);
+    DebugGraph graph = {.view = view, .pivot_x = transform.x, .pivot_y = transform.y};
+    if (flags & MV_DEBUG_BOUNDS)
+        graph.has_bounds = mv_collision_bounds(graphic_bounds_shape(graphic, image),
+                                               transform, &graph.bounds);
     return graph;
 }
 
 static int
-debug_extent_visible(MvCameraViewport clip, double x, double y, double hx, double hy)
+debug_extent_visible(ProcessRenderView view, double x, double y, double hx, double hy)
 {
-    return fabs(x) + hx <= FLT_MAX / 16 && fabs(y) + hy <= FLT_MAX / 16 &&
-           x + hx >= clip.x && x - hx <= (double)clip.x + clip.width &&
-           y + hy >= clip.y && y - hy <= (double)clip.y + clip.height;
+    if (!isfinite(x) || !isfinite(y) || !isfinite(hx) || !isfinite(hy) ||
+        fabs(x) + hx > FLT_MAX / 16 || fabs(y) + hy > FLT_MAX / 16)
+        return 0;
+    x = x * view.zoom + view.x;
+    y = y * view.zoom + view.y;
+    hx *= view.zoom;
+    hy *= view.zoom;
+    return isfinite(x) && isfinite(y) && isfinite(hx) && isfinite(hy) &&
+           fabs(x) + hx <= FLT_MAX / 16 && fabs(y) + hy <= FLT_MAX / 16 &&
+           x + hx >= view.clip.x && x - hx <= (double)view.clip.x + view.clip.width &&
+           y + hy >= view.clip.y && y - hy <= (double)view.clip.y + view.clip.height;
 }
 
 static void
@@ -2165,24 +2301,35 @@ draw_debug_graph(DebugGraph graph, uint32_t flags)
 {
     if (!begin_process_view(graph.view)) return;
     MvCollisionBounds b = graph.bounds;
-    if (graph.has_bounds && debug_extent_visible(graph.view.clip, b.x, b.y, b.half_width, b.half_height))
+    if (graph.view.zoom == 1) { b.x += graph.view.x; b.y += graph.view.y; }
+    if (graph.has_bounds && debug_extent_visible(graph.view, graph.bounds.x, graph.bounds.y,
+                                                  graph.bounds.half_width, graph.bounds.half_height))
         DrawRectangleLinesEx((Rectangle){b.x - b.half_width, b.y - b.half_height,
             2 * b.half_width, 2 * b.half_height}, 1, SKYBLUE);
-    float x = graph.pivot_x, y = graph.pivot_y;
-    if ((flags & MV_DEBUG_PIVOTS) && debug_extent_visible(graph.view.clip, x, y, 4, 4)) {
+    double x = graph.pivot_x, y = graph.pivot_y;
+    if (graph.view.zoom == 1) { x += graph.view.x; y += graph.view.y; }
+    if ((flags & MV_DEBUG_PIVOTS) && debug_extent_visible(graph.view, graph.pivot_x,
+                                                           graph.pivot_y, 4, 4)) {
         DrawRectangleRec((Rectangle){x - 4, y, 9, 1}, YELLOW);
         DrawRectangleRec((Rectangle){x, y - 4, 1, 9}, YELLOW);
     }
-    if (graph.view.scissor) (void)mv_window_clip_end();
+    (void)end_process_view(graph.view);
 }
 
 static void
 draw_debug_collider(MvCollisionGeometry g, ProcessRenderView view)
 {
-    double x = g.x + view.x, y = g.y + view.y;
-    if (!debug_extent_visible(view.clip, x, y, g.bound_x, g.bound_y)) return;
+    double x = g.x, y = g.y;
+    if (view.zoom != 1) { x -= view.origin_x; y -= view.origin_y; }
+    if (!debug_extent_visible(view, x, y, g.bound_x, g.bound_y)) return;
+    if (view.zoom == 1) { x += view.x; y += view.y; }
     if (g.kind == MV_COLLISION_CIRCLE) {
-        DrawCircleLinesV((Vector2){x, y}, (float)g.radius, MAGENTA);
+        Vector2 center = {(float)x, (float)y};
+        if (view.zoom != 1)
+            DrawRing(center, fmaxf(0, (float)g.radius - 0.5f), (float)g.radius + 0.5f,
+                     0, 360, 36, MAGENTA);
+        else
+            DrawCircleLinesV(center, (float)g.radius, MAGENTA);
         return;
     }
     double ax = g.ux * g.hx, ay = g.uy * g.hx;
@@ -2207,13 +2354,23 @@ draw_debug_live(MvContext *ctx, ProcessRenderFrame frame, uint32_t flags)
             !process_render_view(ctx, live.ref, frame, &view) || !begin_process_view(view))
             continue;
         if (has_collider) draw_debug_collider(collider, view);
-        double x = live.x + view.x + 5, y = live.y + view.y + 5;
-        if ((flags & MV_DEBUG_PROCESS_IDS) && debug_extent_visible(view.clip, x, y, 0, 0)) {
+        double local_x = live.x, local_y = live.y;
+        if (view.zoom != 1) {
+            local_x -= view.origin_x;
+            local_y -= view.origin_y;
+        }
+        double x = local_x + 5, y = local_y + 5;
+        if (view.zoom == 1) { x += view.x; y += view.y; }
+        /* The label is anchored five logical units from the process origin.
+         * Test the actual anchor so a visible label is not culled merely
+         * because its process origin is just outside the clip. */
+        if ((flags & MV_DEBUG_PROCESS_IDS) &&
+            debug_extent_visible(view, local_x + 5, local_y + 5, 0, 0)) {
             char text[64];
             snprintf(text, sizeof(text), "ID %" PRIu64 " TYPE %" PRIu64, live.ref.id, live.type);
             DrawTextEx(GetFontDefault(), text, (Vector2){x, y}, 10, 1, LIME);
         }
-        if (view.scissor) (void)mv_window_clip_end();
+        (void)end_process_view(view);
     }
 }
 
@@ -2242,9 +2399,9 @@ draw_debug_hud(MvContext *ctx, uint32_t flags)
 }
 
 typedef struct {
-    /* World-rect to screen translation and the visible screen window, in the
-     * coordinate space the obstacle rects are drawn in. */
-    double offset_x, offset_y;
+    /* World-rect projection and the visible screen window, in the coordinate
+     * space the obstacle rects are drawn in. */
+    double offset_x, offset_y, zoom, origin_x, origin_y;
     double min_x, min_y, max_x, max_y;
     int offered;
 } WorldOverlay;
@@ -2257,19 +2414,37 @@ world_debug_obstacle(size_t id, MvRect rect, void *user)
     if (overlay->offered >= MV_DEBUG_WORLD_OBSTACLE_CAP)
         return 0;
     ++overlay->offered;
-    double left = rect.x + overlay->offset_x, top = rect.y + overlay->offset_y;
-    double right = left + rect.width, bottom = top + rect.height;
+    double local_left = rect.x, local_top = rect.y;
+    if (overlay->zoom != 1) {
+        local_left -= overlay->origin_x;
+        local_top -= overlay->origin_y;
+        double local_right = local_left + rect.width, local_bottom = local_top + rect.height;
+        if (!isfinite(local_left) || !isfinite(local_top) ||
+            !isfinite(local_right) || !isfinite(local_bottom) ||
+            fabs(local_left) > FLT_MAX / 16 || fabs(local_top) > FLT_MAX / 16 ||
+            fabs(local_right) > FLT_MAX / 16 || fabs(local_bottom) > FLT_MAX / 16)
+            return 1;
+    }
+    double left = local_left * overlay->zoom + overlay->offset_x;
+    double top = local_top * overlay->zoom + overlay->offset_y;
+    double width = rect.width * overlay->zoom, height = rect.height * overlay->zoom;
+    double right = left + width, bottom = top + height;
     /* Rect extents are finite at insertion, but can exceed float drawing
      * range; skip only the outline and keep walking the world. */
-    if (fabs(left) > FLT_MAX / 16 || fabs(top) > FLT_MAX / 16 ||
-        fabs(rect.width) > FLT_MAX / 16 || fabs(rect.height) > FLT_MAX / 16 ||
+    if (!isfinite(left) || !isfinite(top) || !isfinite(width) || !isfinite(height) ||
+        fabs(left) > FLT_MAX / 16 || fabs(top) > FLT_MAX / 16 ||
+        fabs(width) > FLT_MAX / 16 || fabs(height) > FLT_MAX / 16 ||
         !isfinite(right) || fabs(right) > FLT_MAX / 16 ||
         !isfinite(bottom) || fabs(bottom) > FLT_MAX / 16)
         return 1;
     if (right >= overlay->min_x && left <= overlay->max_x &&
-        bottom >= overlay->min_y && top <= overlay->max_y)
+        bottom >= overlay->min_y && top <= overlay->max_y) {
+        if (overlay->zoom != 1) {
+            left = local_left; top = local_top; width = rect.width; height = rect.height;
+        }
         DrawRectangleLinesEx((Rectangle){(float)left, (float)top,
-            (float)rect.width, (float)rect.height}, 1, ORANGE);
+            (float)width, (float)height}, 1, ORANGE);
+    }
     return 1;
 }
 
@@ -2285,7 +2460,7 @@ mv_window_draw_world(MvContext *ctx, const MvCollisionWorld *world,
     int width, height;
     if (!mv_game_size(&width, &height))
         return 0;
-    WorldOverlay overlay = {0};
+    WorldOverlay overlay = {.zoom = 1};
     if (projection) {
         /* Project and clip like the projection process's own graph: suspend
          * host scopes, apply its camera/region view, then restore. */
@@ -2304,13 +2479,16 @@ mv_window_draw_world(MvContext *ctx, const MvCollisionWorld *world,
                 begin_process_view(view)) {
                 overlay.offset_x = view.x;
                 overlay.offset_y = view.y;
+                overlay.zoom = view.zoom;
+                overlay.origin_x = view.origin_x;
+                overlay.origin_y = view.origin_y;
                 overlay.min_x = view.clip.x;
                 overlay.max_x = (double)view.clip.x + view.clip.width;
                 overlay.min_y = view.clip.y;
                 overlay.max_y = (double)view.clip.y + view.clip.height;
                 (void)mv_collision_world_visit(world, world_debug_obstacle, &overlay);
-                if (view.scissor) (void)mv_window_clip_end();
-                drawn = 1;
+                if (!end_process_view(view)) drawn = 0;
+                else drawn = 1;
             }
         }
         if (saved_clip) (void)mv_window_clip_begin(clip.x, clip.y, clip.width, clip.height);
@@ -2429,9 +2607,18 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
             process_draw_style_active = saved_style_active;
             continue;
         }
-        transform.x += view.x;
-        transform.y += view.y;
         const MvImageGraphic *selected_image = has_image ? &image : NULL;
+        MvCollisionTransform debug_transform = transform;
+        if (view.zoom == 1) {
+            transform.x += view.x;
+            transform.y += view.y;
+        } else {
+            transform.x -= view.origin_x;
+            transform.y -= view.origin_y;
+            debug_transform = transform;
+            if (draw_graph)
+                draw_graph = graphic_view_valid(graphic, selected_image, transform, view);
+        }
         MvPalette *image_palette = NULL;
         (void)mv_process_image_palette_get(ctx, ref, &image_palette);
         /* Individually valid offsets can exceed the scroll limit when added. */
@@ -2443,12 +2630,14 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
             render_success = 0;
         if (draw_graph && process_scope &&
             draw_selected_graph(graphic, selected_image, transform, image_palette) && graphs)
-            graphs[graph_count++] = debug_graph(view, graphic, selected_image, transform, debug);
-        if (draw_commands && process_scope && !draw_projected_commands(ctx, ref, view.x, view.y))
-            render_success = 0;
+            graphs[graph_count++] = debug_graph(view, graphic, selected_image, debug_transform, debug);
+        if (draw_commands && process_scope) {
+            int commands_drawn = view.zoom == 1 ? draw_projected_commands(ctx, ref, view.x, view.y)
+                                                : visit_process_commands(ctx, ref);
+            if (!commands_drawn) render_success = 0;
+        }
         if (scope_needed && process_scope) process_blend_end(process_draw_style.blend);
-        if (view.scissor && !mv_window_clip_end())
-            render_success = 0;
+        if (!end_process_view(view)) render_success = 0;
         process_draw_style = saved_style;
         process_draw_style_active = saved_style_active;
     }
@@ -2507,6 +2696,19 @@ mv_window_draw_box(int x, int y, int width, int height, int filled, MvColor colo
         (int64_t)x + width > INT_MAX || (int64_t)y + height > INT_MAX)
         return 0;
     Color c = {color.r, color.g, color.b, color.a};
+    if (process_view_rebase_active) {
+        double local_x, local_y;
+        if (!process_view_local(x, y, &local_x, &local_y) ||
+            !view_coordinate_valid(local_x, active_process_view.zoom, active_process_view.x) ||
+            !view_coordinate_valid(local_y, active_process_view.zoom, active_process_view.y) ||
+            !view_coordinate_valid(local_x + width, active_process_view.zoom, active_process_view.x) ||
+            !view_coordinate_valid(local_y + height, active_process_view.zoom, active_process_view.y))
+            return 0;
+        Rectangle rectangle = {(float)local_x, (float)local_y, (float)width, (float)height};
+        if (filled || width == 1 || height == 1) DrawRectangleRec(rectangle, c);
+        else DrawRectangleLinesEx(rectangle, 1, c);
+        return 1;
+    }
     /* A one-pixel-wide or one-pixel-high rectangle has no interior. */
     if (filled || width == 1 || height == 1)
         DrawRectangle(x, y, width, height, c);
@@ -2523,6 +2725,20 @@ mv_window_draw_circle(int x, int y, int radius, int filled, MvColor color)
         (int64_t)y + radius > INT_MAX || (int64_t)y - radius < INT_MIN)
         return 0;
     Color c = {color.r, color.g, color.b, color.a};
+    if (process_view_rebase_active) {
+        double local_x, local_y;
+        if (!process_view_local(x, y, &local_x, &local_y) ||
+            !view_coordinate_valid(local_x - radius, active_process_view.zoom, active_process_view.x) ||
+            !view_coordinate_valid(local_x + radius, active_process_view.zoom, active_process_view.x) ||
+            !view_coordinate_valid(local_y - radius, active_process_view.zoom, active_process_view.y) ||
+            !view_coordinate_valid(local_y + radius, active_process_view.zoom, active_process_view.y))
+            return 0;
+        Vector2 center = {(float)local_x, (float)local_y};
+        if (filled) DrawCircleV(center, (float)radius, c);
+        else DrawRing(center, fmaxf(0, (float)radius - 0.5f), (float)radius + 0.5f,
+                      0, 360, 36, c);
+        return 1;
+    }
     if (filled)
         DrawCircle(x, y, (float)radius, c);
     else
@@ -2668,6 +2884,17 @@ mv_window_draw_filled_circle(float x, float y, float radius, MvColor color)
 void mv_window_draw_text(const char *text, int x, int y, int size, MvColor c)
 {
     c = process_tint_color(c);
+    if (process_view_rebase_active) {
+        double local_x, local_y;
+        if (!process_view_local(x, y, &local_x, &local_y) ||
+            !view_coordinate_valid(local_x, active_process_view.zoom, active_process_view.x) ||
+            !view_coordinate_valid(local_y, active_process_view.zoom, active_process_view.y))
+            return;
+        int font_size = size < 10 ? 10 : size;
+        DrawTextEx(GetFontDefault(), text, (Vector2){(float)local_x, (float)local_y},
+                   (float)font_size, (float)(font_size / 10), (Color){c.r, c.g, c.b, c.a});
+        return;
+    }
     DrawText(text, x, y, size, (Color){c.r, c.g, c.b, c.a});
 }
 
@@ -3457,22 +3684,61 @@ void
 mv_image_draw(const MvImage *image, int x, int y)
 {
     if (image) {
+        Vector2 position = {(float)x, (float)y};
+        if (process_view_rebase_active) {
+            double local_x, local_y;
+            if (!process_view_local(x, y, &local_x, &local_y) ||
+                !view_coordinate_valid(local_x, active_process_view.zoom, active_process_view.x) ||
+                !view_coordinate_valid(local_y, active_process_view.zoom, active_process_view.y) ||
+                !view_coordinate_valid(local_x + mv_image_width(image), active_process_view.zoom,
+                                       active_process_view.x) ||
+                !view_coordinate_valid(local_y + mv_image_height(image), active_process_view.zoom,
+                                       active_process_view.y))
+                return;
+            position = (Vector2){(float)local_x, (float)local_y};
+        }
         Texture2D texture=image_palette_texture((MvImage *)image,NULL);
-        if (IsTextureValid(texture)) DrawTexture(texture,x,y,WHITE);
+        if (IsTextureValid(texture)) {
+            if (process_view_rebase_active) DrawTextureV(texture, position, WHITE);
+            else DrawTexture(texture,x,y,WHITE);
+        }
     }
 }
 
 int
 mv_image_draw_region(const MvImage *image, MvImageRegion region, MvImageTransform transform)
 {
-    return image_draw_region_palette(image, NULL, region, transform);
+    return image_draw_region_palette(image, NULL, region, transform, 0);
 }
 
 static int
 image_draw_region_palette(const MvImage *image, MvPalette *palette, MvImageRegion region,
-                          MvImageTransform transform)
+                          MvImageTransform transform, int rebased)
 {
     if (!mv_image_region_valid(image, region, transform)) return 0;
+    /* Public positions are doubles, but raylib's direct and unity-view
+     * destinations are floats. Reject values that cannot be represented
+     * safely instead of narrowing DBL_MAX to infinity. */
+    if (!process_view_rebase_active &&
+        (fabs(transform.x) > FLT_MAX / 16 || fabs(transform.y) > FLT_MAX / 16))
+        return 0;
+    if (process_view_rebase_active) {
+        if (!rebased) {
+            double local_x = (double)transform.x - active_process_view.origin_x;
+            double local_y = (double)transform.y - active_process_view.origin_y;
+            if (!isfinite(local_x) || !isfinite(local_y) ||
+                fabs(local_x) > FLT_MAX / 16 || fabs(local_y) > FLT_MAX / 16)
+                return 0;
+            transform.x = (float)local_x;
+            transform.y = (float)local_y;
+        }
+        double width = region.width, height = region.height;
+        MvCollisionShape shape = {.kind = MV_COLLISION_RECT, .width = width, .height = height,
+            .offset_x = width / 2 - transform.pivot_x,
+            .offset_y = height / 2 - transform.pivot_y};
+        MvCollisionTransform geometry = {transform.x, transform.y, transform.rotation, transform.scale};
+        if (!view_geometry_valid(shape, geometry, active_process_view)) return 0;
+    }
     Texture2D texture=image_palette_texture((MvImage *)image,palette);
     if (!IsTextureValid(texture)) return 0;
     Rectangle source={(float)region.x,(float)region.y,(float)region.width,(float)region.height};

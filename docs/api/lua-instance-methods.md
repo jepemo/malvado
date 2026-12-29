@@ -34,6 +34,10 @@ animation descriptors require asset support.
 | `camera:move(dx, dy)` | `camera_move(camera, dx, dy)` |
 | `camera:follow(target)` | `camera_follow(camera, target)` |
 | `camera:position()` | `camera_position(camera)` |
+| `camera:set_zoom(zoom)` | `camera_set_zoom(camera, zoom)` |
+| `camera:zoom()` | `camera_zoom(camera)` |
+| `camera:to_world(x, y)` | `camera_to_world(camera, x, y)` |
+| `camera:to_screen(x, y)` | `camera_to_screen(camera, x, y)` |
 | `camera:destroy()` | `camera_destroy(camera)` |
 | `world:add_rect(rect)` | `world_add_rect(world, rect)` |
 | `world:overlap(shape, transform?)` | `world_overlap(world, shape, transform?)` |

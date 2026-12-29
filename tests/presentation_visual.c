@@ -18,6 +18,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "malvado/platform.h"
+#include "malvado/camera.h"
 #include "render_internal.h"
 #include "presentation_internal.h"
 #define GLFW_INCLUDE_NONE
@@ -140,14 +141,33 @@ add_blend(MvContext *ctx, int z, MvBlend blend, MvColor color)
     assert(mv_process_set_blend(ctx, ref, blend) == MV_OK);
 }
 
+static MvCameraRef
+add_camera_target(MvContext *ctx)
+{
+    MvCamera value;
+    MvCameraRef camera;
+    assert(mv_camera_init(&value, 0, 0, NULL));
+    assert(mv_camera_set_zoom(&value, 2));
+    assert(mv_camera_create(ctx, value, &camera) == MV_OK);
+    MvProcessId id;
+    MvProcessRef target;
+    MvGraphic graphic = {.color = {0, 255, 0, 255}};
+    assert(mv_process_spawn(ctx, 0, -1, keep_process, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_ref_create(ctx, id, &target) == MV_OK);
+    assert(mv_graphic_rect(32, 32, 0, &graphic.shape));
+    assert(mv_process_set_position(ctx, target, 64, 48) == MV_OK);
+    assert(mv_process_graphic_set(ctx, target, graphic) == MV_OK);
+    assert(mv_process_camera_set(ctx, target, &camera) == MV_OK);
+    return camera;
+}
+
 static void
-check_fit_frame(MvContext *ctx, int downscale, int check_cursor)
+check_fit_frame(MvContext *ctx, MvCameraRef picking_camera, int downscale, int check_cursor)
 {
     GLFWwindow *window = glfwGetCurrentContext();
     int ww, wh;
     glfwGetWindowSize(window, &ww, &wh);
     mv_window_begin((MvColor){40, 80, 120, 255});
-    assert(mv_window_draw_box(96, 64, 64, 64, 1, (MvColor){0, 255, 0, 255}));
     assert(mv_window_draw_process_graphics(ctx));
     malvado_window_present();
     Image screen = read_drawable();
@@ -163,36 +183,51 @@ check_fit_frame(MvContext *ctx, int downscale, int check_cursor)
     assert(left == (fw - width) / 2 && top == (fh - height) / 2);
     if (downscale) assert(width < 512 && height < 384);
     assert(matches(GetImageColor(screen, fw / 2, fh / 2), 84, 96, 140, 2));
-    if (check_cursor) {
-        double x = (left + width * .25) * ww / fw + .25;
-        double y = (top + height * .25) * wh / fh + .25;
-        int warp = glfwGetPlatform() != GLFW_PLATFORM_WAYLAND &&
-                   glfwGetWindowAttrib(window, GLFW_FOCUSED);
+    double x = (left + width * .25) * ww / fw + .25;
+    double y = (top + height * .25) * wh / fh + .25;
+    int warp = check_cursor && glfwGetPlatform() != GLFW_PLATFORM_WAYLAND &&
+               glfwGetWindowAttrib(window, GLFW_FOCUSED);
+    if (warp) {
+        glfwSetCursorPos(window, x, y);
+        glfwPollEvents();
+        glfwGetCursorPos(window, &x, &y);
+    } else if (check_cursor) {
+        puts("Live cursor warp unavailable. Check explicit coordinates against the drawable.");
+    }
+    double px = x * fw / ww, py = y * fh / wh;
+    double gx, gy;
+    assert(warp ? mv_mouse_game_position(&gx, &gy) : mv_window_to_game(x, y, &gx, &gy));
+    assert(fabs(gx - (px - left) * 512 / width) < 1e-8);
+    assert(fabs(gy - (py - top) * 384 / height) < 1e-8);
+    assert(matches(GetImageColor(screen, (int)px, (int)py), 0, 255, 0, 0));
+
+    /* The sampled green target is rendered by this same registered zoomed
+     * camera. Presentation conversion precedes camera conversion every time. */
+    MvCamera camera;
+    assert(mv_camera_get(ctx, picking_camera, &camera) == MV_OK);
+    double zoom = 0;
+    assert(mv_camera_zoom(&camera, &zoom) && zoom == 2);
+    double before_x, before_y, after_x, after_y, screen_x, screen_y;
+    assert(mv_camera_to_world(&camera, gx, gy, &before_x, &before_y));
+    assert(fabs(before_x - gx / 2) < 1e-8 && fabs(before_y - gy / 2) < 1e-8);
+    assert(before_x >= 48 && before_x < 80 && before_y >= 32 && before_y < 64);
+    assert(mv_camera_set_zoom(&camera, 4));
+    assert(mv_camera_to_world(&camera, gx, gy, &after_x, &after_y));
+    assert(mv_camera_move(&camera, before_x - after_x, before_y - after_y));
+    assert(mv_camera_to_world(&camera, gx, gy, &after_x, &after_y));
+    assert(fabs(after_x - before_x) < 1e-8 && fabs(after_y - before_y) < 1e-8);
+    assert(mv_camera_to_screen(&camera, before_x, before_y, &screen_x, &screen_y));
+    assert(fabs(screen_x - gx) < 1e-8 && fabs(screen_y - gy) < 1e-8);
+    if (left > 0 || top > 0) {
+        x = left > 0 ? .25 : ww / 2;
+        y = top > 0 ? .25 : wh / 2;
         if (warp) {
             glfwSetCursorPos(window, x, y);
             glfwPollEvents();
-            glfwGetCursorPos(window, &x, &y);
-        } else {
-            puts("Live cursor warp unavailable. Check explicit coordinates against the drawable.");
         }
-        double px = x * fw / ww, py = y * fh / wh;
-        double gx, gy;
-        assert(warp ? mv_mouse_game_position(&gx, &gy) : mv_window_to_game(x, y, &gx, &gy));
-        assert(fabs(gx - (px - left) * 512 / width) < 1e-8);
-        assert(fabs(gy - (py - top) * 384 / height) < 1e-8);
-        assert(matches(GetImageColor(screen, (int)px, (int)py), 0, 255, 0, 0));
-        assert(gx >= 96 && gx < 160 && gy >= 64 && gy < 128);
-        if (left > 0 || top > 0) {
-            x = left > 0 ? .25 : ww / 2;
-            y = top > 0 ? .25 : wh / 2;
-            if (warp) {
-                glfwSetCursorPos(window, x, y);
-                glfwPollEvents();
-            }
-            gx = gy = -1;
-            assert(!(warp ? mv_mouse_game_position(&gx, &gy) : mv_window_to_game(x, y, &gx, &gy)));
-            assert(gx == -1 && gy == -1);
-        }
+        gx = gy = -1;
+        assert(!(warp ? mv_mouse_game_position(&gx, &gy) : mv_window_to_game(x, y, &gx, &gy)));
+        assert(gx == -1 && gy == -1);
     }
     UnloadImage(screen);
     mv_window_end();
@@ -211,6 +246,7 @@ check_fit(MvWindowOptions window)
     add_blend(ctx, 0, MV_BLEND_ALPHA, (MvColor){200, 80, 40, 255});
     add_blend(ctx, 1, MV_BLEND_ADD, (MvColor){40, 80, 120, 255});
     add_blend(ctx, 2, MV_BLEND_MULTIPLY, (MvColor){51, 153, 255, 255});
+    MvCameraRef picking_camera = add_camera_target(ctx);
     glfwPollEvents();
     if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) {
         GLFWwindow *glfw_window = glfwGetCurrentContext();
@@ -218,7 +254,7 @@ check_fit(MvWindowOptions window)
         for (int i = 0; i < 10 && !glfwGetWindowAttrib(glfw_window, GLFW_FOCUSED); ++i)
             glfwWaitEventsTimeout(.02);
     }
-    check_fit_frame(ctx, 1, 1);
+    check_fit_frame(ctx, picking_camera, 1, 1);
     if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) {
         const MvWindowMode modes[] = {MV_WINDOW_MODE_BORDERLESS, MV_WINDOW_MODE_WINDOWED,
                                       MV_WINDOW_MODE_FULLSCREEN, MV_WINDOW_MODE_WINDOWED};
@@ -231,13 +267,18 @@ check_fit(MvWindowOptions window)
                 int w, h;
                 assert(mv_window_size(&w, &h) && w == window.width && h == window.height);
             }
-            check_fit_frame(ctx, mode == MV_WINDOW_MODE_WINDOWED, 0);
+            check_fit_frame(ctx, picking_camera, mode == MV_WINDOW_MODE_WINDOWED, 0);
         }
     } else {
         assert(!mv_window_set_mode(MV_WINDOW_MODE_BORDERLESS));
         assert(!mv_window_set_mode(MV_WINDOW_MODE_FULLSCREEN));
         puts("Wayland: cursor warp and non-windowed modes unavailable");
     }
+    /* Explicit resize changes the FIT bars. The same registered zoomed target
+     * must still render and pick through the resized logical canvas. */
+    assert(mv_window_set_size(320, 180));
+    wait_for_window_size(320, 180, "explicit fit resize");
+    check_fit_frame(ctx, picking_camera, 1, 0);
     mv_context_destroy(ctx);
     mv_window_close();
 }

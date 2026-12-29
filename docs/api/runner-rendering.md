@@ -6,10 +6,17 @@ commands, in ascending z and creation order. Sleeping processes are hidden;
 frozen processes stay visible. A bad graph transform suppresses the graph while
 its independent drawing commands remain visible. It does not draw the debug HUD.
 
-Camera selection, viewport/region intersections and scroll offsets use the native
-services. The pass restores the caller's clip and scroll scopes. It does not
-advance time, activate processes or change graph assignment. It flushes borrowed
-texture uses before returning. The headless backend rejects drawing.
+Camera selection, zoom, viewport/region intersections and scroll offsets use
+the native services. Non-unit zoom scales world graphs and retained/immediate
+process commands exactly once, including dimensions, line widths, sprites,
+pivots, and world text. Host clip and scroll stay in logical screen coordinates;
+host scroll is composed outside camera scale. Screen-space processes, persistent
+text, fades, and the diagnostic HUD remain unscaled. World debug geometry uses
+the same transform. The pass restores the caller's clip, scroll, transform,
+texture, and blend scopes. It does not advance time, activate processes or
+change graph assignment. It flushes borrowed texture uses before returning.
+Raw caller-projected C/Rust drawing keeps its explicit coordinates. The
+headless backend rejects drawing.
 
 Rust `frame.process_graphics(&engine)` calls this same pass. It requires the
 existing owner-thread window and engine. Its installed native signature is

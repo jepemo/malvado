@@ -403,8 +403,8 @@ pub struct MvImageRegion {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MvImageTransform {
-    pub x: f32,
-    pub y: f32,
+    pub x: f64,
+    pub y: f64,
     pub pivot_x: f32,
     pub pivot_y: f32,
     pub scale: f32,

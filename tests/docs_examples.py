@@ -30,7 +30,7 @@ HEADLESS = {
                          r'17 fps: tick 9, 150\.00 game ms, 0\.133 delta seconds, .+ wall ms'),
     'mailbox': (r'Score: 10', r'Score: 15', r'Final score: 15'),
     'reference-asset-read': (r'Loaded room Forest at \(24, 40\)',),
-    'reference-cameras': (r'Camera moved to 15, 15', r'Camera followed to 70, 40'),
+    'reference-cameras': (r'Camera moved to 15, 15', r'Camera converted world and screen coordinates at 2x zoom', r'Camera followed to 70, 40'),
     'reference-collision': (r'Rectangle tests passed', r'Shape tests passed', r'Process collision found'),
     'reference-diagnostics': (r'Logging threshold:\s+off', r'pcall caught:\s+.*caught Lua error',
                               r'Runtime:\s+[0-9a-f]{48}', r'Ticks:\s+0\s+Processes:\s+0'),
@@ -74,7 +74,8 @@ FINITE_WINDOWS = {
     'image', 'image-c', 'image-rust',
 }
 INTERACTIVE_WINDOWS = {
-    'aseprite-bounce', 'audio-tone', 'blinking-text', 'camera-follow', 'catch-lua', 'catch-c',
+    'aseprite-bounce', 'audio-tone', 'blinking-text', 'camera-follow', 'camera-navigation',
+    'camera-navigation-c', 'camera-navigation-rust', 'catch-lua', 'catch-c',
     'catch-rust', 'circle-collision', 'hello', 'input-movement', 'meteors', 'pixel-editor',
     'pixel-editor-c', 'pixel-editor-rust', 'reference-collision_debugger',
     'drawing-showcase', 'drawing-showcase-c', 'drawing-showcase-rust',
@@ -87,7 +88,9 @@ WINDOWED = FINITE_WINDOWS | INTERACTIVE_WINDOWS
 RED = b'\xff\x00\x00'
 CYAN = b'\x00\xff\xff'
 ORANGE = b'\xff\xa5\x00'
+YELLOW = b'\xff\xff\x00'
 EXPECTED_COLORS = {
+    **dict.fromkeys(('camera-navigation', 'camera-navigation-c', 'camera-navigation-rust'), (CYAN, YELLOW)),
     **dict.fromkeys(('image', 'image-c', 'image-rust', 'reference-images', 'reference-legacy-sheet'), (RED,)),
     **dict.fromkeys(('catch-lua', 'catch-c', 'catch-rust'), (CYAN, ORANGE)),
     **dict.fromkeys(('pixel-editor', 'pixel-editor-c', 'pixel-editor-rust'), (CYAN, bytes((255, 255, 255)))),

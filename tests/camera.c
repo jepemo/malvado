@@ -28,6 +28,9 @@ int main(void)
     MvCamera camera;
     double x = 7, y = 9;
     assert(mv_camera_init(&camera, 0, 0, NULL));
+    assert(camera.zoom == 1);
+    double zoom = 0;
+    assert(mv_camera_zoom(&camera, &zoom) && zoom == 1);
     assert(mv_camera_project(&camera, 100, 50, 0, 0, &x, &y) && x == 100 && y == 50);
     assert(mv_camera_set(&camera, 100, 50));
     assert(mv_camera_move(&camera, -10, 5) && camera.x == 90 && camera.y == 55);
@@ -86,5 +89,58 @@ int main(void)
     assert(mv_camera_clip(&camera, NULL, 0, 480, &clip) == -1);
     assert(mv_camera_clip(NULL, NULL, 640, 480, &clip) == -1);
     assert(mv_camera_clip(&camera, NULL, 640, 480, NULL) == -1);
+
+    viewport = (MvCameraViewport){40, 60, 300, 240};
+    assert(mv_camera_init(&camera, 100, 50, &viewport));
+    assert(mv_camera_set_zoom(&camera, 2));
+    assert(mv_camera_project(&camera, 130, 80, 10, 5, &x, &y) && x == 80 && y == 110);
+    assert(mv_camera_to_screen(&camera, -20, -30, &x, &y) && x == -200 && y == -100);
+    assert(mv_camera_to_world(&camera, x, y, &saved_x, &saved_y));
+    assert(saved_x == -20 && saved_y == -30);
+    assert(mv_camera_to_world(&camera, 10000, 10000, &x, &y));
+    assert(mv_camera_to_screen(&camera, x, y, &saved_x, &saved_y));
+    assert(fabs(saved_x - 10000) < 1e-9 && fabs(saved_y - 10000) < 1e-9);
+    assert(mv_camera_set_zoom(&camera, 0.5));
+    assert(mv_camera_to_screen(&camera, 300, 250, &x, &y) && x == 140 && y == 160);
+    assert(mv_camera_to_world(&camera, 140, 160, &x, &y) && x == 300 && y == 250);
+    assert(mv_camera_center(&camera, 200, 150, 800, 600));
+    assert(camera.x == -100 && camera.y == -90);
+
+    old = camera;
+    saved_x = x; saved_y = y;
+    const double invalid_zooms[] = {0, -1, NAN, INFINITY, -INFINITY,
+                                    MV_CAMERA_MIN_ZOOM / 2, MV_CAMERA_MAX_ZOOM * 2};
+    for (size_t i = 0; i < sizeof(invalid_zooms) / sizeof(invalid_zooms[0]); ++i) {
+        assert(!mv_camera_set_zoom(&camera, invalid_zooms[i]));
+        assert(!memcmp(&old, &camera, sizeof(old)));
+    }
+    assert(mv_camera_set_zoom(&camera, MV_CAMERA_MAX_ZOOM));
+    assert(mv_camera_set_zoom(&camera, MV_CAMERA_MIN_ZOOM));
+    assert(!mv_camera_to_world(&camera, FLT_MAX / 64, 0, &x, &y));
+    assert(x == saved_x && y == saved_y);
+    assert(!mv_camera_to_world(&camera, NAN, 0, &x, &y));
+    assert(x == saved_x && y == saved_y);
+    assert(mv_camera_set_zoom(&camera, MV_CAMERA_MAX_ZOOM));
+    assert(!mv_camera_to_screen(&camera, FLT_MAX / 64, 0, &x, &y));
+    assert(x == saved_x && y == saved_y);
+    assert(!mv_camera_to_screen(&camera, 0, 0, &x, &x));
+    assert(!mv_camera_zoom(&camera, NULL));
+    assert(!mv_camera_zoom(NULL, &zoom));
+
+    assert(mv_camera_init(&camera, 0, 0, NULL));
+    assert(mv_camera_set_zoom(&camera, 4));
+    double boundary_world = FLT_MAX / 128;
+    double boundary_screen = 0, roundtrip = 0;
+    assert(mv_camera_to_screen(&camera, boundary_world, 0, &boundary_screen, &saved_y));
+    assert(boundary_screen == FLT_MAX / 32);
+    assert(mv_camera_to_world(&camera, boundary_screen, 0, &roundtrip, &saved_y));
+    assert(roundtrip == boundary_world);
+    saved_x = x; saved_y = y;
+    assert(!mv_camera_to_world(&camera, FLT_MAX, 0, &x, &y));
+    assert(x == saved_x && y == saved_y);
+
+    MvCamera legacy = {0};
+    assert(mv_camera_zoom(&legacy, &zoom) && zoom == 1);
+    assert(mv_camera_to_screen(&legacy, 12, -8, &x, &y) && x == 12 && y == -8);
     return 0;
 }

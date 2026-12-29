@@ -50,7 +50,7 @@ def diagnostics(prefix):
     for label, abi, release, expected in (
             ("previous ABI", 1, None, "incompatible Malvado native ABI revision"),
             ("ABI mismatch", 999, None, "incompatible Malvado native ABI revision"),
-            ("release mismatch", 2, "wrong-release", "incompatible Malvado native release")):
+            ("release mismatch", 4, "wrong-release", "incompatible Malvado native release")):
         # If ABI checking calls the release query too early, this fixture aborts.
         body = 'abort();' if release is None else f'return "{release}";'
         source.write_text('#include <stdint.h>\n#include <stdlib.h>\n'
@@ -61,7 +61,7 @@ def diagnostics(prefix):
         run("ar", "rcs", str(archive), str(fake / "version.o"))
         reject_sdk(label, fake, expected)
     source.write_text('#include <stdint.h>\n'
-                      f'uint32_t mv_abi_version(void) {{ return {2}; }}\n'
+                      f'uint32_t mv_abi_version(void) {{ return {4}; }}\n'
                       f'const char *mv_version_string(void) {{ return "{VERSION}"; }}\n')
     run(*compiler, "-c", str(source), "-o", str(fake / "version.o"))
     archive.unlink()

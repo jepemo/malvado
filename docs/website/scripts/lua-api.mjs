@@ -107,9 +107,10 @@ const groups = [
       'music_volume'],
   },
   {
-    id: 'cameras', label: 'Cameras', guide: 'cameras',
-    summary: 'Create and move 2D cameras.',
-    flat: ['camera_follow', 'camera_create', 'camera_set', 'camera_move', 'camera_position', 'camera_destroy'],
+    id: 'cameras', label: 'Cameras', ns: 'camera', guide: 'cameras',
+    summary: 'Create, move, zoom and convert coordinates with 2D cameras.',
+    flat: ['camera_follow', 'camera_create', 'camera_set', 'camera_move', 'camera_position', 'camera_destroy',
+      'camera_set_zoom', 'camera_zoom', 'camera_to_world', 'camera_to_screen'],
   },
   {
     id: 'collision', label: 'Collision', ns: 'collision', guide: 'collision',

@@ -47,7 +47,7 @@ destroy(void *user)
 int
 main(void)
 {
-    assert(mv_abi_version() == 2);
+    assert(mv_abi_version() == 4);
     assert(!strcmp(mv_version_string(), EXPECTED_VERSION));
     MvContext *context = mv_context_create(60, 5);
     assert(context);

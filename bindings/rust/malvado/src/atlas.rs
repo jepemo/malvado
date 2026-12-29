@@ -435,7 +435,7 @@ impl crate::window::Frame<'_> {
     pub fn sprite(
         &self,
         sprite: &SpriteImage,
-        position: (f32, f32),
+        position: (f64, f64),
         scale: f32,
         rotation: f32,
     ) -> Result<(), Error> {

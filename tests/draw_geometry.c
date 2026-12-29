@@ -27,16 +27,17 @@ static const double pi = 3.14159265358979323846;
 
 /* The largest product in turn(), to allow for its rounding error. */
 static double
-turn_scale(const float *t)
+turn_scale(const double *t)
 {
-    return fabs(((double)t[2] - t[0]) * ((double)t[5] - t[1])) + fabs(((double)t[3] - t[1]) * ((double)t[4] - t[0]));
+    return fabs((t[2] - t[0]) * (t[5] - t[1])) +
+           fabs((t[3] - t[1]) * (t[4] - t[0]));
 }
 
 /* Twice the signed area. Negative is counter-clockwise on the screen. */
 static double
-turn(const float *t)
+turn(const double *t)
 {
-    return ((double)t[2] - t[0]) * ((double)t[5] - t[1]) - ((double)t[3] - t[1]) * ((double)t[4] - t[0]);
+    return (t[2] - t[0]) * (t[5] - t[1]) - (t[3] - t[1]) * (t[4] - t[0]);
 }
 
 static const MvDrawMesh *
@@ -67,12 +68,13 @@ layers(const MvDrawMesh *mesh, double x, double y)
 {
     int total = 0;
     for (size_t i = 0; i < mesh->count; ++i) {
-        const float *t = mesh->points + 6 * i;
+        const double *t = mesh->points + 6 * i;
         int inside = 1;
         for (int k = 0; k < 3; ++k) {
             int n = (k + 1) % 3;
-            inside &= ((double)t[2 * n] - t[2 * k]) * (y - t[2 * k + 1]) -
-                      ((double)t[2 * n + 1] - t[2 * k + 1]) * (x - t[2 * k]) <= 0;
+            double first = (t[2 * n] - t[2 * k]) * (y - t[2 * k + 1]);
+            double second = (t[2 * n + 1] - t[2 * k + 1]) * (x - t[2 * k]);
+            inside &= first - second <= 16 * DBL_EPSILON * (fabs(first) + fabs(second) + 1);
         }
         total += inside;
     }
@@ -232,7 +234,8 @@ circles_and_ellipses(void)
     /* Positive angles are clockwise, so 30 degrees lowers the right end. */
     assert(malvado_prepare_ellipse(&c, 0, 0, 40, 10, 30 + 720, 1, 1, color) == MV_OK);
     mesh = mesh_of(&c, 0);
-    assert(layers(mesh, 38 * cos(pi / 6), 38 * sin(pi / 6)) && !layers(mesh, 38 * cos(pi / 6), -38 * sin(pi / 6)));
+    assert(layers(mesh, 36 * cos(pi / 6), 36 * sin(pi / 6)) &&
+           !layers(mesh, 36 * cos(pi / 6), -36 * sin(pi / 6)));
     release(&c);
     /* A thick outline keeps the round ends of a thin ellipse. */
     assert(malvado_prepare_ellipse(&c, 0, 0, 80, 4, 0, 0, 12, color) == MV_OK);

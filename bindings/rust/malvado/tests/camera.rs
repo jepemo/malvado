@@ -31,6 +31,39 @@ fn projection_center_and_atomic_errors() {
     assert!(Camera::new(f64::MAX, 0.0, None).is_err());
 }
 #[test]
+fn zoom_conversions_and_atomic_errors() {
+    let viewport = Viewport {
+        x: 40,
+        y: 60,
+        width: 300,
+        height: 240,
+    };
+    let mut camera = Camera::new(100.0, 50.0, Some(viewport)).unwrap();
+    assert_eq!(camera.zoom().unwrap(), 1.0);
+    camera.set_zoom(2.0).unwrap();
+    assert_eq!(camera.zoom().unwrap(), 2.0);
+    assert_eq!(
+        camera.project((130.0, 80.0), (10.0, 5.0)).unwrap(),
+        (80.0, 110.0)
+    );
+    assert_eq!(camera.to_screen((-20.0, -30.0)).unwrap(), (-200.0, -100.0));
+    assert_eq!(camera.to_world((-200.0, -100.0)).unwrap(), (-20.0, -30.0));
+    assert_eq!(
+        camera.to_world((10000.0, 10000.0)).unwrap(),
+        (5080.0, 5020.0)
+    );
+    camera.set_zoom(0.5).unwrap();
+    camera.center((200.0, 150.0), (800, 600)).unwrap();
+    assert_eq!(camera.position(), (-100.0, -90.0));
+    for zoom in [0.0, -1.0, f64::NAN, f64::INFINITY, 1.0 / 2048.0, 2048.0] {
+        assert_eq!(camera.set_zoom(zoom), Err(Error::InvalidArgument));
+        assert_eq!(camera.zoom().unwrap(), 0.5);
+    }
+    assert!(camera.to_world((f64::NAN, 0.0)).is_err());
+    assert!(camera.to_screen((f64::INFINITY, 0.0)).is_err());
+}
+
+#[test]
 fn viewport_clipping_and_copy_independence() {
     let viewport = Viewport {
         x: 40,

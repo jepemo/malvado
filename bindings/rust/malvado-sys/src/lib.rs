@@ -1256,6 +1256,7 @@ const _: () = {
         offset_of!(MvCamera, x),
         offset_of!(MvCamera, y),
         offset_of!(MvCamera, viewport),
+        offset_of!(MvCamera, zoom),
         size_of::<MvAnimationFrame>(),
         align_of::<MvAnimationFrame>(),
         offset_of!(MvAnimationFrame, graph_id),
@@ -1549,6 +1550,7 @@ pub struct MvCamera {
     pub x: f64,
     pub y: f64,
     pub viewport: MvCameraViewport,
+    pub zoom: f64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -1625,6 +1627,8 @@ unsafe extern "C" {
     ) -> c_int;
     pub fn mv_camera_set(camera: *mut MvCamera, x: f64, y: f64) -> c_int;
     pub fn mv_camera_move(camera: *mut MvCamera, dx: f64, dy: f64) -> c_int;
+    pub fn mv_camera_set_zoom(camera: *mut MvCamera, zoom: f64) -> c_int;
+    pub fn mv_camera_zoom(camera: *const MvCamera, out: *mut f64) -> c_int;
     pub fn mv_camera_project(
         camera: *const MvCamera,
         world_x: f64,
@@ -1633,6 +1637,20 @@ unsafe extern "C" {
         scroll_y: f64,
         screen_x: *mut f64,
         screen_y: *mut f64,
+    ) -> c_int;
+    pub fn mv_camera_to_screen(
+        camera: *const MvCamera,
+        world_x: f64,
+        world_y: f64,
+        screen_x: *mut f64,
+        screen_y: *mut f64,
+    ) -> c_int;
+    pub fn mv_camera_to_world(
+        camera: *const MvCamera,
+        screen_x: f64,
+        screen_y: f64,
+        world_x: *mut f64,
+        world_y: *mut f64,
     ) -> c_int;
     pub fn mv_camera_follow_step(
         camera: *mut MvCamera,

@@ -16,6 +16,7 @@ fn identity_selection_close_and_lifetime() {
         .unwrap();
     let main = game.main_camera().unwrap();
     assert_eq!(main.id(), game.main_camera().unwrap().id());
+    assert_eq!(main.zoom().unwrap(), 1.0);
     main.set_position(10.0, 20.0).unwrap();
     assert_eq!(actor.resolve_camera().unwrap().position(), (10.0, 20.0));
     assert_eq!(main.close(), Err(Error::InvalidArgument));
@@ -27,6 +28,13 @@ fn identity_selection_close_and_lifetime() {
     alias.move_by(1.0, 2.0).unwrap();
     assert_eq!(camera.snapshot().unwrap().position(), (4.0, 6.0));
     assert_eq!(snapshot.position(), (3.0, 4.0));
+    alias.set_zoom(2.0).unwrap();
+    assert_eq!(camera.zoom().unwrap(), 2.0);
+    assert_eq!(snapshot.zoom().unwrap(), 1.0);
+    assert_eq!(camera.to_screen((14.0, 16.0)).unwrap(), (20.0, 20.0));
+    assert_eq!(camera.to_world((20.0, 20.0)).unwrap(), (14.0, 16.0));
+    assert_eq!(camera.set_zoom(0.0), Err(Error::InvalidArgument));
+    assert_eq!(camera.zoom().unwrap(), 2.0);
     actor
         .set_camera(Selection::Explicit(camera.clone()))
         .unwrap();
@@ -40,6 +48,9 @@ fn identity_selection_close_and_lifetime() {
     camera.close().unwrap();
     alias.close().unwrap();
     assert!(matches!(camera.snapshot(), Err(Error::NotFound)));
+    assert!(matches!(camera.zoom(), Err(Error::NotFound)));
+    assert!(matches!(camera.set_zoom(1.0), Err(Error::NotFound)));
+    assert!(matches!(camera.to_world((0.0, 0.0)), Err(Error::NotFound)));
     assert!(matches!(actor.resolve_camera(), Err(Error::NotFound)));
     assert!(
         matches!(actor.camera_selection().unwrap(),Selection::Explicit(ref c) if c.id() == camera.id())
@@ -54,6 +65,7 @@ fn identity_selection_close_and_lifetime() {
         Selection::Screen
     ));
     assert_eq!(actor.resolve_camera().unwrap().position(), (0.0, 0.0));
+    assert_eq!(actor.resolve_camera().unwrap().zoom().unwrap(), 1.0);
     actor.set_camera(Selection::Main).unwrap();
     assert!(matches!(actor.camera_selection().unwrap(), Selection::Main));
     let id = game
@@ -106,6 +118,11 @@ fn registered_follow_and_error_atomicity() {
     game.tick().unwrap();
     assert!(follow.update_handle(&camera, (100, 80)).unwrap());
     assert_eq!(camera.snapshot().unwrap().position(), (80.0, 50.0));
+    camera.set_zoom(2.0).unwrap();
+    assert!(follow.update_handle(&camera, (100, 80)).unwrap());
+    assert_eq!(camera.snapshot().unwrap().position(), (90.0, 65.0));
+    camera.set_zoom(1.0).unwrap();
+    assert!(follow.update_handle(&camera, (100, 80)).unwrap());
     let before = camera.snapshot().unwrap().position();
     assert_eq!(
         camera.set_position(f64::NAN, 0.0),

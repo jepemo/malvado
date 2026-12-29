@@ -35,6 +35,11 @@ path = "examples/drawing-showcase.rs"
 required-features = ["graphics"]
 
 [[example]]
+name = "camera-navigation"
+path = "examples/camera-navigation.rs"
+required-features = ["graphics"]
+
+[[example]]
 name = "vector-asteroids"
 path = "examples/vector-asteroids.rs"
 required-features = ["graphics"]

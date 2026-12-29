@@ -313,6 +313,31 @@ function camera_position(camera) end
 ---@param camera MvCamera
 function camera_destroy(camera) end
 
+---@overload fun(zoom: number)
+---@param camera MvCamera
+---@param zoom number
+function camera_set_zoom(camera, zoom) end
+
+---@param camera? MvCamera
+---@return number zoom
+function camera_zoom(camera) end
+
+---@overload fun(x: number, y: number):number, number
+---@param camera MvCamera
+---@param x number
+---@param y number
+---@return number world_x
+---@return number world_y
+function camera_to_world(camera, x, y) end
+
+---@overload fun(x: number, y: number):number, number
+---@param camera MvCamera
+---@param x number
+---@param y number
+---@return number screen_x
+---@return number screen_y
+function camera_to_screen(camera, x, y) end
+
 ---@return MvCollisionWorld world
 function world_create() end
 

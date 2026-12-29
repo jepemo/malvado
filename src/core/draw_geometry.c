@@ -38,7 +38,7 @@ typedef struct {
 } Path;
 typedef struct {
     size_t count;
-    float points[MV_DRAW_MAX_TRIANGLES * 6];
+    double points[MV_DRAW_MAX_TRIANGLES * 6];
 } Triangles;
 
 static int
@@ -76,12 +76,11 @@ add_point(Path *path, double x, double y)
 static void
 add_triangle(Triangles *triangles, Vec a, Vec b, Vec c)
 {
-    float ax = (float)a.x, ay = (float)a.y, bx = (float)b.x, by = (float)b.y;
-    float cx = (float)c.x, cy = (float)c.y;
-    double area = ((double)bx - ax) * ((double)cy - ay) - ((double)by - ay) * ((double)cx - ax);
+    double ax = a.x, ay = a.y, bx = b.x, by = b.y, cx = c.x, cy = c.y;
+    double area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     if (area == 0) return;
-    const float clockwise[] = {ax, ay, cx, cy, bx, by};
-    const float counter_clockwise[] = {ax, ay, bx, by, cx, cy};
+    const double clockwise[] = {ax, ay, cx, cy, bx, by};
+    const double counter_clockwise[] = {ax, ay, bx, by, cx, cy};
     memcpy(triangles->points + 6 * triangles->count++,
            area > 0 ? clockwise : counter_clockwise, sizeof(clockwise));
 }
@@ -89,7 +88,7 @@ add_triangle(Triangles *triangles, Vec a, Vec b, Vec c)
 static MvResult
 store_mesh(MvStoredDraw *command, const Triangles *triangles, int stroke, MvColor color)
 {
-    size_t bytes = triangles->count * 6 * sizeof(float);
+    size_t bytes = triangles->count * 6 * sizeof(double);
     MvDrawMesh *mesh = malloc(sizeof(*mesh) + bytes);
     if (!mesh) return MV_OUT_OF_MEMORY;
     mesh->count = triangles->count;
