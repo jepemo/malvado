@@ -25,8 +25,9 @@ impl Game {
     ) -> Result<Self, Error> {
         let width = i32::try_from(width).map_err(|_| Error::InvalidArgument)?;
         let height = i32::try_from(height).map_err(|_| Error::InvalidArgument)?;
+        let resizable = options.resizable.unwrap_or(true);
         let mut game = Self::with_options(options)?;
-        game.attach_window(Window::open(width, height, title)?);
+        game.attach_window(Window::open_resizable(width, height, title, resizable)?);
         Ok(game)
     }
 

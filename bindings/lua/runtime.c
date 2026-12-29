@@ -99,6 +99,7 @@ typedef struct {
     lua_Integer default_fps;
     int in_tick, paused, step_requested;
     int width, height, game_width, game_height;
+    int resize_pending, resize_committed;
     lua_State *active_thread;
     lua_Integer active_id;
     lua_Integer closing_id;
@@ -128,6 +129,8 @@ static MvGameResolution startup_game_resolution;
 static int startup_has_game_resolution;
 static MvWindowMode startup_window_mode = MV_WINDOW_MODE_WINDOWED;
 static int startup_has_window_mode;
+static int startup_resizable = 1;
+static int startup_has_resizable;
 static MvWindowMode startup_cli_window_mode = MV_WINDOW_MODE_WINDOWED;
 static int startup_has_cli_window_mode;
 static char *startup_title, *startup_name, *startup_assets;
@@ -150,6 +153,8 @@ clear_startup_manifest(void)
     startup_has_game_resolution = 0;
     startup_window_mode = MV_WINDOW_MODE_WINDOWED;
     startup_has_window_mode = 0;
+    startup_resizable = 1;
+    startup_has_resizable = 0;
     startup_cli_window_mode = MV_WINDOW_MODE_WINDOWED;
     startup_has_cli_window_mode = 0;
 }
@@ -3622,6 +3627,8 @@ set_window_size(lua_State *L)
     int width = (int)lua_tointeger(L, 1);
     int height = (int)lua_tointeger(L, 2);
     if (engine.headless) {
+        if (width != engine.width || height != engine.height)
+            engine.resize_pending = 1;
         engine.width = width;
         engine.height = height;
         if (!engine.virtual_resolution) {
@@ -3633,6 +3640,84 @@ set_window_size(lua_State *L)
     }
     return 0;
 }
+
+static int
+window_resized(lua_State *L)
+{
+    check_arity(L, 0, 0, "window_resized()");
+    if (!engine.started)
+        return luaL_error(L, "window resize state is not available before start");
+    lua_pushboolean(L, engine.headless ? engine.resize_committed : mv_window_resized());
+    return 1;
+}
+
+static int
+window_position(lua_State *L)
+{
+    check_arity(L, 0, 0, "window_position()");
+    int x, y;
+    if (!engine.window || !mv_window_position(&x, &y))
+        return luaL_error(L, "window position is unavailable");
+    lua_pushinteger(L, x); lua_pushinteger(L, y);
+    return 2;
+}
+
+static int
+set_window_position(lua_State *L)
+{
+    check_arity(L, 2, 2, "set_window_position(x, y)");
+    for (int i = 1; i <= 2; ++i)
+        if (!lua_isinteger(L, i) || lua_tointeger(L, i) < INT_MIN ||
+            lua_tointeger(L, i) > INT_MAX)
+            return luaL_argerror(L, i, "coordinate must be a signed C integer");
+    if (!engine.window || !mv_window_set_position((int)lua_tointeger(L, 1),
+                                                   (int)lua_tointeger(L, 2)))
+        return luaL_error(L, "window position request is unsupported or failed");
+    return 0;
+}
+
+static int
+window_center(lua_State *L)
+{
+    check_arity(L, 0, 0, "window_center()");
+    if (!engine.window || !mv_window_center())
+        return luaL_error(L, "window centering is unsupported or failed");
+    return 0;
+}
+
+static int
+window_focused(lua_State *L)
+{
+    check_arity(L, 0, 0, "window_focused()");
+    if (!engine.window) return luaL_error(L, "window focus is unavailable");
+    int focused = mv_window_focused();
+    if (focused < 0) return luaL_error(L, "window focus is unsupported");
+    lua_pushboolean(L, focused);
+    return 1;
+}
+
+static int
+window_state(lua_State *L)
+{
+    check_arity(L, 0, 0, "window_state()");
+    MvWindowState state;
+    if (!engine.window || !mv_window_state(&state))
+        return luaL_error(L, "window state is unavailable");
+    lua_pushstring(L, state == MV_WINDOW_STATE_MINIMIZED ? "minimized" :
+                      state == MV_WINDOW_STATE_MAXIMIZED ? "maximized" : "normal");
+    return 1;
+}
+
+#define WINDOW_ACTION(name, native, signature) \
+static int name(lua_State *L) { \
+    check_arity(L, 0, 0, signature); \
+    if (!engine.window || !native()) return luaL_error(L, "window operation is unsupported or failed"); \
+    return 0; \
+}
+WINDOW_ACTION(window_minimize, mv_window_minimize, "window_minimize()")
+WINDOW_ACTION(window_maximize, mv_window_maximize, "window_maximize()")
+WINDOW_ACTION(window_restore, mv_window_restore, "window_restore()")
+#undef WINDOW_ACTION
 
 static int
 legacy_screen_dimension(lua_State *L)
@@ -6775,8 +6860,12 @@ invalidate_dead_handles(lua_State *L)
 static int
 tick(void)
 {
-    if (engine.window)
+    if (engine.headless) {
+        engine.resize_committed = engine.resize_pending;
+        engine.resize_pending = 0;
+    } else if (engine.window) {
         mv_input_tick();
+    }
     engine.in_tick = 1;
     MvResult result = mv_process_tick(engine.context);
     invalidate_dead_handles(engine.L);
@@ -7264,6 +7353,9 @@ validate_start_options(lua_State *L, int index, int allow_init)
             const char *id = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &id_length) : NULL;
             if (!id || strlen(id) != id_length || mv_storage_validate_app_id(id) != MV_STORAGE_OK)
                 luaL_error(L, "app_id must be a portable application identity");
+        } else if (strcmp(key, "resizable") == 0) {
+            if (lua_type(L, -1) != LUA_TBOOLEAN)
+                luaL_error(L, "game resizable must be a boolean");
         } else if (strcmp(key, "window_mode") == 0) {
             (void)check_window_mode(L, -1);
         } else if (strcmp(key, "game_width") == 0 || strcmp(key, "game_height") == 0) {
@@ -7315,6 +7407,7 @@ start(lua_State *L)
     lua_Integer h = startup_has_height ? startup_height : 600;
     lua_Integer fps = startup_has_fps ? startup_fps : 0;
     MvWindowMode mode = startup_has_window_mode ? startup_window_mode : MV_WINDOW_MODE_WINDOWED;
+    int resizable = startup_has_resizable ? startup_resizable : 1;
     MvGameResolution game = startup_game_resolution;
     int has_game = startup_has_game_resolution;
     int scale_override = 0;
@@ -7334,6 +7427,9 @@ start(lua_State *L)
             title = luaL_checkstring(L, -1);
         lua_getfield(L, 2, "window_mode");
         if (!lua_isnil(L, -1)) mode = check_window_mode(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "resizable");
+        if (!lua_isnil(L, -1)) resizable = lua_toboolean(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, 2, "game_width");
         if (!lua_isnil(L, -1)) { game.width = (int)lua_tointeger(L, -1); has_game = 1; }
@@ -7408,8 +7504,10 @@ start(lua_State *L)
     engine.virtual_resolution = has_game;
     if (!engine.headless) {
         MvWindowOptions options = {(int)w, (int)h, title, mode};
-        int opened = has_game ? mv_window_open_game(&options, &game) :
-                                mv_window_open_options(&options);
+        int opened = has_game ? (resizable ? mv_window_open_game(&options, &game) :
+                                mv_window_open_game_resizable(&options, &game, 0)) :
+                                (resizable ? mv_window_open_options(&options) :
+                                 mv_window_open_options_resizable(&options, 0));
         if (!opened) {
             engine.failed = 1;
             return luaL_error(L, "could not open window");
@@ -7502,7 +7600,7 @@ start_declared_game(lua_State *L)
         lua_pushcfunction(L, empty_initializer);
     }
     lua_newtable(L);
-    const char *options[] = {"width", "height", "title", "fps", "debug", "window_mode", "app_id",
+    const char *options[] = {"width", "height", "title", "fps", "debug", "window_mode", "resizable", "app_id",
                              "game_width", "game_height", "scale_mode"};
     if (startup_has_width) { lua_pushinteger(L, startup_width); lua_setfield(L, -2, "width"); }
     if (startup_has_height) { lua_pushinteger(L, startup_height); lua_setfield(L, -2, "height"); }
@@ -7513,6 +7611,7 @@ start_declared_game(lua_State *L)
         lua_setfield(L, -2, "scale_mode");
     }
     if (startup_has_fps) { lua_pushinteger(L, startup_fps); lua_setfield(L, -2, "fps"); }
+    if (startup_has_resizable) { lua_pushboolean(L, startup_resizable); lua_setfield(L, -2, "resizable"); }
     if (startup_title || startup_name) { lua_pushstring(L, startup_title ? startup_title : startup_name); lua_setfield(L, -2, "title"); }
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
         lua_pushstring(L, options[i]);
@@ -7851,10 +7950,13 @@ static const char *const global_names[] = {
     "set_title",
     "set_window_size",
     "window_size",
+    "window_resized",
     "game_size",
     "window_to_game",
     "SCALE_INTEGER", "SCALE_FIT",
     "set_window_mode", "window_mode",
+    "window_position", "set_window_position", "window_center", "window_minimize",
+    "window_maximize", "window_restore", "window_state", "window_focused",
     "WINDOW_MODE_WINDOWED", "WINDOW_MODE_BORDERLESS", "WINDOW_MODE_FULLSCREEN",
     "set_color",
     "fade_to",
@@ -9597,9 +9699,14 @@ open_module(lua_State *L)
         {"set_title", set_title},
         {"set_window_size", set_window_size},
         {"window_size", window_size},
+        {"window_resized", window_resized},
         {"game_size", game_size},
         {"window_to_game", window_to_game},
         {"set_window_mode", set_window_mode}, {"window_mode", window_mode},
+        {"window_position", window_position}, {"set_window_position", set_window_position},
+        {"window_center", window_center}, {"window_minimize", window_minimize},
+        {"window_maximize", window_maximize}, {"window_restore", window_restore},
+        {"window_state", window_state}, {"window_focused", window_focused},
         {"set_color", set_color},
         {"fade_to", fade_to},
         {"fade_active", fade_active},
@@ -10105,6 +10212,15 @@ open_module(lua_State *L)
     lua_pushcfunction(L, set_title); lua_setfield(L, -2, "set_title");
     lua_pushcfunction(L, window_size); lua_setfield(L, -2, "size");
     lua_pushcfunction(L, set_window_size); lua_setfield(L, -2, "set_size");
+    lua_getfield(L, module, "window_position"); lua_setfield(L, -2, "position");
+    lua_getfield(L, module, "set_window_position"); lua_setfield(L, -2, "set_position");
+    lua_getfield(L, module, "window_center"); lua_setfield(L, -2, "center");
+    lua_getfield(L, module, "window_minimize"); lua_setfield(L, -2, "minimize");
+    lua_getfield(L, module, "window_maximize"); lua_setfield(L, -2, "maximize");
+    lua_getfield(L, module, "window_restore"); lua_setfield(L, -2, "restore");
+    lua_getfield(L, module, "window_state"); lua_setfield(L, -2, "state");
+    lua_getfield(L, module, "window_focused"); lua_setfield(L, -2, "focused");
+    lua_getfield(L, module, "window_resized"); lua_setfield(L, -2, "resized");
     lua_getfield(L, module, "window_to_game"); lua_setfield(L, -2, "to_game");
     lua_setfield(L, -2, "window");
     lua_pushliteral(L, "windowed"); lua_setfield(L, -2, "WINDOW_MODE_WINDOWED");
@@ -10632,7 +10748,7 @@ parse_startup_packet(const char *packet, MvContext *context)
             strcmp(field, "m") == 0 ? 6 : strcmp(field, "f") == 0 ? 7 :
             strcmp(field, "a") == 0 ? 8 : strcmp(field, "d") == 0 ? 9 :
             strcmp(field, "q") == 0 ? 10 : strcmp(field, "s") == 0 ? 12 :
-            strcmp(field, "r") == 0 ? 13 : 11;
+            strcmp(field, "r") == 0 ? 13 : strcmp(field, "z") == 0 ? 14 : 11;
         if (bit == 11 || (seen & (1u << bit))) { free(copy); return 0; }
         seen |= 1u << bit;
         char *end = NULL;
@@ -10661,6 +10777,10 @@ parse_startup_packet(const char *packet, MvContext *context)
             }
             char **target = field[0] == 't' ? &startup_title : field[0] == 'n' ? &startup_name : &startup_assets;
             free(*target); *target = decoded;
+        } else if (strcmp(field, "z") == 0) {
+            if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0) { free(copy); return 0; }
+            startup_resizable = value[0] == '1';
+            startup_has_resizable = 1;
         } else if (strcmp(field, "m") == 0) {
             MvWindowMode mode;
             if (strcmp(value, "windowed") == 0) mode = MV_WINDOW_MODE_WINDOWED;

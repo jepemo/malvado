@@ -35,10 +35,21 @@ int mv_window_open_options(const MvWindowOptions *options)
            options->mode == MV_WINDOW_MODE_WINDOWED ? mv_window_open(options->width,
            options->height, options->title) : 0;
 }
+int mv_window_open_options_resizable(const MvWindowOptions *options, int resizable)
+{
+    (void)resizable;
+    return mv_window_open_options(options);
+}
 int mv_window_open_game(const MvWindowOptions *window, const MvGameResolution *game)
 {
     if (game && !mv_game_resolution_valid(game)) return 0;
     return game ? 0 : mv_window_open_options(window);
+}
+int mv_window_open_game_resizable(const MvWindowOptions *window,
+                                  const MvGameResolution *game, int resizable)
+{
+    (void)resizable;
+    return mv_window_open_game(window, game);
 }
 int mv_window_set_mode(MvWindowMode mode) { (void)mode; return 0; }
 int mv_window_mode(MvWindowMode *mode) { (void)mode; return 0; }
@@ -69,6 +80,14 @@ int mv_window_size(int *width, int *height)
     *height = 0;
     return 0;
 }
+int mv_window_position(int *x, int *y) { (void)x; (void)y; return 0; }
+int mv_window_set_position(int x, int y) { (void)x; (void)y; return 0; }
+int mv_window_center(void) { return 0; }
+int mv_window_state(MvWindowState *state) { (void)state; return 0; }
+int mv_window_focused(void) { return -1; }
+int mv_window_minimize(void) { return 0; }
+int mv_window_maximize(void) { return 0; }
+int mv_window_restore(void) { return 0; }
 int mv_game_size(int *width, int *height)
 {
     if (!width || !height) return 0;

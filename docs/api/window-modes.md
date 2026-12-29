@@ -42,6 +42,46 @@ Window title and size are also available as `mv.window.set_title(title)`,
 `mv.window.size()`, and `mv.window.set_size(width, height)`. Their established
 flat aliases remain `mv.set_title`, `mv.set_window_size`, and `mv.window_size`.
 
+## Window controls
+
+The desktop GLFW backend provides placement and window-state requests:
+
+```lua
+local x, y = mv.window.position()
+mv.window.set_position(x + 24, y + 24)
+mv.window.center()
+mv.window.maximize()
+print(mv.window.state(), mv.window.focused())
+mv.window.restore()
+mv.window.minimize()
+```
+
+Coordinates are signed logical desktop coordinates. Position and state getters
+report observed operating-system state. Setters report that the request was
+accepted, not that the window manager has completed it. `window.state()` returns
+`"normal"`, `"minimized"` or `"maximized"`. `window.focused()` is a boolean.
+Position and centering are unsupported on Wayland and for fullscreen windows.
+Minimize, maximize, and restore requests are also rejected on Wayland and for
+fullscreen windows. On Wayland, `window.state()` can report normal, but the
+backend cannot report a minimized or maximized state. The window manager can
+reject or delay supported desktop requests. Backends without an operation
+report an error instead of silently accepting a no-op.
+All requests require the owner thread and must run outside an active render
+frame. Focus changes do not pause game processes.
+
+`mv.window.resized()` and the flat `mv.window_resized()` report whether the
+logical window size changed since the preceding logical tick. The result is a
+non-consuming snapshot, coalesces multiple changes, and is shared by all
+processes in that tick. A render frame without a simulation tick does not
+consume the event. Catch-up ticks do not replay it. In headless Lua, calls to
+`set_window_size` update the virtual size and produce the same tick snapshot.
+Headless C window operations and graphical state operations are unsupported.
+
+The default window is resizable. Set `resizable = false` in Lua startup options,
+or `[window] resizable = false` in `malvado.toml`, to disable interactive
+resizing. Programmatic resizing remains available. The setting is ignored by
+headless Lua and is not supported by Android exports.
+
 ## Logical game resolution
 
 A game can render at a fixed logical size and scale that image into its window.
@@ -109,6 +149,5 @@ use the selected monitor's GLFW video mode; borderless windows use its logical
 screen bounds.
 
 Monitor selection and safe restoration are supported by the desktop GLFW
-backend. Wayland still rejects non-windowed modes. Render FPS and VSync, title
-and icon options, and six other startup options discussed for the wider window
-work remain pending. This list does not assign a release or close issue #34.
+backend. Wayland still rejects non-windowed modes and desktop placement
+requests. State controls depend on the platform window manager.

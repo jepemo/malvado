@@ -57,6 +57,22 @@ fn main() {
         assert!((0.0..80.0).contains(&x) && (0.0..60.0).contains(&y));
     }
     drop(virtual_window);
+    let fixed = Window::open_resizable(160, 120, "Fixed-size Rust window", false).unwrap();
+    drop(fixed);
+    let fixed_virtual = Window::open_with_game_resolution_resizable(
+        160,
+        120,
+        "Fixed virtual Rust window",
+        malvado::window::WindowMode::Windowed,
+        Some(GameResolution {
+            width: 80,
+            height: 60,
+            scale_mode: ScaleMode::Integer,
+        }),
+        false,
+    )
+    .unwrap();
+    drop(fixed_virtual);
     for _ in 0..2 {
         let window = Window::open(160, 120, "Malvado Rust window").unwrap();
         assert_eq!(window.size(), (160, 120));
@@ -94,4 +110,15 @@ fn main() {
         std::mem::forget(window.frame(Color::default()).unwrap());
         assert_eq!(window.set_size(160, 120), Err(Error::Busy));
     }
+    let managed = malvado::Game::windowed_with_options(
+        160,
+        120,
+        "Fixed managed Rust window",
+        malvado::GameOptions {
+            resizable: Some(false),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(managed);
 }

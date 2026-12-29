@@ -146,13 +146,13 @@ const groups = [
     id: 'platform', label: 'Platform', ns: 'time', guide: 'runner-timing',
     aliases: { time_seconds: 'seconds', game_time_ms: 'game_ms', game_ticks: 'ticks' },
     summary: 'Start the game, change the window and read the clock.',
-    flat: ['start', 'set_fps', 'set_title', 'set_window_size', 'window_size', 'game_size', 'window_to_game', 'set_window_mode', 'window_mode', 'time_seconds', 'time_ms', 'game_time_ms', 'game_ticks', 'fade_to', 'fade_off',
+    flat: ['start', 'set_fps', 'set_title', 'set_window_size', 'window_size', 'window_resized', 'window_position', 'set_window_position', 'window_center', 'window_minimize', 'window_maximize', 'window_restore', 'window_state', 'window_focused', 'game_size', 'window_to_game', 'set_window_mode', 'window_mode', 'time_seconds', 'time_ms', 'game_time_ms', 'game_ticks', 'fade_to', 'fade_off',
       'fade_on', 'fade_active', 'fade_color', 'rand', 'rand_seed'],
     constants: ['SCALE_INTEGER', 'SCALE_FIT'],
   },
   {
     id: 'window', label: 'Window', ns: 'window', guide: 'window-modes',
-    summary: 'Read or change the current window mode.',
+    summary: 'Read and change desktop window placement and state.',
   },
   {
     id: 'diagnostics', label: 'Diagnostics', guide: 'diagnostics',

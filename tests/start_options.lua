@@ -29,6 +29,8 @@ assert(not pcall(mv.start, init, {title = "a\0b"}))
 assert(not pcall(mv.start, init, {unknown = true}))
 assert(not pcall(mv.start, init, {window_mode = "invalid"}))
 assert(not pcall(mv.start, init, {window_mode = "windowed\0bad"}))
+assert(not pcall(mv.start, init, {resizable = "false"}))
+assert(not pcall(mv.start, init, {resizable = 0}))
 assert(not pcall(mv.start, init, {debug = {fps = 1}}))
 assert(not pcall(mv.start, init, {debug = {fps = true, unknown = true}}))
 assert(not pcall(mv.start, init, {debug = {unknown = true}}))
@@ -40,7 +42,11 @@ assert(mv.WINDOW_MODE_WINDOWED == "windowed" and mv.WINDOW_MODE_BORDERLESS == "b
 assert(mv.SCALE_INTEGER == "integer" and mv.SCALE_FIT == "fit")
 assert(type(mv.window.set_mode) == "function" and type(mv.window.mode) == "function" and
   type(mv.window.set_title) == "function" and type(mv.window.size) == "function" and
-  type(mv.window.set_size) == "function")
+  type(mv.window.set_size) == "function" and type(mv.window.position) == "function" and
+  type(mv.window.set_position) == "function" and type(mv.window.center) == "function" and
+  type(mv.window.minimize) == "function" and type(mv.window.maximize) == "function" and
+  type(mv.window.restore) == "function" and type(mv.window.state) == "function" and
+  type(mv.window.focused) == "function" and type(mv.window.resized) == "function")
 assert(not pcall(mv.start, init, {window_mode = mv.WINDOW_MODE_BORDERLESS}))
 local android = os.getenv("MALVADO_TEST_ANDROID") == "1"
 local function unexpected_init() error("unexpected initializer") end
@@ -63,6 +69,7 @@ local function expect_game_size(width, height)
   assert(w == width and h == height)
 end
 local calls = 0
+local resize_observer_calls = 0
 local standard_debug = debug
 local options = {width = 320, height = 240, debug = true}
 if not android then
@@ -70,11 +77,21 @@ if not android then
 end
 local Resize = mv.process(function()
   expect_size(360, 270)
-  mv.set_window_size(640, 480)
+  assert(mv.window_resized() and mv.window_resized())
+  mv.set_window_size(360, 270)
   mv.frame()
+  assert(not mv.window_resized())
+  mv.set_window_size(640, 480)
+  assert(not mv.window_resized())
+  mv.frame()
+  assert(mv.window_resized())
   expect_size(640, 480)
   expect_game_size(android and 640 or 160, android and 480 or 120)
   calls = calls + 1
+end)
+local ResizeObserver = mv.process(function()
+  assert(mv.window_resized())
+  resize_observer_calls = resize_observer_calls + 1
 end)
 mv.start(function()
   assert(debug == standard_debug)
@@ -103,6 +120,8 @@ mv.start(function()
   assert(set_mode == nil and mode == nil and size == nil and set_size == nil)
   assert(game_size == mv.game_size and window_to_game == mv.window_to_game and
     mouse_game_position == mv.mouse_game_position)
+  assert(window_resized == mv.window_resized and window_position == mv.window_position and
+    set_window_position == mv.set_window_position and window_state == mv.window_state)
   assert(set_title == mv.set_title and set_title == mv.window.set_title)
   assert(debug_config().colliders)
   set_debug {colliders = false}
@@ -123,9 +142,11 @@ mv.start(function()
   mv.set_window_size(360, 270)
   mv.set_window_size(360, 270)
   expect_size(360, 270)
+  ResizeObserver()
   Resize()
 end, options)
 assert(calls == 1)
+assert(resize_observer_calls == 1)
 resize_error("requires a running game", 320, 240)
 expect_size(640, 480)
 assert(not pcall(mv.start, init))

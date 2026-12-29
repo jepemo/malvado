@@ -43,6 +43,8 @@ pub struct GameOptions {
     pub game_info: GameInfo,
     /// Enable context-owned persistent storage with this application identity.
     pub storage: Option<crate::StorageOptions>,
+    /// Whether users can resize the managed window. Defaults to true.
+    pub resizable: Option<bool>,
 }
 
 fn game_info_native(info: &GameInfo) -> Result<(sys::MvGameInfo, [Option<CString>; 3]), Error> {

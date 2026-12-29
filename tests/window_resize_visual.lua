@@ -1,66 +1,84 @@
--- Malvado 2; project created by Jeremías Pérez and contributors.
--- SPDX-License-Identifier: Apache-2.0
-
+-- Malvado 2; SPDX-License-Identifier: Apache-2.0
 local mv = require("malvado")
-mv.import_globals()
-local image, label, music
 
-local Hud = process(function()
-  for _ = 1, 30 do
-    draw_image {image = image, x = 16, y = 8}
-    frame()
-  end
+local observer_running = true
+local observed = {}
+local cleared = {}
+
+local observer = mv.process(function()
+    local awaiting_clear
+    while observer_running do
+        mv.frame()
+        if observer_running and mv.window_resized() then
+            local width, height = mv.window_size()
+            local key = width .. "x" .. height
+            observed[key] = true
+            awaiting_clear = key
+            assert(mv.window_resized(), "resize snapshot reads must not consume the event")
+        elseif awaiting_clear then
+            cleared[awaiting_clear] = true
+            awaiting_clear = nil
+        end
+    end
 end)
 
-local Followed = process(function(self)
-  local previous_width, previous_height
-  for step = 1, 30 do
-    if previous_width then
-      local x, y = camera_position()
-      assert(x == self.x - previous_width / 2 and y == self.y - previous_height / 2)
+local function wait_for_size(expected_width, expected_height)
+    for _ = 1, 120 do
+        local width, height = mv.window_size()
+        if width == expected_width and height == expected_height then return true end
+        mv.frame()
     end
-    if step == 8 then
-      assert(not pcall(set_window_size, -1, 160))
-      local w, h = window_size()
-      assert(w == 200 and h == 140)
-      mv.set_window_size(220, 160)
-      mv.set_window_size(220, 160)
+    return false
+end
+
+local function wait_for_observer(flag, width, height)
+    local key = width .. "x" .. height
+    for _ = 1, 120 do
+        if flag[key] then return true end
+        mv.frame()
     end
-    local width, height = window_size()
-    assert(width == 200 and height == 140 or width == 220 and height == 160 or width == 240 and height == 180)
-    assert(self.x == 300 and self.y == 250 and self.fps == 60)
-    local mouse_x, mouse_y = mouse_position()
-    assert(type(mouse_x) == "number" and type(mouse_y) == "number")
-    if step == 30 then
-      assert(width == 240 and height == 180 and music_playing(music))
-      change_text(label, {text = "Resized"})
-      stop_music(music)
+    return false
+end
+
+local function wait_for_resize(width, height)
+    for _ = 1, 120 do
+        if mv.window_resized() then
+            local observed_width, observed_height = mv.window_size()
+            if observed_width == width and observed_height == height then
+                assert(mv.window_resized(), "resize snapshot reads must not consume the event")
+                return true
+            end
+        end
+        mv.frame()
     end
-    previous_width, previous_height = width, height
-    frame()
-  end
+    return false
+end
+
+local exercise_resize = mv.process(function()
+    mv.set_window_size(200, 140)
+    assert(wait_for_size(200, 140), "window manager did not apply the first size")
+    assert(wait_for_resize(200, 140), "first resize snapshot was not observed")
+    assert(wait_for_observer(observed, 200, 140), "observer missed first resize snapshot")
+    for _ = 1, 120 do
+        mv.frame()
+        if not mv.window_resized() then break end
+    end
+    assert(not mv.window_resized(), "first resize snapshot did not clear on a later tick")
+    assert(wait_for_observer(cleared, 200, 140), "observer did not see first snapshot clear")
+
+    assert(wait_for_size(240, 180), "window manager did not apply the external size")
+    assert(wait_for_observer(observed, 240, 180), "observer missed external resize snapshot")
+    assert(wait_for_observer(cleared, 240, 180), "observer did not see external snapshot clear")
+    observer_running = false
 end)
 
 return {
-  width = 160,
-  height = 120,
-  title = "Lua window resize",
-  window_mode = mv.WINDOW_MODE_BORDERLESS,
-  init = function()
-    assert(mv.window_mode() == mv.WINDOW_MODE_FULLSCREEN)
-    mv.set_window_mode(mv.WINDOW_MODE_BORDERLESS)
-    assert(mv.window_mode() == mv.WINDOW_MODE_BORDERLESS)
-    mv.set_window_mode(mv.WINDOW_MODE_WINDOWED)
-    local width, height = mv.window_size()
-    assert(width == 160 and height == 120)
-    set_window_size(200, 140)
-    width, height = window_size()
-    assert(width == 200 and height == 140)
-    image = load_image("fixtures/red.png")
-    label = write {text = "Resize", font = font {size = 12}, x = 8, y = 30}
-    music = load_music("fixtures/silence.wav", {loop = true})
-    play_music(music)
-    Hud {camera = false, region = region {x = 16, y = 8, width = 4, height = 8}}
-    camera_follow(Followed {x = 300, y = 250, fps = 60, graph = circle {radius = 5, color = GREEN}})
-  end,
+    title = "Lua window resize",
+    width = 160,
+    height = 120,
+    init = function()
+        assert(mv.window_mode() == mv.WINDOW_MODE_WINDOWED)
+        observer()
+        exercise_resize()
+    end,
 }

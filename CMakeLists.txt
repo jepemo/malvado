@@ -1435,8 +1435,25 @@ if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
     add_executable(window-resize-visual-test tests/window_resize_visual.c)
     target_include_directories(window-resize-visual-test PRIVATE src "${raylib_SOURCE_DIR}/src/external/glfw/include")
     target_link_libraries(window-resize-visual-test PRIVATE malvado_lua_binding Threads::Threads)
-    add_test(NAME visual_window_resize COMMAND window-resize-visual-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/window_resize_visual.lua)
-    set_tests_properties(visual_window_resize PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME visual_window_resize_native COMMAND window-resize-visual-test native)
+    add_test(NAME visual_window_resize_startup_fixed COMMAND window-resize-visual-test fixed)
+    add_test(NAME visual_window_resize_startup_fullscreen COMMAND window-resize-visual-test fullscreen)
+    add_test(NAME visual_window_resize_runner COMMAND window-resize-visual-test runner
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/window_resize_visual.lua)
+    set_tests_properties(visual_window_resize_native visual_window_resize_startup_fixed PROPERTIES
+      TIMEOUT 20 RUN_SERIAL TRUE WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(visual_window_resize_startup_fullscreen visual_window_resize_runner PROPERTIES
+      TIMEOUT 30 RUN_SERIAL TRUE WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      find_program(MALVADO_XVFB_RUN xvfb-run)
+      find_program(MALVADO_OPENBOX openbox)
+      if(MALVADO_XVFB_RUN AND MALVADO_OPENBOX)
+        add_test(NAME wm_window_resize_native COMMAND sh
+          ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_window_resize_wm.sh
+          $<TARGET_FILE:window-resize-visual-test> native)
+        set_tests_properties(wm_window_resize_native PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+      endif()
+    endif()
   endif()
   if(MALVADO_BUILD_ASSETS)
     add_executable(aseprite-example-visual-test tests/aseprite_example_visual.c)
@@ -1965,6 +1982,8 @@ target_compile_definitions(start-injection-binding PRIVATE
   luaL_newstate=test_lua_newstate luaL_openselectedlibs=test_lua_openlibs lua_close=test_lua_close
   mv_window_open=test_window_open mv_window_open_options=test_window_open_options
   mv_window_open_game=test_window_open_game
+  mv_window_open_options_resizable=test_window_open_options_resizable
+  mv_window_open_game_resizable=test_window_open_game_resizable
   mv_window_close=test_window_close)
 if(MALVADO_BUILD_ASSETS)
   target_compile_definitions(start-injection-binding PRIVATE MALVADO_BUILD_ASSETS)
@@ -1993,7 +2012,8 @@ add_executable(start-injection-test tests/start_injection.c)
 target_include_directories(start-injection-test PRIVATE src)
 target_link_libraries(start-injection-test PRIVATE start-injection-binding)
 add_test(NAME lua_start_injection COMMAND start-injection-test
-  ${CMAKE_CURRENT_SOURCE_DIR}/tests/start_injection.lua ${CMAKE_CURRENT_SOURCE_DIR}/tests/start_window_caught.lua)
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/start_injection.lua ${CMAKE_CURRENT_SOURCE_DIR}/tests/start_window_caught.lua
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/start_window_resizable_override.lua)
 set_tests_properties(lua_start_injection PROPERTIES TIMEOUT 15)
 
 endif() # MALVADO_BUILD_LUA

@@ -2,6 +2,7 @@
 
 ## Added
 
+- Desktop windows can be positioned, centered, minimized, maximized, restored, and queried for observed state and focus in C, Lua, and Rust. `window_resized()` reports coalesced logical-size changes once per simulation tick, including Lua headless virtual resizing. Lua startup and `[window].resizable` configure user resizing; see [window controls](../api/window-modes.md#window-controls).
 - C, Lua, and Rust cameras support uniform zoom from 1/1024 through 1024 and bidirectional world/logical-screen conversion. Zoom scales world graphics and process commands while viewport clips and screen-space UI stay fixed. Follow centers using the visible world extent. Lua adds `camera_set_zoom`, `camera_zoom`, `camera_to_world`, `camera_to_screen`, the `mv.camera` namespace, and matching camera methods. See [2D cameras](../api/cameras.md) and the aligned [camera navigation example](../../examples/camera-navigation/README.md).
 - Draw points, triangles, ellipses, polygons, polylines, arcs, sectors and Bezier curves in Lua, C and Rust. Polygons can be concave. A see-through shape has one even color, also where its line crosses itself. See [2D shapes](../api/drawing.md), the [drawing showcase](../../examples/drawing-showcase/README.md) and the [vector asteroids game](../../examples/vector-asteroids/README.md).
 - `draw_rect` has a corner `radius` and an outline `thickness`. `draw_circle` has an outline `thickness`. A thick outline is centered on the edge. The defaults draw the same pixels as before.

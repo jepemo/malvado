@@ -222,6 +222,10 @@ typedef struct {
 /* Checked additive constructor. A zero-initialized options value is windowed.
  * Explicit non-windowed modes require a desktop GLFW backend. */
 int mv_window_open_options(const MvWindowOptions *options);
+/* Like mv_window_open_options, with an explicit desktop resize policy.
+ * Resizable must be 0 or 1. Non-desktop backends reject false. The ordinary
+ * open functions retain their resizable=true behavior. */
+int mv_window_open_options_resizable(const MvWindowOptions *options, int resizable);
 typedef enum { MV_SCALE_INTEGER = 0, MV_SCALE_FIT = 1 } MvScaleMode;
 typedef struct { int width, height; MvScaleMode scale_mode; } MvGameResolution;
 /* Open a window with an optional logical game resolution. A NULL game value
@@ -229,6 +233,8 @@ typedef struct { int width, height; MvScaleMode scale_mode; } MvGameResolution;
  * use positive dimensions no greater than 4096 per axis or 4194304 pixels.
  * Scaling is available on desktop GLFW only. */
 int mv_window_open_game(const MvWindowOptions *window, const MvGameResolution *game);
+int mv_window_open_game_resizable(const MvWindowOptions *window,
+                                  const MvGameResolution *game, int resizable);
 /* Set or read the effective mode. Setter is owner-thread and outside-frame;
  * minimized/maximized windows reject changes. */
 int mv_window_set_mode(MvWindowMode mode);
@@ -243,6 +249,25 @@ int mv_window_set_size(int width, int height);
 /* Write window dimensions in logical pixels. Return 0 and write zeros when
  * no window is open, or return 0 without writing for a NULL output pointer. */
 int mv_window_size(int *width, int *height);
+/* Non-consuming event committed by mv_input_tick; coalesces logical-size changes. */
+int mv_window_resized(void);
+typedef enum { MV_WINDOW_STATE_NORMAL, MV_WINDOW_STATE_MINIMIZED,
+               MV_WINDOW_STATE_MAXIMIZED } MvWindowState;
+/* Position is signed logical desktop space. Position and center are
+ * unsupported on Wayland and fullscreen windows. State getters report
+ * observed state; request functions report OS acceptance and require owner
+ * thread/outside-frame. Wayland and fullscreen state requests are rejected.
+ * Window managers can defer or ignore supported requests. Getters return 0 when
+ * unavailable. mv_window_focused returns 1/0 for focused/not focused and -1
+ * when focus queries are unsupported. Headless/Android return unavailable. */
+int mv_window_position(int *x, int *y);
+int mv_window_set_position(int x, int y);
+int mv_window_center(void);
+int mv_window_state(MvWindowState *state);
+int mv_window_focused(void);
+int mv_window_minimize(void);
+int mv_window_maximize(void);
+int mv_window_restore(void);
 /* Read configured logical game dimensions, or the window size when no game
  * resolution was configured. Return 0 and write zeros when unavailable. */
 int mv_game_size(int *width, int *height);

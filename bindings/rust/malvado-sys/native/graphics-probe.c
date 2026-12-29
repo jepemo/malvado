@@ -16,12 +16,18 @@
 #include <stdio.h>
 _Static_assert(_Generic(&mv_window_open, int (*)(int, int, const char *): 1, default: 0), "mv_window_open signature");
 _Static_assert(_Generic(&mv_window_open_options, int (*)(const MvWindowOptions *): 1, default: 0), "mv_window_open_options signature");
+_Static_assert(_Generic(&mv_window_open_options_resizable, int (*)(const MvWindowOptions *, int): 1, default: 0), "mv_window_open_options_resizable signature");
 _Static_assert(_Generic(&mv_window_open_game, int (*)(const MvWindowOptions *, const MvGameResolution *): 1, default: 0), "mv_window_open_game signature");
 _Static_assert(_Generic(&mv_window_mode, int (*)(MvWindowMode *): 1, default: 0), "mv_window_mode signature");
 _Static_assert(_Generic(&mv_window_set_mode, int (*)(MvWindowMode): 1, default: 0), "mv_window_set_mode signature");
 _Static_assert(_Generic(&mv_window_set_title, int (*)(const char *): 1, default: 0), "mv_window_set_title signature");
 _Static_assert(_Generic(&mv_window_set_size, int (*)(int, int): 1, default: 0), "mv_window_set_size signature");
 _Static_assert(_Generic(&mv_window_size, int (*)(int *, int *): 1, default: 0), "mv_window_size signature");
+_Static_assert(_Generic(&mv_window_open_game_resizable, int (*)(const MvWindowOptions *, const MvGameResolution *, int): 1, default: 0), "mv_window_open_game_resizable signature");
+_Static_assert(_Generic(&mv_window_resized, int (*)(void): 1, default: 0), "mv_window_resized signature");
+_Static_assert(_Generic(&mv_window_set_position, int (*)(int, int): 1, default: 0), "mv_window_set_position signature");
+_Static_assert(_Generic(&mv_window_position, int (*)(int *, int *): 1, default: 0), "mv_window_position signature");
+_Static_assert(_Generic(&mv_window_state, int (*)(MvWindowState *): 1, default: 0), "mv_window_state signature");
 _Static_assert(_Generic(&mv_game_size, int (*)(int *, int *): 1, default: 0), "mv_game_size signature");
 _Static_assert(_Generic(&mv_window_to_game, int (*)(double, double, double *, double *): 1, default: 0), "mv_window_to_game signature");
 _Static_assert(_Generic(&mv_mouse_game_position, int (*)(double *, double *): 1, default: 0), "mv_mouse_game_position signature");

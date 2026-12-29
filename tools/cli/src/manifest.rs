@@ -41,6 +41,7 @@ pub(crate) struct Window {
     pub(crate) width: Option<u32>,
     pub(crate) height: Option<u32>,
     pub(crate) mode: Option<String>,
+    pub(crate) resizable: Option<bool>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -500,6 +501,9 @@ impl Loaded {
             if let Some(value) = &window.mode {
                 fields.push(format!("m={value}"));
             }
+            if let Some(value) = window.resizable {
+                fields.push(format!("z={}", u8::from(value)));
+            }
         }
         if let Some(value) = m.project.as_ref().and_then(|p| p.name.as_ref()) {
             fields.push(format!("n={}", hex(value)));
@@ -844,6 +848,21 @@ mod tests {
                 "{mode}"
             );
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn packets_explicit_resizable_false_and_omits_default() {
+        let root = std::env::temp_dir().join(format!("malvado-resizable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("malvado.toml"), "[window]\nresizable = false\n").unwrap();
+        let loaded = Loaded::read(&root).unwrap().unwrap();
+        assert_eq!(loaded.startup_packet(true), "v1;z=0");
+        assert_eq!(loaded.startup_packet(false), "v1;z=0");
+        fs::write(root.join("malvado.toml"), "[window]\nresizable = true\n").unwrap();
+        let loaded = Loaded::read(&root).unwrap().unwrap();
+        assert_eq!(loaded.startup_packet(true), "v1;z=1");
         fs::remove_dir_all(root).unwrap();
     }
 

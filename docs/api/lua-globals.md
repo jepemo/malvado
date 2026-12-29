@@ -154,6 +154,15 @@ numeric limits, angle units and process-collider behavior.
 | `set_title` | `mv.set_title` |
 | `set_window_size` | `mv.set_window_size` |
 | `window_size` | `mv.window_size` |
+| `window_resized` | `mv.window_resized` |
+| `window_position` | `mv.window_position` |
+| `set_window_position` | `mv.set_window_position` |
+| `window_center` | `mv.window_center` |
+| `window_minimize` | `mv.window_minimize` |
+| `window_maximize` | `mv.window_maximize` |
+| `window_restore` | `mv.window_restore` |
+| `window_state` | `mv.window_state` |
+| `window_focused` | `mv.window_focused` |
 | `game_size` | `mv.game_size` |
 | `window_to_game` | `mv.window_to_game` |
 | `mouse_game_position` | `mv.mouse_game_position` |
