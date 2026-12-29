@@ -80,7 +80,7 @@ main(void)
     int failures = 0, later_failure = 0, successes = 0;
     for (size_t fail = 0; fail < 40; ++fail) {
         Allocator allocator = {0, SIZE_MAX};
-        lua_State *L = lua_newstate(allocate, &allocator);
+        lua_State *L = lua_newstate(allocate, &allocator, 0);
         assert(L);
         lua_newtable(L);
         for (int i = 0; i < NAME_COUNT; ++i) {

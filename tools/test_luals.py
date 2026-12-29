@@ -421,7 +421,7 @@ def write_luarc(directory, with_globals):
     if with_globals:
         library.append(str(TYPES / "globals"))
     (directory / ".luarc.json").write_text(json.dumps({
-        "runtime.version": "Lua 5.4",
+        "runtime.version": "Lua 5.5",
         "workspace.library": library,
         "workspace.checkThirdParty": False,
     }, indent=2) + "\n", encoding="utf-8")

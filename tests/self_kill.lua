@@ -26,6 +26,40 @@ local observer = mv.process(function()
   ok, message = coroutine.close(killed_thread)
   assert(not ok and message:find("managed process", 1, true))
 end)
+local close_survived = false
+local close_self = mv.process(function(self)
+  local ok, message = coroutine.close()
+  assert(not ok and message:find("managed process", 1, true))
+  assert(not pcall(coroutine.resume), "resume needs a coroutine argument")
+  mv.frame()
+  close_survived = self.status == "running"
+end)
+-- Close callbacks run when the process is no longer alive.
+local close_order = {}
+local closing = mv.process(function(self)
+  local name, close_running = self.name, self.close_running
+  local first <close> = setmetatable({}, {__close = function()
+    close_order[#close_order + 1] = name .. " first"
+  end})
+  local second <close> = setmetatable({}, {__close = function()
+    local ok, message = close_running()
+    assert(not ok and message:find("managed process", 1, true))
+    close_order[#close_order + 1] = name .. " second"
+  end})
+  while true do mv.frame() end
+end)
+local close_killer = mv.process(function()
+  local implicit_close = closing {name = "implicit", close_running = function()
+    return coroutine.close()
+  end}
+  local explicit_close = closing {name = "explicit", close_running = function()
+    return coroutine.close(coroutine.running())
+  end}
+  mv.frame()
+  mv.frame()
+  mv.kill(implicit_close)
+  mv.kill(explicit_close)
+end)
 local tree_closed, tree_after, rejected, detached_survived = 0, false, false, false
 local root_id
 local child = mv.process(function(self)
@@ -57,6 +91,15 @@ ok, value = coroutine.resume(ordinary)
 assert(ok and value == 43 and coroutine.close(ordinary))
 local spare = coroutine.create(function() coroutine.yield() end)
 assert(coroutine.resume(spare) and coroutine.close(spare))
+
+local self_closed, self_after = false, false
+local closes_itself = coroutine.create(function()
+  local resource <close> = setmetatable({}, {__close = function() self_closed = true end})
+  coroutine.close()
+  self_after = true
+end)
+assert(coroutine.resume(closes_itself) and coroutine.status(closes_itself) == "dead")
+assert(self_closed and not self_after)
 
 local implicit_handle, queued = nil, setmetatable({}, {__mode = "v"})
 local implicit_closed, owned_text = 0, nil
@@ -108,7 +151,7 @@ end)
 mv.start(function()
   local killed, failure = pcall(mv.kill)
   assert(not killed and failure:find("requires a running process", 1, true))
-  P {}; observer {}; root_id = root {}
+  P {}; observer {}; close_self {}; close_killer {}; root_id = root {}
   implicit_handle = implicit {}
   local message = {damage = 50}
   queued[1] = message
@@ -118,3 +161,7 @@ end)
 assert(closed == 1 and not after and saved.reason == "killed")
 assert(implicit_closed == 1 and implicit_handle.reason == "killed")
 assert(rejected and tree_closed == 1 and not tree_after and detached_survived)
+assert(close_survived)
+table.sort(close_order)
+assert(table.concat(close_order, ",") ==
+  "explicit first,explicit second,implicit first,implicit second")

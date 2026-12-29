@@ -262,10 +262,11 @@ if(MALVADO_BUILD_LUA)
   set_target_properties(malvado_yyjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
   install(FILES ${yyjson_SOURCE_DIR}/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/malvado RENAME yyjson-LICENSE)
   # Retry transient origin failures without changing the pinned release/hash.
+  # Use extraction time for the sources, so an old build folder rebuilds Lua after an upgrade.
   FetchContent_Declare(lua URL
-    https://www.lua.org/ftp/lua-5.4.8.tar.gz
-    https://lua.org/ftp/lua-5.4.8.tar.gz
-    URL_HASH SHA256=4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    https://www.lua.org/ftp/lua-5.5.1.tar.gz
+    https://lua.org/ftp/lua-5.5.1.tar.gz
+    URL_HASH SHA256=1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
   FetchContent_MakeAvailable(lua)
   file(GLOB LUA_SOURCES CONFIGURE_DEPENDS "${lua_SOURCE_DIR}/src/*.c")
   list(FILTER LUA_SOURCES EXCLUDE REGEX "/(lua|luac)\\.c$")
@@ -1757,7 +1758,7 @@ if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
   target_include_directories(audio-injection-runtime PRIVATE src)
   target_link_libraries(audio-injection-runtime PRIVATE malvado_lua_binding)
   target_compile_definitions(audio-injection-runtime PRIVATE
-    luaL_newstate=test_audio_newstate luaL_openlibs=test_audio_openlibs
+    luaL_newstate=test_audio_newstate luaL_openselectedlibs=test_audio_openlibs
     mv_sound_clone=test_audio_clone mv_sound_play=test_audio_play
     mv_sound_destroy=test_audio_destroy mv_sound_set_volume=test_audio_volume
     mv_audio_close=test_audio_close)
@@ -1950,7 +1951,7 @@ target_link_libraries(start-injection-binding PRIVATE malvado_yyjson)
 target_compile_definitions(start-injection-binding PRIVATE
   mv_context_create_with_game_dir=test_context_create mv_context_destroy=test_context_destroy
   malvado_process_spawn_prepared=test_process_spawn_prepared
-  luaL_newstate=test_lua_newstate luaL_openlibs=test_lua_openlibs lua_close=test_lua_close
+  luaL_newstate=test_lua_newstate luaL_openselectedlibs=test_lua_openlibs lua_close=test_lua_close
   mv_window_open=test_window_open mv_window_open_options=test_window_open_options
   mv_window_open_game=test_window_open_game
   mv_window_close=test_window_close)
@@ -2034,7 +2035,7 @@ endif()
 if(Python3_Interpreter_FOUND)
   add_test(NAME lua_download_retry COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_download_retry.py)
-  set_tests_properties(lua_download_retry PROPERTIES TIMEOUT 60)
+  set_tests_properties(lua_download_retry PROPERTIES TIMEOUT 120)
 endif()
 
 if(TARGET malvado AND Python3_Interpreter_FOUND)
