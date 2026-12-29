@@ -11,6 +11,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 unsafe extern "C" {
     fn mv_keyboard_sample(key: i32, pressed: i32, released: i32);
     fn malvado_test_frame_hash(light: *mut i32) -> u64;
+    fn malvado_test_pixel(x: i32, y: i32, r: i32, g: i32, b: i32) -> i32;
 }
 
 fn press(key: Key) {
@@ -180,6 +181,60 @@ mod pixel_editor {
     }
 }
 
+#[allow(dead_code, reason = "exercise the lesson with a test host")]
+mod drawing_showcase {
+    include!("../examples/drawing-showcase.rs");
+
+    /// The C and Lua test reads the same list of pixels.
+    const PIXELS: &str = include_str!("../../../../tests/drawing_showcase_pixels.inc");
+
+    pub fn verify() -> Result<(), Error> {
+        let window = super::Window::open(640, 450, "Showcase check")?;
+        let mut game = Game::new()?;
+        game.spawn(showcase)?;
+        game.tick()?;
+        let frame = window.frame(BLACK)?;
+        frame.process_graphics(&game)?;
+        for line in PIXELS.lines() {
+            let values: Vec<i32> = line
+                .split(|c: char| !c.is_ascii_digit())
+                .filter_map(|word| word.parse().ok())
+                .collect();
+            let [x, y, r, g, b] = values[..] else {
+                panic!("bad pixel line: {line}");
+            };
+            // SAFETY: a live main-thread frame; the helper keeps nothing.
+            let found = unsafe { super::malvado_test_pixel(x, y, r, g, b) };
+            assert_eq!(found, 1, "pixel {line}");
+        }
+        Ok(())
+    }
+}
+
+#[allow(dead_code, reason = "exercise the game with scripted keys")]
+mod vector_asteroids {
+    include!("../examples/vector-asteroids.rs");
+
+    pub fn verify() -> Result<(), Error> {
+        // Processes read keys only in a game with a window.
+        let mut game = Game::windowed(WIDTH as u32, HEIGHT as u32, "Asteroids check")?;
+        let window = game.window()?;
+        let score = spawn_game(&game)?;
+        for tick in 1..=300 {
+            if tick % 10 == 0 {
+                super::press(Key::Space);
+            }
+            window.input_tick();
+            game.tick()?;
+            let frame = window.frame(BLACK)?;
+            frame.process_graphics(&game)?;
+        }
+        // The ship stays still. It hits two rocks before a rock hits it.
+        assert_eq!((score.points.get(), score.lost.get()), (2, true));
+        Ok(())
+    }
+}
+
 struct MarkDrop(Rc<Cell<bool>>);
 impl Drop for MarkDrop {
     fn drop(&mut self) {
@@ -317,5 +372,7 @@ fn main() -> Result<(), Error> {
     catch::verify()?;
     hello::verify()?;
     moving_balls::verify()?;
-    pixel_editor::verify()
+    pixel_editor::verify()?;
+    drawing_showcase::verify()?;
+    vector_asteroids::verify()
 }

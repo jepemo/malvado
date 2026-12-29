@@ -302,6 +302,7 @@
 ---@field color MvColorNamespace
 ---@field palette MvPaletteNamespace
 ---@field image MvImageNamespace
+---@field draw MvDrawNamespace
 local malvado = {}
 
 ---@param r integer
@@ -1222,7 +1223,7 @@ function malvado.text_size(font, text) end
 ---@param options MvDrawTextOptions
 function malvado.draw_text(options) end
 
----Set the shared default color for `draw_rect`, `draw_circle`, and `draw_line`.
+---Set the shared default color for the `draw_*` shapes.
 ---@param color MvColor
 function malvado.set_color(color) end
 
@@ -1266,6 +1267,38 @@ function malvado.draw_circle(options) end
 ---Queue a line until the process next runs.
 ---@param options MvDrawLineOptions
 function malvado.draw_line(options) end
+
+---Queue one world pixel until the process next runs.
+---@param options MvDrawPointOptions
+function malvado.draw_point(options) end
+
+---Queue a filled or outlined triangle until the process next runs.
+---@param options MvDrawTriangleOptions
+function malvado.draw_triangle(options) end
+
+---Queue a filled or outlined ellipse until the process next runs.
+---@param options MvDrawEllipseOptions
+function malvado.draw_ellipse(options) end
+
+---Queue a filled or outlined polygon until the process next runs.
+---@param options MvDrawPolygonOptions
+function malvado.draw_polygon(options) end
+
+---Queue connected lines until the process next runs. They can cross.
+---@param options MvDrawPolylineOptions
+function malvado.draw_polyline(options) end
+
+---Queue a curved line around a center until the process next runs.
+---@param options MvDrawArcOptions
+function malvado.draw_arc(options) end
+
+---Queue a filled or outlined circle sector until the process next runs.
+---@param options MvDrawSectorOptions
+function malvado.draw_sector(options) end
+
+---Queue a Bezier curve until the process next runs.
+---@param options MvDrawBezierOptions
+function malvado.draw_bezier(options) end
 
 ---Set the window title.
 ---@param title string

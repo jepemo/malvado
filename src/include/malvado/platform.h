@@ -439,6 +439,30 @@ int mv_window_draw_texts(MvContext *ctx);
  * Return 0 for invalid geometry, an invalid flag, or no window. */
 int mv_window_draw_box(int x, int y, int width, int height, int filled, MvColor color);
 int mv_window_draw_circle(int x, int y, int radius, int filled, MvColor color);
+/* Draw one vector shape now. Each function has the values, checks and pixels of
+ * the mv_process_draw_* function with the same name in graphic.h. Return 1, also
+ * for an arc or sector with a zero sweep. Return 0 for invalid input, no memory,
+ * no window, or a call outside begin and end. */
+int mv_window_draw_point(int x, int y, MvColor color);
+int mv_window_draw_line(int x1, int y1, int x2, int y2, double thickness, MvColor color);
+int mv_window_draw_rect(int x, int y, int width, int height, double radius, int filled,
+    double thickness, MvColor color);
+int mv_window_draw_circle_styled(int x, int y, int radius, int filled, double thickness,
+    MvColor color);
+int mv_window_draw_triangle(int x1, int y1, int x2, int y2, int x3, int y3, int filled,
+    double thickness, MvColor color);
+int mv_window_draw_ellipse(int x, int y, int radius_x, int radius_y, double angle, int filled,
+    double thickness, MvColor color);
+int mv_window_draw_polygon(const MvDrawPoint *points, size_t count, int filled,
+    double thickness, MvColor color);
+int mv_window_draw_polyline(const MvDrawPoint *points, size_t count, int closed,
+    double thickness, MvColor color);
+int mv_window_draw_arc(int x, int y, int radius, double start, double sweep, double thickness,
+    MvColor color);
+int mv_window_draw_sector(int x, int y, int radius, double start, double sweep, int filled,
+    double thickness, MvColor color);
+int mv_window_draw_bezier(const MvDrawPoint *points, size_t count, double thickness,
+    MvColor color);
 /* Filled shapes at floating-point coordinates. Rectangles rotate clockwise
  * around the supplied pivot, in local pixels. Return 0 for invalid input. */
 int mv_window_draw_transformed_rect(float x, float y, float width, float height,

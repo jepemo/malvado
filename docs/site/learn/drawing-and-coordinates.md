@@ -43,6 +43,10 @@ Move the `mv.draw_rect` call above the loop. It will show on the first turn
 and disappear on the next. Next change `self.x` to 210. The circle moves
 while the line endpoint stays at 180.
 
+Malvado has more immediate shapes, such as polygons, arcs and curves. Lines and
+outlines have a `thickness`. Look at the
+[drawing showcase](../../examples/drawing-showcase/) to see them all.
+
 See the [Lua drawing reference](../../reference/lua/drawing/) and the
 [drawing guide for C and Lua](../../concepts/drawing/). Experimental Rust
 has [drawing and image APIs](../../concepts/rust-drawing/). Continue with
