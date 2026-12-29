@@ -11,17 +11,54 @@ import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def archive(payload=b"Pinned test payload\n"):
+def archive(payload=b"Pinned test payload\n", files=None):
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:gz") as tar:
-        info = tarfile.TarInfo("lua/README")
-        info.size = len(payload)
-        tar.addfile(info, io.BytesIO(payload))
+        for name, content in (files or {"README": payload}).items():
+            info = tarfile.TarInfo("lua/" + name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
     return output.getvalue()
+
+
+def upgrade(declaration):
+    """An existing build folder must rebuild when the pinned archive changes."""
+    with tempfile.TemporaryDirectory(prefix="malvado-lua-upgrade-") as directory:
+        root = Path(directory)
+        (root / "app.c").write_text(
+            '#include <stdio.h>\n#include "version.h"\nint library_version(void);\n'
+            'int main(void) { printf("header=%d library=%d\\n", VERSION, library_version()); return 0; }\n')
+        for version in (1, 2):
+            # Archive files are dated 1970, so they are older than the first build.
+            payload = archive(files={
+                "version.h": f"#define VERSION {version}\n".encode(),
+                "library.c": f"int library_version(void) {{ return {version}; }}\n".encode()})
+            package = root / f"lua-{version}.tar.gz"
+            package.write_bytes(payload)
+            local = re.sub(r"https://\S+", lambda _: f'"{package.as_posix()}"', declaration, count=1)
+            local = re.sub(r"https://\S+", "", local)
+            local = re.sub(r"SHA256=\w+", "SHA256=" + hashlib.sha256(payload).hexdigest(), local)
+            (root / "CMakeLists.txt").write_text(
+                'cmake_minimum_required(VERSION 3.20)\nproject(upgrade C)\n'
+                'include(FetchContent)\n' + local + '\nFetchContent_MakeAvailable(lua)\n'
+                'add_library(library STATIC ${lua_SOURCE_DIR}/library.c)\n'
+                'add_executable(app app.c)\n'
+                'target_include_directories(app PRIVATE ${lua_SOURCE_DIR})\n'
+                'target_link_libraries(app PRIVATE library)\n'
+                'add_custom_target(show COMMAND app)\n')
+            for command in (["-S", str(root), "-B", str(root / "build")],
+                            ["--build", str(root / "build"), "--target", "show"]):
+                result = subprocess.run(["cmake", *command], capture_output=True, text=True, timeout=40)
+                assert result.returncode == 0, result.stdout + result.stderr
+            assert f"header={version} library={version}" in result.stdout, result.stdout
+            # Some versions of make compare file times in whole seconds.
+            time.sleep(1.1)
+    print("PASS: upgrade rebuilds the library and its users")
 
 
 def scenario(mode, declaration, payload):
@@ -83,6 +120,7 @@ def main():
     payload = archive()
     for mode in ("transient", "permanent", "corrupt"):
         scenario(mode, declaration, payload)
+    upgrade(declaration)
 
 
 if __name__ == "__main__":
