@@ -30,14 +30,57 @@ start(function() Overlay() end)
 ```
 
 Call these functions inside a running process. Each takes one options table
-and returns no values. The module has the same functions as
-`mv.draw_rect(options)`, `mv.draw_circle(options)`, and `mv.draw_line(options)`.
+and returns no values. The module has the same functions, for example
+`mv.draw_rect(options)`. The `mv.draw` namespace has them with short names, for
+example `mv.draw.rect(options)`. It also has `mv.draw.text`, `mv.draw.image`,
+`mv.draw.sprite`, and `mv.draw.set_color`. A short name is the same function as
+the long name. `import_globals()` does not install `draw` as a global.
 
 | Function | Required fields | Optional fields |
 | --- | --- | --- |
-| `draw_rect` | `x` and `y` are the top-left corner. `width` and `height` are positive integers. | `filled` defaults to `true`. `color` defaults to the current drawing color. |
-| `draw_circle` | `x` and `y` are the center. `radius` is a positive integer. | `filled` defaults to `true`. `color` defaults to the current drawing color. |
-| `draw_line` | `x1`, `y1`, `x2`, and `y2` are the endpoints. | `thickness` defaults to 1 world pixel. `color` defaults to the current drawing color. |
+| `draw_point` | `x` and `y` are one world pixel. | `color` |
+| `draw_line` | `x1`, `y1`, `x2`, and `y2` are the endpoints. | `thickness`, `color` |
+| `draw_rect` | `x` and `y` are the top-left corner. `width` and `height` are positive integers. | `radius`, `filled`, `thickness`, `color` |
+| `draw_circle` | `x` and `y` are the center. `radius` is a positive integer. | `filled`, `thickness`, `color` |
+| `draw_triangle` | `x1`, `y1`, `x2`, `y2`, `x3`, and `y3` are the corners. | `filled`, `thickness`, `color` |
+| `draw_ellipse` | `x` and `y` are the center. `radius_x` and `radius_y` are positive integers. | `angle`, `filled`, `thickness`, `color` |
+| `draw_polygon` | `points` has 3 to 256 corners. | `filled`, `thickness`, `color` |
+| `draw_polyline` | `points` has 2 to 256 points. | `closed`, `thickness`, `color` |
+| `draw_arc` | `x` and `y` are the center. `radius` is a positive integer. `start_angle` and `sweep_angle` are in degrees. | `thickness`, `color` |
+| `draw_sector` | The same fields as `draw_arc`. | `filled`, `thickness`, `color` |
+| `draw_bezier` | `points` has three points (quadratic) or four points (cubic). | `thickness`, `color` |
+
+The optional fields have the same defaults in every function:
+
+- `color` is the current drawing color.
+- `filled` is `true`. Use `false` for an outline.
+- `thickness` is 1 world pixel. It is the width of a line or an outline. A
+  filled shape does not use it, but the function still checks it.
+- `radius` of a rectangle is 0, which gives square corners.
+- `angle` is 0 and `closed` is `false`.
+
+`points` is a list of tables with integer `x` and `y` fields. The command copies
+the points. You can change or reuse the table after the call.
+
+```lua
+local mv = require("malvado")
+
+local Shapes = mv.process(function(self)
+  local arrow = {{x = 20, y = 40}, {x = 80, y = 40}, {x = 80, y = 20}, {x = 120, y = 50},
+    {x = 80, y = 80}, {x = 80, y = 60}, {x = 20, y = 60}}
+  while not mv.key(mv.KEY_ESCAPE) do
+    mv.draw.polygon {points = arrow, color = mv.colors.ORANGE}
+    mv.draw.rect {x = 140, y = 20, width = 80, height = 60, radius = 12, filled = false, thickness = 4}
+    mv.draw.sector {x = 270, y = 50, radius = 30, start_angle = -90, sweep_angle = 270, color = mv.colors.GREEN}
+    mv.frame()
+  end
+end)
+mv.start(function() Shapes() end)
+```
+
+The [drawing showcase](../../examples/drawing-showcase/README.md) draws every
+shape. [Vector asteroids](../../examples/vector-asteroids/README.md) is a small
+game that uses only these shapes. Both have Lua, C, and Rust versions.
 
 Immediate shapes use integer coordinates in world pixels. The origin is at
 the top left, and y increases downwards. A rectangle covers
@@ -56,10 +99,86 @@ bounds must also fit a C `int`. Thickness must be finite and between
 options, invalid types and out-of-range values raise a Lua error before the
 command is added.
 
+### Outlines and corners
+
+A thick outline is centered on the edge of the shape. Half of it is outside and
+half is inside. For example, a rectangle outline with thickness 5 goes 2 pixels
+outside the rectangle. Outlines of triangles and polygons, and polylines and
+Bezier curves, go through the centers of the pixels that you name.
+
+Corners between two segments are cut flat (a bevel). A rectangle with `radius`
+0 keeps square corners. If a line turns back on itself, it has no corner there.
+
+The corner `radius` of a rectangle can be any finite number that is 0 or more.
+The function limits it to half of the smaller side.
+
+### Polygons and triangles
+
+A polygon can be convex or concave. The corners can go in either direction. The
+polygon closes itself, so do not repeat the first point at the end. Extra points
+on a straight edge are valid.
+
+These polygons are invalid, filled or outlined:
+
+- Two points are equal.
+- Two edges touch or cross.
+- The area is zero.
+- The box around the polygon has a side of 2^30 pixels or more.
+
+A triangle follows the same rules, so a flat triangle is invalid. An invalid
+shape raises an error. To draw a line that crosses itself, use `draw_polyline`.
+
+### Polylines and curves
+
+`draw_polyline` skips a point that is equal to the point before it. If all points
+are equal, it draws a square, like `draw_line`. A closed polyline needs three
+points after this step.
+
+Angle 0 points right. A positive angle or sweep is clockwise on the screen.
+`sweep_angle` is from -360 to 360. A sweep of 0 is valid and draws nothing. A
+sweep of 360 or -360 draws a full circle. An outlined sector includes its two
+straight edges, but a full circle has none.
+
+A Bezier curve starts at the first point and ends at the last point. The points
+between them pull the curve, but the curve does not go through them.
+
+The engine draws curves as short straight segments. The target error is at most
+0.25 pixels, measured at the center of a line or outline. The number of segments
+has a limit, so very large curves can be less exact:
+
+- Circles, ellipses, arcs, sectors and round corners use at most 256 segments.
+  They keep the target up to a radius of about 3200 pixels.
+- A Bezier curve uses at most 128 segments. A very large or sharply bent curve can
+  go over the target. For example, a curve with the points (0, 0), (50000, 100000)
+  and (100000, 0) has an error of about 3 pixels.
+
+### See-through shapes
+
+One command gives each pixel one layer of color. If a see-through line crosses
+itself, the crossing has the same color as the rest of the line. The same is true
+for corners. Two commands blend with each other, also when they are equal. The
+rule also applies to process `alpha`, `tint`, and `blend`.
+
+To do this, the raylib renderer uses the depth buffer of the window for
+see-through strokes. It restores the drawing state after each stroke. This is
+important only for a C host that draws its own 3D content in the same frame. Do
+not expect depth values from before a stroke to stay in the buffer.
+
+Automated tests checked this on macOS, on Linux arm64 with a software renderer,
+and on an Android 14 arm64 emulator. Windows, real phones, Linux with a real GPU,
+and drivers with only OpenGL ES 2.0 are not tested.
+
+### Immediate shapes and reusable graphics
+
+These shapes are drawing commands. A process gives them again each time it runs,
+and they end with the process. There are no separate drawing objects to move or
+delete. The reusable graphics are still only
+[rectangles and circles](#process-graphics), because a graphic also gives the
+process its collision shape. The new shapes do not create a collider.
+
 ## Drawing colors and command lifetime
 
-`set_color(color)` sets the default color for later rectangle, circle, and line
-commands. The initial color is opaque white. This setting is shared by
+`set_color(color)` sets the default color for later shape commands. The initial color is opaque white. This setting is shared by
 processes. Pass `color` in the options to override it for one command. The
 command copies its color, and the override leaves the shared default
 unchanged. `draw_text` uses the same explicit color forms and defaults to opaque
@@ -82,6 +201,21 @@ In C, call `mv_window_draw_box(x, y, width, height, filled, color)` or
 and `mv_window_end`. They use the same geometry, with 1 for filled and 0 for
 outlined. The functions return 0 for invalid geometry or no window. These
 direct calls draw in call order.
+
+The other shapes have direct functions too: `mv_window_draw_point`, `_line`,
+`_rect`, `_circle_styled`, `_triangle`, `_ellipse`, `_polygon`, `_polyline`, `_arc`,
+`_sector`, and `_bezier`. They need an active frame. They return 1, or 0 for
+invalid values, no active frame, or the headless backend.
+
+```c
+static const MvDrawPoint arrow[] = {{20, 40}, {80, 40}, {80, 20}, {120, 50}, {80, 80}, {80, 60}, {20, 60}};
+MvColor orange = {255, 165, 0, 255};
+mv_window_begin((MvColor){0, 0, 0, 255});
+mv_window_draw_polygon(arrow, 7, 1, 1, orange);              /* filled, thickness */
+mv_window_draw_rect(140, 20, 80, 60, 12, 0, 4, orange);      /* radius, filled, thickness */
+mv_window_draw_arc(270, 50, 30, 0, 270, 4, orange);          /* start, sweep, thickness */
+mv_window_end();
+```
 
 ## Lua colors
 
@@ -334,6 +468,15 @@ C hosts can append `mv_process_draw_box`, `mv_process_draw_circle`,
 `mv_process_draw_line`, and `mv_process_draw_text` without a window. The line
 takes two integer endpoints, a double thickness, and a color, with the same
 bounds and rendering behavior as Lua. Text and colors are copied.
+
+The other shapes are `mv_process_draw_point`, `_rect`, `_circle_styled`,
+`_triangle`, `_ellipse`, `_polygon`, `_polyline`, `_arc`, `_sector`, and `_bezier`.
+Their rules are the same as in Lua. `mv_process_draw_rect` adds a corner radius and
+a thickness to `mv_process_draw_box`. `mv_process_draw_circle_styled` adds a
+thickness to `mv_process_draw_circle`. Lists use `MvDrawPoint` and have at most
+`MV_DRAW_MAX_POINTS` (256) points. The functions copy the points. An invalid shape
+returns `MV_INVALID_ARGUMENT` and adds no command.
+
 `mv_process_draw_text_aligned` also works without a window and accepts an
 `MV_TEXT_ALIGN_*` constant. `mv_process_draw_text` uses left alignment.
 Use `mv_process_draw_text_font` with a live custom font and size 1..1024.

@@ -4,7 +4,7 @@ import { publishExample } from './examples.mjs';
 import { learnLessons } from './learn-lessons.mjs';
 import { siteLink } from './guide-migration.mjs';
 import content from './lua-api-content.mjs';
-import { beforeMutableImages } from './lua-reference/graphics-images.mjs';
+import { beforeMutableImages, vectorDrawingOptions } from './lua-reference/graphics-images.mjs';
 import { checkLuaReference } from './check-lua-reference.mjs';
 
 // Generate the Lua API reference from the repository inventories:
@@ -58,9 +58,10 @@ const groups = [
     flat: ['rect', 'circle', 'region', 'scroll', 'animation', 'graph', 'animation_elapsed', 'animation_finished'],
   },
   {
-    id: 'drawing', label: 'Drawing', guide: 'drawing',
+    id: 'drawing', label: 'Drawing', ns: 'draw', guide: 'drawing',
     summary: 'Draw shapes and text, and set the drawing state.',
-    flat: ['draw_rect', 'draw_circle', 'draw_line', 'draw_text',
+    flat: ['draw_rect', 'draw_circle', 'draw_line', 'draw_point', 'draw_triangle', 'draw_ellipse',
+      'draw_polygon', 'draw_polyline', 'draw_arc', 'draw_sector', 'draw_bezier', 'draw_text',
       'set_color', 'clear_screen'],
   },
   {
@@ -257,6 +258,8 @@ function parseGlobals(markdown) {
 }
 
 const namespaceFunctions = parseNamespaceFunctions(await read('docs/api/lua-namespaces.md'));
+// The images group has the pages for these two `mv.draw` functions.
+const isImageDrawing = ({ ns, name }) => ns === 'draw' && ['image', 'sprite'].includes(name);
 const globalInventory = await read('docs/api/lua-globals.md');
 const globals = parseGlobals(globalInventory);
 const hasTiming = globals.some(({ name }) => name === 'game_ticks');
@@ -270,18 +273,24 @@ if (revision && !globals.some(({name}) => name === 'image_create')) {
     content[key].params = content[key].params.filter(([name]) => name !== omitParam);
   }
 }
+if (revision && !globals.some(({name}) => name === 'draw_point')) {
+  for (const [key, names] of Object.entries(vectorDrawingOptions))
+    content[key].params = content[key].params.filter(([name]) => !names.includes(name));
+  for (const detail of Object.values(content))
+    detail.signatures = detail.signatures?.filter((form) => !form.startsWith('mv.draw.'));
+}
 if (namespaceFunctions.length < 40 || globals.length < 100)
   throw new Error('Unexpected Lua inventory shape; check docs/api/lua-*.md');
 
 // One entry per function: a namespaced function, a flat alias, or both.
 for (const group of groups) {
   const entries = new Map();
-  for (const fn of namespaceFunctions.filter((item) => item.ns === group.ns))
+  for (const fn of namespaceFunctions.filter((item) => item.ns === group.ns && !isImageDrawing(item)))
     entries.set(fn.name, { name: fn.name, title: `mv.${group.ns}.${fn.name}`, summary: fn.summary, flat: [] });
   for (const global of group.flat ?? []) {
     if (!hasTiming && ['game_ticks', 'game_time_ms', 'time_ms', 'wait'].includes(global)) continue;
     if (revision && !globals.some(({name}) => name === global) &&
-        /^(collision_(contains|raycast)|process_(query|raycast)|world_(raycast|overlap_all|get_rect|update_rect|remove_rect|rects)|image_(?!size$)\w+)$/.test(global)) continue;
+        /^(collision_(contains|raycast)|process_(query|raycast)|world_(raycast|overlap_all|get_rect|update_rect|remove_rect|rects)|image_(?!size$)\w+|draw_(point|triangle|ellipse|polygon|polyline|arc|sector|bezier))$/.test(global)) continue;
     const alias = [...entries.values()].find((entry) =>
       entry.name === global || entry.name === (group.aliases?.[global] ?? global.replace(`${group.ns}_`, '')));
     if (alias) {
@@ -321,7 +330,8 @@ if (!revision) {
     key: `${group.id}/${entry.slug}`,
     forms: [
       ...entry.flat.flatMap(withImport),
-      ...namespaceFunctions.filter(({ ns, name }) => ns === group.ns && name === entry.name)
+      ...namespaceFunctions.filter((fn) => isImageDrawing(fn)
+        ? entry.name === `draw_${fn.name}` : fn.ns === group.ns && fn.name === entry.name)
         .flatMap(({ ns, name }) => withImport(`${ns}.${name}`)),
       ...(group.id === 'diagnostics'
         ? [`mv.debug.${({ debug_stats: 'stats', set_debug: 'set', debug_config: 'config' })[entry.name] ?? entry.name}`]

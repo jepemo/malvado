@@ -161,8 +161,10 @@
 ---@field y integer Top edge in world pixels.
 ---@field width integer Positive width. The edge at x + width is exclusive.
 ---@field height integer Positive height. The edge at y + height is exclusive.
+---@field radius? number Corner radius, limited to half the smaller side. Defaults to 0.
 ---@field color? MvColor Command color. Defaults to the current drawing color.
 ---@field filled? boolean Use false for an outline. Defaults to true.
+---@field thickness? number Positive outline width in world pixels, centered on the edge. Defaults to 1.
 
 ---Options for an immediate circle.
 ---@class MvDrawCircleOptions
@@ -171,6 +173,7 @@
 ---@field radius integer Positive radius in world pixels.
 ---@field color? MvColor Command color. Defaults to the current drawing color.
 ---@field filled? boolean Use false for an outline. Defaults to true.
+---@field thickness? number Positive outline width in world pixels, centered on the edge. Defaults to 1.
 
 ---Options for an immediate line.
 ---@class MvDrawLineOptions
@@ -180,6 +183,98 @@
 ---@field y2 integer End y in world pixels.
 ---@field color? MvColor Command color. Defaults to the current drawing color.
 ---@field thickness? number Positive thickness in world pixels. Defaults to 1.
+
+---One integer world position in a list of points.
+---@class MvDrawPoint
+---@field x integer
+---@field y integer
+
+---Options for an immediate point.
+---@class MvDrawPointOptions
+---@field x integer Left edge of the pixel.
+---@field y integer Top edge of the pixel.
+---@field color? MvColor Command color. Defaults to the current drawing color.
+
+---Options for an immediate triangle. The corners can be in any order.
+---@class MvDrawTriangleOptions
+---@field x1 integer First corner x in world pixels.
+---@field y1 integer First corner y in world pixels.
+---@field x2 integer Second corner x in world pixels.
+---@field y2 integer Second corner y in world pixels.
+---@field x3 integer Third corner x in world pixels.
+---@field y3 integer Third corner y in world pixels.
+---@field color? MvColor Command color. Defaults to the current drawing color.
+---@field filled? boolean Use false for an outline. Defaults to true.
+---@field thickness? number Positive outline width in world pixels, centered on the edge. Defaults to 1.
+
+---Options for an immediate ellipse.
+---@class MvDrawEllipseOptions
+---@field x integer Center x in world pixels.
+---@field y integer Center y in world pixels.
+---@field radius_x integer Positive horizontal radius before rotation.
+---@field radius_y integer Positive vertical radius before rotation.
+---@field angle? number Clockwise rotation in degrees. Defaults to 0.
+---@field color? MvColor Command color. Defaults to the current drawing color.
+---@field filled? boolean Use false for an outline. Defaults to true.
+---@field thickness? number Positive outline width in world pixels, centered on the edge. Defaults to 1.
+
+---Options for an immediate polygon. Its edges must not touch or cross.
+---@class MvDrawPolygonOptions
+---@field points MvDrawPoint[] From 3 to 256 corners in either direction.
+---@field color? MvColor Command color. Defaults to the current drawing color.
+---@field filled? boolean Use false for an outline. Defaults to true.
+---@field thickness? number Positive outline width in world pixels, centered on the edge. Defaults to 1.
+
+---Options for an immediate polyline.
+---@class MvDrawPolylineOptions
+---@field points MvDrawPoint[] From 2 to 256 points.
+---@field closed? boolean Join the last point to the first. Defaults to false.
+---@field color? MvColor Command color. Defaults to the current drawing color.
+---@field thickness? number Positive thickness in world pixels. Defaults to 1.
+
+---Options for an immediate arc.
+---@class MvDrawArcOptions
+---@field x integer Center x in world pixels.
+---@field y integer Center y in world pixels.
+---@field radius integer Positive radius in world pixels.
+---@field start_angle number Start in degrees. 0 points right.
+---@field sweep_angle number Degrees in -360..360. Positive is clockwise.
+---@field color? MvColor Command color. Defaults to the current drawing color.
+---@field thickness? number Positive thickness in world pixels. Defaults to 1.
+
+---Options for an immediate sector.
+---@class MvDrawSectorOptions
+---@field x integer Center x in world pixels.
+---@field y integer Center y in world pixels.
+---@field radius integer Positive radius in world pixels.
+---@field start_angle number Start in degrees. 0 points right.
+---@field sweep_angle number Degrees in -360..360. Positive is clockwise.
+---@field color? MvColor Command color. Defaults to the current drawing color.
+---@field filled? boolean Use false for an outline. Defaults to true.
+---@field thickness? number Positive outline width in world pixels, centered on the edge. Defaults to 1.
+
+---Options for an immediate Bezier curve.
+---@class MvDrawBezierOptions
+---@field points MvDrawPoint[] Three (quadratic) or four (cubic) points, with both ends.
+---@field color? MvColor Command color. Defaults to the current drawing color.
+---@field thickness? number Positive thickness in world pixels. Defaults to 1.
+
+---@class MvDrawNamespace
+---@field point fun(options: MvDrawPointOptions)
+---@field line fun(options: MvDrawLineOptions)
+---@field rect fun(options: MvDrawRectOptions)
+---@field circle fun(options: MvDrawCircleOptions)
+---@field triangle fun(options: MvDrawTriangleOptions)
+---@field ellipse fun(options: MvDrawEllipseOptions)
+---@field polygon fun(options: MvDrawPolygonOptions)
+---@field polyline fun(options: MvDrawPolylineOptions)
+---@field arc fun(options: MvDrawArcOptions)
+---@field sector fun(options: MvDrawSectorOptions)
+---@field bezier fun(options: MvDrawBezierOptions)
+---@field text fun(options: MvDrawTextOptions)
+---@field image fun(options: MvDrawImageOptions)
+---@field sprite fun(options: MvDrawSpriteOptions) Requires asset support.
+---@field set_color fun(color: MvColor)
 
 ---Options for a named atlas animation or atlas frame query.
 ---@class (exact) MvNamedAnimationOptions

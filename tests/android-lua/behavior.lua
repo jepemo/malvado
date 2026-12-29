@@ -79,6 +79,18 @@ local task = mv.process(function()
     if keyboard then keyboard() end
     mv.set_color {255, 0, 0, 255}
     mv.draw_rect {x = 80, y = 60, width = 160, height = 120}
+    -- Vector shapes, outside the red box.
+    local crossing = {{x = 10, y = 10}, {x = 60, y = 50}, {x = 60, y = 10}, {x = 10, y = 50}}
+    assert(not pcall(mv.draw_polygon, {points = crossing}))
+    mv.draw.polyline {points = crossing, thickness = 6, color = {255, 255, 255, 128}}
+    mv.draw.bezier {points = crossing, thickness = 3}
+    mv.draw.polygon {points = {{x = 10, y = 70}, {x = 60, y = 70}, {x = 35, y = 90}}, filled = false}
+    mv.draw.triangle {x1 = 10, y1 = 100, x2 = 60, y2 = 100, x3 = 35, y3 = 120}
+    mv.draw.ellipse {x = 35, y = 140, radius_x = 25, radius_y = 10, angle = 20}
+    mv.draw.arc {x = 35, y = 180, radius = 20, start_angle = 0, sweep_angle = 270, thickness = 4}
+    mv.draw.sector {x = 35, y = 180, radius = 10, start_angle = 0, sweep_angle = -90}
+    mv.draw.rect {x = 10, y = 205, width = 50, height = 20, radius = 6, filled = false, thickness = 3}
+    mv.draw.point {x = 35, y = 215}
     mv.frame()
   end
   if os.getenv("MALVADO_APK_FAIL") then error("APK_EXPECTED_PROCESS_FAILURE") end

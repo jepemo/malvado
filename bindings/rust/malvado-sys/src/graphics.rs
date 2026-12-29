@@ -288,6 +288,93 @@ unsafe extern "C" {
         filled: c_int,
         color: MvColor,
     ) -> c_int;
+    pub fn mv_window_draw_point(x: c_int, y: c_int, color: MvColor) -> c_int;
+    pub fn mv_window_draw_line(
+        x1: c_int,
+        y1: c_int,
+        x2: c_int,
+        y2: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_rect(
+        x: c_int,
+        y: c_int,
+        width: c_int,
+        height: c_int,
+        radius: f64,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_circle_styled(
+        x: c_int,
+        y: c_int,
+        radius: c_int,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_triangle(
+        x1: c_int,
+        y1: c_int,
+        x2: c_int,
+        y2: c_int,
+        x3: c_int,
+        y3: c_int,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_ellipse(
+        x: c_int,
+        y: c_int,
+        radius_x: c_int,
+        radius_y: c_int,
+        angle: f64,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_polygon(
+        points: *const crate::MvDrawPoint,
+        count: usize,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_polyline(
+        points: *const crate::MvDrawPoint,
+        count: usize,
+        closed: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_arc(
+        x: c_int,
+        y: c_int,
+        radius: c_int,
+        start: f64,
+        sweep: f64,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_sector(
+        x: c_int,
+        y: c_int,
+        radius: c_int,
+        start: f64,
+        sweep: f64,
+        filled: c_int,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
+    pub fn mv_window_draw_bezier(
+        points: *const crate::MvDrawPoint,
+        count: usize,
+        thickness: f64,
+        color: MvColor,
+    ) -> c_int;
     pub fn mv_window_draw_transformed_rect(
         x: f32,
         y: f32,

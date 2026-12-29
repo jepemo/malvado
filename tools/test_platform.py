@@ -146,7 +146,7 @@ def main():
                     deploy(build / config)
                 run(log, "ctest", "--test-dir", str(build), "-C", config,
                     "--output-on-failure", "--timeout", "60", "-R",
-                    "^visual_(c_window|image_rgba|window_clip|window_scroll|sleep_freeze)$")
+                    "^visual_(c_window|image_rgba|vector_drawing|window_clip|window_scroll|sleep_freeze)$")
             staged = build / "staged sdk"
             prefix = build / "relocated sdk"
             # Remove only installations owned by this verifier.

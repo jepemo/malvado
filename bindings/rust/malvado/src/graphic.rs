@@ -222,6 +222,38 @@ impl crate::window::Frame<'_> {
     }
 }
 
+/// Fill a shape, or draw an outline of the given thickness, centered on the edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Style {
+    Fill,
+    Stroke(f64),
+}
+impl Style {
+    pub(crate) fn filled(self) -> i32 {
+        i32::from(self == Self::Fill)
+    }
+    pub(crate) fn thickness(self) -> f64 {
+        match self {
+            Self::Fill => 1.0,
+            Self::Stroke(thickness) => thickness,
+        }
+    }
+}
+
+/// Copy points to the native layout. Too many points return InvalidArgument.
+pub(crate) fn native_points(
+    points: &[(i32, i32)],
+) -> Result<[sys::MvDrawPoint; sys::MV_DRAW_MAX_POINTS], Error> {
+    let mut copied = [sys::MvDrawPoint::default(); sys::MV_DRAW_MAX_POINTS];
+    if points.len() > copied.len() {
+        return Err(Error::InvalidArgument);
+    }
+    for (copy, &(x, y)) in copied.iter_mut().zip(points) {
+        *copy = sys::MvDrawPoint { x, y };
+    }
+    Ok(copied)
+}
+
 /// Horizontal text alignment using a measured pixel width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextAlignment {

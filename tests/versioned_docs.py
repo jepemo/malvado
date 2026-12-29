@@ -25,6 +25,8 @@ from release_notes import candidate, read_tree
 VERSION = '2.999.0-rc.1'
 # The last main commit before mutable images.
 BEFORE_MUTABLE_IMAGES = 'c176c7e6'
+# The last main commit before the vector shapes.
+BEFORE_VECTOR_DRAWING = '74207d87'
 CHANGELOG = 'docs/changelog/'
 PUBLISHED_SNAPSHOTS = {
     f'/{entry["version"]}/'
@@ -350,6 +352,25 @@ class VersionedDocsTests(unittest.TestCase):
         current = ROOT / 'docs/website/dist/docs/reference/lua/images'
         for name in ('load_image', 'load_asset'):
             self.assertIn('options.mutable', (current / name / 'index.html').read_text(encoding='utf-8'))
+
+    def test_older_snapshot_has_no_vector_drawing_details(self):
+        revision = subprocess.check_output(
+            ['git', '-C', str(ROOT), 'rev-parse', BEFORE_VECTOR_DRAWING], text=True).strip()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'older docs'
+            prepare(VERSION, revision, output)
+            reference = output / VERSION / 'docs/reference/lua'
+            self.assertFalse((reference / 'drawing/draw_polygon').exists())
+            for page in [*(reference / 'drawing').rglob('index.html'), *(reference / 'images').rglob('index.html')]:
+                with self.subTest(page=page.parent.name):
+                    self.assertNotIn('mv.draw.', page.read_text(encoding='utf-8'))
+            for name in ('draw_rect', 'draw_circle'):
+                self.assertNotIn('options.thickness',
+                                 (reference / 'drawing' / name / 'index.html').read_text(encoding='utf-8'))
+        current = ROOT / 'docs/website/dist/docs/reference/lua'
+        for page, text in (('drawing/draw_rect', 'options.radius'), ('drawing/draw_polygon', 'mv.draw.polygon'),
+                           ('images/draw_image', 'mv.draw.image'), ('images/draw_sprite', 'mv.draw.sprite')):
+            self.assertIn(text, (current / page / 'index.html').read_text(encoding='utf-8'))
 
     def test_candidate_has_versioned_urls_and_locked_source_links(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -13,6 +13,7 @@ Read the fields but use these operations to change them. Nothing is drawn or
 changed in a window by a state update.
 
 Lua keeps one state per runner. `mv.set_color(color)` sets the drawing color.
+`mv.draw.set_color` is the same function.
 `mv.clear_screen(color)` selects the opaque background for future renders
 and ignores alpha after validation. Both accept any
 [Lua color](drawing.md#lua-colors). Invalid input raises a Lua error without

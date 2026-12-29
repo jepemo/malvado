@@ -11,7 +11,9 @@ proposals. No release is assigned. Reevaluate each phase under the
 
 The engine has shared process graphs, ordered drawing commands, cameras, clips,
 scroll and retained image resources. V1 now provides native process alpha, tint,
-and blend. There is no public effect chain, shader resource, camera render-target
+and blend. The [immediate shapes](../../api/drawing.md#see-through-shapes) use the
+depth buffer of the window for see-through strokes, so a future render target
+needs a depth buffer too. There is no public effect chain, shader resource, camera render-target
 chain or Mode 9 material system. See the [visual properties lesson](../../../examples/visual-properties/README.md)
 and [process particles lesson](../../../examples/visual-particles/README.md).
 Both lessons have runnable Lua, C, and Rust versions.

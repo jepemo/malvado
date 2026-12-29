@@ -1,7 +1,7 @@
 // Malvado 2; SPDX-License-Identifier: Apache-2.0
 use malvado::{
     Error, Game, SpawnOptions,
-    graphic::{Color, TextAlignment},
+    graphic::{Color, Style, TextAlignment},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -74,6 +74,62 @@ fn copied_commands_validate_and_clear_only_on_actual_low_cadence_activation() {
         actor.draw_box((0, 0), (1, 1), true, WHITE),
         Err(Error::NotFound)
     );
+}
+
+#[test]
+fn vector_commands_copy_their_points_and_reject_bad_values() {
+    let game = Game::new().unwrap();
+    let actor = game.spawn(|_| async { Ok(()) }).unwrap();
+    let outline = Style::Stroke(2.5);
+    {
+        let points = vec![(0, 0), (9, 0), (9, 9), (4, 2)];
+        actor.draw_polygon(&points, Style::Fill, WHITE).unwrap();
+        actor.draw_polygon(&points, outline, WHITE).unwrap();
+        actor.draw_polyline(&points, true, 3.0, WHITE).unwrap();
+        actor.draw_bezier(&points, 2.0, WHITE).unwrap();
+        actor.draw_bezier(&points[..3], 1.0, WHITE).unwrap();
+    }
+    actor.draw_point((i32::MIN, 0), WHITE).unwrap();
+    actor.draw_line((0, 0), (9, 9), 1.0, WHITE).unwrap();
+    actor
+        .draw_rect((0, 0), (9, 9), 3.0, outline, WHITE)
+        .unwrap();
+    actor.draw_circle_styled((9, 9), 5, outline, WHITE).unwrap();
+    let corners = [(0, 0), (9, 0), (0, 9)];
+    actor.draw_triangle(corners, Style::Fill, WHITE).unwrap();
+    actor
+        .draw_ellipse((9, 9), (5, 3), 30.0, outline, WHITE)
+        .unwrap();
+    actor.draw_arc((9, 9), 5, (0.0, -90.0), 2.0, WHITE).unwrap();
+    actor
+        .draw_sector((9, 9), 5, (0.0, 90.0), Style::Fill, WHITE)
+        .unwrap();
+    assert_eq!(actor.draw_count().unwrap(), 13);
+    // A zero sweep is valid and draws nothing.
+    actor.draw_arc((9, 9), 5, (0.0, 0.0), 2.0, WHITE).unwrap();
+
+    let many: Vec<_> = (0..257).map(|i| (i, i * i)).collect();
+    actor
+        .draw_polyline(&many[..256], false, 1.0, WHITE)
+        .unwrap();
+    let bow_tie = [(0, 0), (9, 9), (9, 0), (0, 9)];
+    for invalid in [
+        actor.draw_polygon(&many, Style::Fill, WHITE),
+        actor.draw_polyline(&many, false, 1.0, WHITE),
+        actor.draw_bezier(&many, 1.0, WHITE),
+        actor.draw_polygon(&bow_tie, Style::Fill, WHITE),
+        actor.draw_polyline(&[], false, 1.0, WHITE),
+        actor.draw_bezier(&bow_tie[..2], 1.0, WHITE),
+        actor.draw_line((0, 0), (9, 9), f64::NAN, WHITE),
+        actor.draw_rect((0, 0), (9, 9), -1.0, Style::Fill, WHITE),
+        actor.draw_circle_styled((9, 9), 5, Style::Stroke(0.0), WHITE),
+        actor.draw_triangle([(0, 0), (5, 5), (9, 9)], outline, WHITE),
+        actor.draw_ellipse((9, 9), (5, 0), 0.0, Style::Fill, WHITE),
+        actor.draw_sector((9, 9), 5, (0.0, 361.0), Style::Fill, WHITE),
+    ] {
+        assert_eq!(invalid, Err(Error::InvalidArgument));
+    }
+    assert_eq!(actor.draw_count().unwrap(), 14);
 }
 
 #[test]

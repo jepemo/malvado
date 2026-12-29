@@ -41,6 +41,17 @@ _Static_assert(_Generic(&mv_window_draw_text, void (*)(const char *, int, int, i
 _Static_assert(_Generic(&mv_window_text_width, int (*)(const char *, int): 1, default: 0), "mv_window_text_width signature");
 _Static_assert(_Generic(&mv_window_draw_box, int (*)(int, int, int, int, int, MvColor): 1, default: 0), "mv_window_draw_box signature");
 _Static_assert(_Generic(&mv_window_draw_circle, int (*)(int, int, int, int, MvColor): 1, default: 0), "mv_window_draw_circle signature");
+_Static_assert(_Generic(&mv_window_draw_point, int (*)(int, int, MvColor): 1, default: 0), "mv_window_draw_point signature");
+_Static_assert(_Generic(&mv_window_draw_line, int (*)(int, int, int, int, double, MvColor): 1, default: 0), "mv_window_draw_line signature");
+_Static_assert(_Generic(&mv_window_draw_rect, int (*)(int, int, int, int, double, int, double, MvColor): 1, default: 0), "mv_window_draw_rect signature");
+_Static_assert(_Generic(&mv_window_draw_circle_styled, int (*)(int, int, int, int, double, MvColor): 1, default: 0), "mv_window_draw_circle_styled signature");
+_Static_assert(_Generic(&mv_window_draw_triangle, int (*)(int, int, int, int, int, int, int, double, MvColor): 1, default: 0), "mv_window_draw_triangle signature");
+_Static_assert(_Generic(&mv_window_draw_ellipse, int (*)(int, int, int, int, double, int, double, MvColor): 1, default: 0), "mv_window_draw_ellipse signature");
+_Static_assert(_Generic(&mv_window_draw_polygon, int (*)(const MvDrawPoint *, size_t, int, double, MvColor): 1, default: 0), "mv_window_draw_polygon signature");
+_Static_assert(_Generic(&mv_window_draw_polyline, int (*)(const MvDrawPoint *, size_t, int, double, MvColor): 1, default: 0), "mv_window_draw_polyline signature");
+_Static_assert(_Generic(&mv_window_draw_arc, int (*)(int, int, int, double, double, double, MvColor): 1, default: 0), "mv_window_draw_arc signature");
+_Static_assert(_Generic(&mv_window_draw_sector, int (*)(int, int, int, double, double, int, double, MvColor): 1, default: 0), "mv_window_draw_sector signature");
+_Static_assert(_Generic(&mv_window_draw_bezier, int (*)(const MvDrawPoint *, size_t, double, MvColor): 1, default: 0), "mv_window_draw_bezier signature");
 _Static_assert(_Generic(&mv_window_draw_transformed_rect, int (*)(float, float, float, float, float, float, float, MvColor): 1, default: 0), "mv_window_draw_transformed_rect signature");
 _Static_assert(_Generic(&mv_window_draw_filled_circle, int (*)(float, float, float, MvColor): 1, default: 0), "mv_window_draw_filled_circle signature");
 _Static_assert(_Generic(&mv_image_load, MvImage * (*)(const char *): 1, default: 0), "mv_image_load signature");

@@ -21,6 +21,7 @@
 #include <stdlib.h>
 
 static long fail_at = -1;
+static long live; /* Blocks from the replaced allocators. */
 
 static int
 should_fail(void)
@@ -31,12 +32,16 @@ should_fail(void)
 
 void *test_draw_malloc(size_t size)
 {
-    return should_fail() ? NULL : malloc(size);
+    void *pointer = should_fail() ? NULL : malloc(size);
+    live += pointer != NULL;
+    return pointer;
 }
 
 void *test_draw_calloc(size_t count, size_t size)
 {
-    return should_fail() ? NULL : calloc(count, size);
+    void *pointer = should_fail() ? NULL : calloc(count, size);
+    live += pointer != NULL;
+    return pointer;
 }
 
 void *test_draw_realloc(void *pointer, size_t size)
@@ -46,6 +51,7 @@ void *test_draw_realloc(void *pointer, size_t size)
 
 void test_draw_free(void *pointer)
 {
+    live -= pointer != NULL;
     free(pointer);
 }
 
@@ -62,9 +68,43 @@ destroy_owned(void *data)
     ++*(int *)data;
 }
 
+/* A shape allocates its mesh, the node, the service and its table. */
+static void
+vector_failures(void)
+{
+    MvContext *ctx = mv_context_create(60, 4);
+    MvProcessId id;
+    MvProcessRef ref;
+    size_t count;
+    const MvDrawPoint points[] = {{0, 0}, {9, 0}, {9, 9}};
+    const MvColor color = {1, 2, 3, 4};
+    assert(ctx);
+    assert(mv_process_spawn(ctx, 0, 0, idle, NULL, NULL, &id) == MV_OK);
+    assert(mv_process_ref_create(ctx, id, &ref) == MV_OK);
+    for (long at = 1; at <= 4; ++at) {
+        fail_at = at;
+        assert(mv_process_draw_polygon(ctx, ref, points, 3, 1, 1, color) == MV_OUT_OF_MEMORY);
+        assert(fail_at == 0 && live == 0);
+        assert(mv_process_draw_count(ctx, ref, &count) == MV_OK && count == 0);
+    }
+    fail_at = -1;
+    assert(mv_process_draw_polygon(ctx, ref, points, 3, 1, 1, color) == MV_OK);
+    long before = live;
+    for (long at = 1; at <= 2; ++at) {
+        fail_at = at;
+        assert(mv_process_draw_bezier(ctx, ref, points, 3, 2, color) == MV_OUT_OF_MEMORY);
+        assert(fail_at == 0 && live == before);
+        assert(mv_process_draw_count(ctx, ref, &count) == MV_OK && count == 1);
+    }
+    fail_at = -1;
+    mv_context_destroy(ctx);
+    assert(live == 0);
+}
+
 int
 main(void)
 {
+    vector_failures();
     MvContext *ctx = mv_context_create(60, 4);
     assert(ctx);
     MvProcessId ids[5];

@@ -115,6 +115,24 @@ const animationName = 'Required exact, case-sensitive animation name string with
 
 const loopField = 'Optional boolean. Defaults to true. False holds the last frame after the sequence ends.';
 
+const outlineThickness = 'Optional finite number in world pixels. Defaults to 1. The outline is centered on the edge of the shape. Values from `FLT_MIN` through `FLT_MAX / 16` are valid.';
+
+const lineThickness = 'Optional finite number in world pixels. Defaults to 1. Values from `FLT_MIN` through `FLT_MAX / 16` are valid.';
+
+const copiedPoints = 'The command copies the points. ';
+
+const showcaseExample = {
+  exampleId: 'drawing-showcase',
+  exampleSetup: 'With the graphical Malvado SDK and a desktop display, save `main.lua` in an empty directory. Open a terminal there and run `malvado run main.lua`.',
+  exampleResult: 'The window shows twelve small pictures with labels. They include every shape, thick outlines, see-through colors and curves. Press Escape to exit.',
+};
+
+// Older SDK snapshots without the vector shapes do not have these options.
+export const vectorDrawingOptions = {
+  'drawing/draw_rect': ['options.radius', 'options.thickness'],
+  'drawing/draw_circle': ['options.thickness'],
+};
+
 // Older SDK snapshots without mutable images use these values instead.
 export const beforeMutableImages = {
   'images/load_asset': { omitParam: 'options.mutable' },
@@ -221,14 +239,16 @@ export default {
 
   'drawing/draw_rect': {
     description: 'Queue a filled rectangle or an outline. Use an outline to show a boundary without covering the area inside it.',
-    signatures: ['mv.draw_rect(options)', 'draw_rect(options)'],
+    signatures: ['mv.draw_rect(options)', 'draw_rect(options)', 'mv.draw.rect(options)'],
     params: [
       ['options', 'Required table with the following fields.'],
       ['options.x', pixelInteger + ' Left edge.'],
       ['options.y', pixelInteger + ' Top edge.'],
       ['options.width', pixelInteger + ' Must be positive.'],
       ['options.height', pixelInteger + ' Must be positive.'],
-      ['options.filled', 'Optional boolean. Defaults to true. Use false for a one-pixel outline.'],
+      ['options.radius', 'Optional finite number, 0 or more. Defaults to 0, which gives square corners. The function limits it to half of the smaller side.'],
+      ['options.filled', 'Optional boolean. Defaults to true. Use false for an outline.'],
+      ['options.thickness', outlineThickness],
       ['options.color', primitiveColor],
     ],
     returns: primitiveReturn,
@@ -238,13 +258,14 @@ export default {
   },
   'drawing/draw_circle': {
     description: 'Queue a filled circle or an outline at a world position. Use a circle to mark a point or show an area around it.',
-    signatures: ['mv.draw_circle(options)', 'draw_circle(options)'],
+    signatures: ['mv.draw_circle(options)', 'draw_circle(options)', 'mv.draw.circle(options)'],
     params: [
       ['options', 'Required table with the following fields.'],
       ['options.x', pixelInteger + ' Center x.'],
       ['options.y', pixelInteger + ' Center y.'],
       ['options.radius', pixelInteger + ' Must be positive.'],
-      ['options.filled', 'Optional boolean. Defaults to true. Use false for the native one-pixel outline.'],
+      ['options.filled', 'Optional boolean. Defaults to true. Use false for an outline.'],
+      ['options.thickness', outlineThickness],
       ['options.color', primitiveColor],
     ],
     returns: primitiveReturn,
@@ -254,7 +275,7 @@ export default {
   },
   'drawing/draw_line': {
     description: 'Queue a line between two points. Use it to connect objects or show a direction.',
-    signatures: ['mv.draw_line(options)', 'draw_line(options)'],
+    signatures: ['mv.draw_line(options)', 'draw_line(options)', 'mv.draw.line(options)'],
     params: [
       ['options', 'Required table with the following fields.'],
       ['options.x1', pixelInteger + ' Start x.'],
@@ -269,9 +290,143 @@ export default {
     notes: 'The stroke is centered on the segment and has flat ends. Equal endpoints draw a square centered on that pixel. ' + drawingNotes,
     related: ['draw_rect', 'draw_circle', 'set_color'],
   },
+  'drawing/draw_point': {
+    description: 'Queue one world pixel. Use it for stars, sparks or a simple graph.',
+    signatures: ['mv.draw_point(options)', 'draw_point(options)', 'mv.draw.point(options)'],
+    params: [
+      ['options', 'Required table with the following fields.'],
+      ['options.x', pixelInteger + ' Left edge of the pixel.'],
+      ['options.y', pixelInteger + ' Top edge of the pixel.'],
+      ['options.color', primitiveColor],
+    ],
+    returns: primitiveReturn,
+    ...showcaseExample,
+    notes: drawingNotes,
+    related: ['draw_line', 'draw_rect', 'set_color'],
+  },
+  'drawing/draw_triangle': {
+    description: 'Queue a filled triangle or an outline. Use it for a simple ship or a direction marker.',
+    signatures: ['mv.draw_triangle(options)', 'draw_triangle(options)', 'mv.draw.triangle(options)'],
+    params: [
+      ['options', 'Required table with the following fields.'],
+      ['options.x1', pixelInteger + ' Corner 1, x.'],
+      ['options.y1', pixelInteger + ' Corner 1, y.'],
+      ['options.x2', pixelInteger + ' Corner 2, x.'],
+      ['options.y2', pixelInteger + ' Corner 2, y.'],
+      ['options.x3', pixelInteger + ' Corner 3, x.'],
+      ['options.y3', pixelInteger + ' Corner 3, y.'],
+      ['options.filled', 'Optional boolean. Defaults to true. Use false for an outline.'],
+      ['options.thickness', outlineThickness],
+      ['options.color', primitiveColor],
+    ],
+    returns: primitiveReturn,
+    ...showcaseExample,
+    notes: 'The corners can go in either direction. A flat triangle is invalid. ' + drawingNotes,
+    related: ['draw_polygon', 'draw_line', 'set_color'],
+  },
+  'drawing/draw_ellipse': {
+    description: 'Queue a filled ellipse or an outline. Use it for a shadow or an oval that turns.',
+    signatures: ['mv.draw_ellipse(options)', 'draw_ellipse(options)', 'mv.draw.ellipse(options)'],
+    params: [
+      ['options', 'Required table with the following fields.'],
+      ['options.x', pixelInteger + ' Center x.'],
+      ['options.y', pixelInteger + ' Center y.'],
+      ['options.radius_x', pixelInteger + ' Must be positive.'],
+      ['options.radius_y', pixelInteger + ' Must be positive.'],
+      ['options.angle', 'Optional finite number in degrees. Defaults to 0. A positive angle turns the ellipse clockwise around its center.'],
+      ['options.filled', 'Optional boolean. Defaults to true. Use false for an outline.'],
+      ['options.thickness', outlineThickness],
+      ['options.color', primitiveColor],
+    ],
+    returns: primitiveReturn,
+    ...showcaseExample,
+    notes: 'A circle with the larger radius must fit C int coordinates. ' + drawingNotes,
+    related: ['draw_circle', 'draw_arc', 'set_color'],
+  },
+  'drawing/draw_polygon': {
+    description: 'Queue a filled polygon or an outline. The polygon can be concave, for example an arrow or a rock.',
+    signatures: ['mv.draw_polygon(options)', 'draw_polygon(options)', 'mv.draw.polygon(options)'],
+    params: [
+      ['options', 'Required table with the following fields.'],
+      ['options.points', 'Required list of 3 to 256 corners. Each point is a table with whole numbers `x` and `y` in the C int range.'],
+      ['options.filled', 'Optional boolean. Defaults to true. Use false for an outline.'],
+      ['options.thickness', outlineThickness],
+      ['options.color', primitiveColor],
+    ],
+    returns: primitiveReturn,
+    ...showcaseExample,
+    notes: 'The corners can go in either direction. The polygon closes itself. Equal points, edges that touch or cross, and a zero area are invalid. ' + copiedPoints + drawingNotes,
+    related: ['draw_triangle', 'draw_polyline', 'set_color'],
+  },
+  'drawing/draw_polyline': {
+    description: 'Queue connected lines. Use it for a path, a trail or a shape that crosses itself.',
+    signatures: ['mv.draw_polyline(options)', 'draw_polyline(options)', 'mv.draw.polyline(options)'],
+    params: [
+      ['options', 'Required table with the following fields.'],
+      ['options.points', 'Required list of 2 to 256 points. Each point is a table with whole numbers `x` and `y` in the C int range.'],
+      ['options.closed', 'Optional boolean. Defaults to false. True joins the last point to the first and needs three different points.'],
+      ['options.thickness', lineThickness],
+      ['options.color', primitiveColor],
+    ],
+    returns: primitiveReturn,
+    ...showcaseExample,
+    notes: 'Corners are cut flat and open ends are flat. A see-through line has the same color where it crosses itself. ' + copiedPoints + drawingNotes,
+    related: ['draw_line', 'draw_polygon', 'draw_bezier'],
+  },
+  'drawing/draw_arc': {
+    description: 'Queue a curved line around a center. Use it for a progress ring or a shield.',
+    signatures: ['mv.draw_arc(options)', 'draw_arc(options)', 'mv.draw.arc(options)'],
+    params: [
+      ['options', 'Required table with the following fields.'],
+      ['options.x', pixelInteger + ' Center x.'],
+      ['options.y', pixelInteger + ' Center y.'],
+      ['options.radius', pixelInteger + ' Must be positive.'],
+      ['options.start_angle', 'Required finite number in degrees. Angle 0 points right.'],
+      ['options.sweep_angle', 'Required number from -360 through 360, in degrees. A positive sweep is clockwise. A sweep of 0 draws nothing.'],
+      ['options.thickness', lineThickness],
+      ['options.color', primitiveColor],
+    ],
+    returns: primitiveReturn,
+    ...showcaseExample,
+    notes: 'The stroke is centered on the radius and has flat ends. A sweep of 360 or -360 draws a full circle. ' + drawingNotes,
+    related: ['draw_sector', 'draw_circle', 'set_color'],
+  },
+  'drawing/draw_sector': {
+    description: 'Queue a filled part of a circle, like a slice of a pie, or its outline. Use it for a cooldown or a view cone.',
+    signatures: ['mv.draw_sector(options)', 'draw_sector(options)', 'mv.draw.sector(options)'],
+    params: [
+      ['options', 'Required table with the following fields.'],
+      ['options.x', pixelInteger + ' Center x.'],
+      ['options.y', pixelInteger + ' Center y.'],
+      ['options.radius', pixelInteger + ' Must be positive.'],
+      ['options.start_angle', 'Required finite number in degrees. Angle 0 points right.'],
+      ['options.sweep_angle', 'Required number from -360 through 360, in degrees. A positive sweep is clockwise. A sweep of 0 draws nothing.'],
+      ['options.filled', 'Optional boolean. Defaults to true. Use false for an outline.'],
+      ['options.thickness', outlineThickness],
+      ['options.color', primitiveColor],
+    ],
+    returns: primitiveReturn,
+    ...showcaseExample,
+    notes: 'An outline includes the two straight edges. A sweep of 360 or -360 draws a full circle without them. ' + drawingNotes,
+    related: ['draw_arc', 'draw_circle', 'set_color'],
+  },
+  'drawing/draw_bezier': {
+    description: 'Queue a smooth curve with one or two control points. Use it for a rope or a flight path.',
+    signatures: ['mv.draw_bezier(options)', 'draw_bezier(options)', 'mv.draw.bezier(options)'],
+    params: [
+      ['options', 'Required table with the following fields.'],
+      ['options.points', 'Required list of three points (quadratic) or four points (cubic). The first and last points are the ends of the curve. Each point is a table with whole numbers `x` and `y` in the C int range.'],
+      ['options.thickness', lineThickness],
+      ['options.color', primitiveColor],
+    ],
+    returns: primitiveReturn,
+    ...showcaseExample,
+    notes: 'The points between the ends pull the curve. The curve does not go through them. ' + copiedPoints + drawingNotes,
+    related: ['draw_polyline', 'draw_arc', 'set_color'],
+  },
   'drawing/draw_text': {
     description: 'Queue a text label for the current process activation. Use this for a label that moves in the same view as your drawing.',
-    signatures: ['mv.draw_text(options)', 'draw_text(options)'],
+    signatures: ['mv.draw_text(options)', 'draw_text(options)', 'mv.draw.text(options)'],
     params: [
       ['options', 'Required table with the following fields.'],
       ['options.text', 'Required Lua string without zero bytes. Use `\\n` to start another line.'],
@@ -288,8 +443,8 @@ export default {
     related: ['font', 'load_font', 'write'],
   },
   'drawing/set_color': {
-    description: 'Set the shared default color for later rectangle, circle and line commands.',
-    signatures: ['mv.set_color(color)', 'set_color(color)'],
+    description: 'Set the shared default color for later shape commands.',
+    signatures: ['mv.set_color(color)', 'set_color(color)', 'mv.draw.set_color(color)'],
     params: [['color', colorParameter]],
     returns: 'No values. Invalid arguments raise a Lua error and leave the default unchanged.',
     ...shapes,
@@ -484,7 +639,7 @@ export default {
   },
   'images/draw_image': {
     description: 'Queue an entire image or a cropped region. Use this to draw a single tile or a portion of a sprite sheet.',
-    signatures: ['mv.draw_image(options)', 'draw_image(options)'],
+    signatures: ['mv.draw_image(options)', 'draw_image(options)', 'mv.draw.image(options)'],
     params: [['options', 'Required table.'],
       ['options.image', imageHandle],
       ...imageDrawTransform,
@@ -521,7 +676,7 @@ export default {
   },
   'images/draw_sprite': {
     description: 'Queue an atlas sprite using its stored pivot and crop. Use this when you choose the frame yourself for each activation.',
-    signatures: ['mv.draw_sprite(options)', 'draw_sprite(options)'],
+    signatures: ['mv.draw_sprite(options)', 'draw_sprite(options)', 'mv.draw.sprite(options)'],
     params: [['options', 'Required table.'],
       ['options.atlas', atlasHandle],
       ['options.id', 'Required positive whole Lua number in C int range that identifies an existing sprite.'],
