@@ -97,22 +97,39 @@ int main(void)
         (MvImageTransform){.x = DBL_MAX, .y = 0, .scale = 1}) == MV_INVALID_ARGUMENT);
     assert(mv_process_draw_image_region(ctx, world, image_asset, (MvImageRegion){0, 0, 4, 4},
         (MvImageTransform){.x = origin + 64, .y = origin + 32, .scale = 1}) == MV_OK);
+    assert(mv_process_draw_text(ctx, world, "X", (int)origin + 8, (int)origin + 48,
+                                10, (MvColor){255, 255, 255, 255}) == MV_OK);
     assert(mv_debug_set(ctx, MV_DEBUG_PIVOTS, MV_DEBUG_PIVOTS) == MV_OK);
     double screen_x = 0, screen_y = 0;
-    assert(mv_camera_to_screen(&camera, world_x, world_y, &screen_x, &screen_y));
-    assert(screen_x == 64 && screen_y == 64);
-    Image image = render(ctx);
-    Color pivot = GetImageColor(image, 64, 64);
-    Color sprite = GetImageColor(image, 60, 60);
-    Color command = GetImageColor(image, 82, 66);
-    Color mesh = GetImageColor(image, 104, 70);
-    Color legacy_image = GetImageColor(image, 130, 66);
-    assert(pivot.r > 240 && pivot.g > 240 && pivot.b < 10);
-    assert(sprite.b > 240 && sprite.r < 10 && sprite.g < 10);
-    assert(green(command));
-    assert(mesh.g > 240 && mesh.b > 240 && mesh.r < 10);
-    assert(legacy_image.r > 240 && legacy_image.g < 10 && legacy_image.b < 10);
-    UnloadImage(image);
+    Image image;
+    const int zooms[] = {1, 2, 1};
+    for (size_t i = 0; i < sizeof zooms / sizeof zooms[0]; ++i) {
+        int zoom = zooms[i];
+        assert(mv_camera_set_zoom(&camera, zoom));
+        assert(mv_camera_put(ctx, main, camera) == MV_OK);
+        assert(mv_camera_to_screen(&camera, world_x, world_y, &screen_x, &screen_y));
+        assert(screen_x == 32 * zoom && screen_y == 32 * zoom);
+        int x = (int)screen_x, y = (int)screen_y;
+        image = render(ctx);
+        Color pivot = GetImageColor(image, x, y);
+        Color sprite = GetImageColor(image, x - 2 * zoom, y - 2 * zoom);
+        Color command = GetImageColor(image, x + 9 * zoom, y + zoom);
+        Color mesh = GetImageColor(image, x + 20 * zoom, y + 3 * zoom);
+        Color retained_image = GetImageColor(image, x + 33 * zoom, y + zoom);
+        assert(pivot.r > 240 && pivot.g > 240 && pivot.b < 10);
+        assert(sprite.b > 240 && sprite.r < 10 && sprite.g < 10);
+        assert(green(command));
+        assert(mesh.g > 240 && mesh.b > 240 && mesh.r < 10);
+        assert(retained_image.r > 240 && retained_image.g < 10 && retained_image.b < 10);
+        int white = 0;
+        for (int dy = 16 * zoom; dy < 26 * zoom; ++dy)
+            for (int dx = -24 * zoom; dx < -14 * zoom; ++dx) {
+                Color pixel = GetImageColor(image, x + dx, y + dy);
+                white += pixel.r > 200 && pixel.g > 200 && pixel.b > 200;
+            }
+        assert(white > 0);
+        UnloadImage(image);
+    }
     assert(mv_debug_set(ctx, MV_DEBUG_PIVOTS, 0) == MV_OK);
     assert(mv_process_draw_clear(ctx, world) == MV_OK);
     mv_image_destroy(image_asset);
@@ -135,23 +152,27 @@ int main(void)
     /* Keep a fractional scroll separate from a large camera origin. The
      * projected center must agree with the shared camera projection API. */
     const double large_origin = 4503599627370496.0; /* 2^52 */
-    assert(mv_camera_init(&camera, large_origin, large_origin, NULL));
-    assert(mv_camera_set_zoom(&camera, 16));
-    assert(mv_camera_put(ctx, main, camera) == MV_OK);
-    assert(mv_process_set_position(ctx, world, large_origin + 2, large_origin + 2) == MV_OK);
-    assert(mv_process_scroll_set(ctx, world, .25f, .25f) == MV_OK);
-    assert(mv_graphic_rect(1, 1, 0, &graph.shape));
-    assert(mv_process_graphic_set(ctx, world, graph) == MV_OK);
-    double expected_x = 0, expected_y = 0;
-    assert(mv_camera_project(&camera, large_origin + 2, large_origin + 2, .25, .25,
-                             &expected_x, &expected_y));
-    assert(expected_x == 28 && expected_y == 28);
-    image = render(ctx);
-    Color scroll_pixel = GetImageColor(image, 22, 28);
-    Color outside_pixel = GetImageColor(image, 38, 28);
-    assert(scroll_pixel.b > 240 && scroll_pixel.r < 10 && scroll_pixel.g < 10);
-    assert(black(outside_pixel));
-    UnloadImage(image);
+    for (int mirrored = 0; mirrored <= 1; ++mirrored) {
+        double position = mirrored ? .25 : large_origin;
+        double scroll = mirrored ? large_origin : .25;
+        assert(mv_camera_init(&camera, position, position, NULL));
+        assert(mv_camera_set_zoom(&camera, 16));
+        assert(mv_camera_put(ctx, main, camera) == MV_OK);
+        assert(mv_process_set_position(ctx, world, large_origin + 2, large_origin + 2) == MV_OK);
+        assert(mv_process_scroll_set(ctx, world, (float)scroll, (float)scroll) == MV_OK);
+        assert(mv_graphic_rect(1, 1, 0, &graph.shape));
+        assert(mv_process_graphic_set(ctx, world, graph) == MV_OK);
+        double expected_x = 0, expected_y = 0;
+        assert(mv_camera_project(&camera, large_origin + 2, large_origin + 2, scroll, scroll,
+                                 &expected_x, &expected_y));
+        assert(expected_x == 28 && expected_y == 28);
+        image = render(ctx);
+        Color scroll_pixel = GetImageColor(image, (int)expected_x - 6, (int)expected_y);
+        Color outside_pixel = GetImageColor(image, (int)expected_x + 10, (int)expected_y);
+        assert(scroll_pixel.b > 240 && scroll_pixel.r < 10 && scroll_pixel.g < 10);
+        assert(black(outside_pixel));
+        UnloadImage(image);
+    }
     assert(mv_process_scroll_set(ctx, world, 0, 0) == MV_OK);
 
     /* A large local scroll also needs a world rebase before float submission.

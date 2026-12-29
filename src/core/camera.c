@@ -514,8 +514,11 @@ mv_camera_project(const MvCamera *camera, double world_x, double world_y,
         fabs(scroll_x) > FLT_MAX / 16 || fabs(scroll_y) > FLT_MAX / 16)
         return 0;
     double zoom = camera_scale(camera);
-    double x = (world_x - camera->x - scroll_x) * zoom + camera->viewport.x;
-    double y = (world_y - camera->y - scroll_y) * zoom + camera->viewport.y;
+    double residual_x, residual_y;
+    double center_x = malvado_camera_center(camera->x, scroll_x, &residual_x);
+    double center_y = malvado_camera_center(camera->y, scroll_y, &residual_y);
+    double x = ((world_x - center_x) - residual_x) * zoom + camera->viewport.x;
+    double y = ((world_y - center_y) - residual_y) * zoom + camera->viewport.y;
     if (!isfinite(x) || !isfinite(y) || fabs(x) > FLT_MAX / 16 || fabs(y) > FLT_MAX / 16)
         return 0;
     *screen_x = x;

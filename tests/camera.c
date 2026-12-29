@@ -139,6 +139,12 @@ int main(void)
     assert(!mv_camera_to_world(&camera, FLT_MAX, 0, &x, &y));
     assert(x == saved_x && y == saved_y);
 
+    const double large = 0x1p52;
+    assert(mv_camera_init(&camera, .25, large, NULL));
+    assert(mv_camera_set_zoom(&camera, 16));
+    assert(mv_camera_project(&camera, large + 2, large + 2, large, .25, &x, &y));
+    assert(x == 28 && y == 28);
+
     MvCamera legacy = {0};
     assert(mv_camera_zoom(&legacy, &zoom) && zoom == 1);
     assert(mv_camera_to_screen(&legacy, 12, -8, &x, &y) && x == 12 && y == -8);

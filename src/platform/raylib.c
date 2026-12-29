@@ -179,10 +179,10 @@ static MvCameraViewport current_clip;
 static float current_scroll_x, current_scroll_y;
 typedef struct {
     MvCameraViewport clip;
-    /* Unit zoom retains the legacy projected-origin translation. Other zooms
-     * use an integer world rebase and a small fractional camera offset. */
+    /* Ordinary unit views keep the legacy translation. Other views rebase
+     * world coordinates in double precision before submitting floats. */
     double x, y, zoom, origin_x, origin_y;
-    int scissor;
+    int scissor, rebased;
 } ProcessRenderView;
 static ProcessRenderView active_process_view;
 static int process_view_rebase_active;
@@ -2139,11 +2139,8 @@ typedef struct {
 static double
 process_rebase(double camera, double scroll, double *origin)
 {
-    /* Keep the rounding error of camera + scroll as part of the offset.
-     * Subtract the larger term first so a small scroll or camera survives. */
-    double center = camera + scroll;
-    double residual = fabs(camera) >= fabs(scroll) ? scroll - (center - camera)
-                                                   : camera - (center - scroll);
+    double residual;
+    double center = malvado_camera_center(camera, scroll, &residual);
     *origin = floor(center);
     return (center - *origin) + residual;
 }
@@ -2164,7 +2161,11 @@ process_render_view(MvContext *ctx, MvProcessRef ref, ProcessRenderFrame frame,
         !mv_camera_zoom(&camera, &view->zoom))
         return 0;
     view->origin_x = view->origin_y = 0;
-    if (view->zoom == 1) {
+    /* Keep baseline unit-zoom pixels at ordinary coordinates. Rebase before
+     * float spacing exceeds one eighth of a pixel near the visible origin. */
+    view->rebased = view->zoom != 1 || fabs(camera.x + scroll_x) >= 0x1p20 ||
+                    fabs(camera.y + scroll_y) >= 0x1p20;
+    if (!view->rebased) {
         double projected_x, projected_y;
         if (mv_process_view_offset(ctx, ref, &projected_x, &projected_y) != MV_OK)
             return 0;
@@ -2190,7 +2191,7 @@ begin_process_view(ProcessRenderView view)
     if (view.scissor && !mv_window_clip_begin(view.clip.x, view.clip.y,
                                                view.clip.width, view.clip.height))
         return 0;
-    if (view.zoom != 1) {
+    if (view.rebased) {
         active_process_view = view;
         process_view_rebase_active = 1;
         Camera2D camera = {.offset = {(float)view.x, (float)view.y},
@@ -2203,7 +2204,7 @@ begin_process_view(ProcessRenderView view)
 static int
 end_process_view(ProcessRenderView view)
 {
-    if (view.zoom != 1) {
+    if (view.rebased) {
         EndMode2D();
         process_view_rebase_active = 0;
     }
@@ -2301,13 +2302,13 @@ draw_debug_graph(DebugGraph graph, uint32_t flags)
 {
     if (!begin_process_view(graph.view)) return;
     MvCollisionBounds b = graph.bounds;
-    if (graph.view.zoom == 1) { b.x += graph.view.x; b.y += graph.view.y; }
+    if (!graph.view.rebased) { b.x += graph.view.x; b.y += graph.view.y; }
     if (graph.has_bounds && debug_extent_visible(graph.view, graph.bounds.x, graph.bounds.y,
                                                   graph.bounds.half_width, graph.bounds.half_height))
         DrawRectangleLinesEx((Rectangle){b.x - b.half_width, b.y - b.half_height,
             2 * b.half_width, 2 * b.half_height}, 1, SKYBLUE);
     double x = graph.pivot_x, y = graph.pivot_y;
-    if (graph.view.zoom == 1) { x += graph.view.x; y += graph.view.y; }
+    if (!graph.view.rebased) { x += graph.view.x; y += graph.view.y; }
     if ((flags & MV_DEBUG_PIVOTS) && debug_extent_visible(graph.view, graph.pivot_x,
                                                            graph.pivot_y, 4, 4)) {
         DrawRectangleRec((Rectangle){x - 4, y, 9, 1}, YELLOW);
@@ -2320,12 +2321,12 @@ static void
 draw_debug_collider(MvCollisionGeometry g, ProcessRenderView view)
 {
     double x = g.x, y = g.y;
-    if (view.zoom != 1) { x -= view.origin_x; y -= view.origin_y; }
+    if (view.rebased) { x -= view.origin_x; y -= view.origin_y; }
     if (!debug_extent_visible(view, x, y, g.bound_x, g.bound_y)) return;
-    if (view.zoom == 1) { x += view.x; y += view.y; }
+    if (!view.rebased) { x += view.x; y += view.y; }
     if (g.kind == MV_COLLISION_CIRCLE) {
         Vector2 center = {(float)x, (float)y};
-        if (view.zoom != 1)
+        if (view.rebased)
             DrawRing(center, fmaxf(0, (float)g.radius - 0.5f), (float)g.radius + 0.5f,
                      0, 360, 36, MAGENTA);
         else
@@ -2355,12 +2356,12 @@ draw_debug_live(MvContext *ctx, ProcessRenderFrame frame, uint32_t flags)
             continue;
         if (has_collider) draw_debug_collider(collider, view);
         double local_x = live.x, local_y = live.y;
-        if (view.zoom != 1) {
+        if (view.rebased) {
             local_x -= view.origin_x;
             local_y -= view.origin_y;
         }
         double x = local_x + 5, y = local_y + 5;
-        if (view.zoom == 1) { x += view.x; y += view.y; }
+        if (!view.rebased) { x += view.x; y += view.y; }
         /* The label is anchored five logical units from the process origin.
          * Test the actual anchor so a visible label is not culled merely
          * because its process origin is just outside the clip. */
@@ -2403,7 +2404,7 @@ typedef struct {
      * space the obstacle rects are drawn in. */
     double offset_x, offset_y, zoom, origin_x, origin_y;
     double min_x, min_y, max_x, max_y;
-    int offered;
+    int offered, rebased;
 } WorldOverlay;
 
 static int
@@ -2415,7 +2416,7 @@ world_debug_obstacle(size_t id, MvRect rect, void *user)
         return 0;
     ++overlay->offered;
     double local_left = rect.x, local_top = rect.y;
-    if (overlay->zoom != 1) {
+    if (overlay->rebased) {
         local_left -= overlay->origin_x;
         local_top -= overlay->origin_y;
         double local_right = local_left + rect.width, local_bottom = local_top + rect.height;
@@ -2439,7 +2440,7 @@ world_debug_obstacle(size_t id, MvRect rect, void *user)
         return 1;
     if (right >= overlay->min_x && left <= overlay->max_x &&
         bottom >= overlay->min_y && top <= overlay->max_y) {
-        if (overlay->zoom != 1) {
+        if (overlay->rebased) {
             left = local_left; top = local_top; width = rect.width; height = rect.height;
         }
         DrawRectangleLinesEx((Rectangle){(float)left, (float)top,
@@ -2480,6 +2481,7 @@ mv_window_draw_world(MvContext *ctx, const MvCollisionWorld *world,
                 overlay.offset_x = view.x;
                 overlay.offset_y = view.y;
                 overlay.zoom = view.zoom;
+                overlay.rebased = view.rebased;
                 overlay.origin_x = view.origin_x;
                 overlay.origin_y = view.origin_y;
                 overlay.min_x = view.clip.x;
@@ -2609,7 +2611,7 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
         }
         const MvImageGraphic *selected_image = has_image ? &image : NULL;
         MvCollisionTransform debug_transform = transform;
-        if (view.zoom == 1) {
+        if (!view.rebased) {
             transform.x += view.x;
             transform.y += view.y;
         } else {
@@ -2632,7 +2634,7 @@ malvado_window_draw_process_graphics(MvContext *ctx, MvRenderPrepare prepare, vo
             draw_selected_graph(graphic, selected_image, transform, image_palette) && graphs)
             graphs[graph_count++] = debug_graph(view, graphic, selected_image, debug_transform, debug);
         if (draw_commands && process_scope) {
-            int commands_drawn = view.zoom == 1 ? draw_projected_commands(ctx, ref, view.x, view.y)
+            int commands_drawn = !view.rebased ? draw_projected_commands(ctx, ref, view.x, view.y)
                                                 : visit_process_commands(ctx, ref);
             if (!commands_drawn) render_success = 0;
         }

@@ -111,8 +111,8 @@ int main(void)
     MvGraphic marker_graph = {.color = {255, 255, 0, 255}};
     int ok = mv_camera_main(ctx, &nav.camera) == MV_OK &&
              mv_process_spawn(ctx, 0, 0, grid_step, NULL, &nav, &grid) == MV_OK &&
-             mv_process_spawn(ctx, 0, 0, marker_step, NULL, &nav, &marker) == MV_OK &&
              mv_process_spawn(ctx, 0, 0, idle, NULL, NULL, &sprite) == MV_OK &&
+             mv_process_spawn(ctx, 0, 0, marker_step, NULL, &nav, &marker) == MV_OK &&
              mv_process_spawn(ctx, 0, 0, hud_step, NULL, &nav, &hud) == MV_OK &&
              mv_process_spawn(ctx, 0, 0, navigate, NULL, &nav, &controller) == MV_OK &&
              mv_process_ref_create(ctx, grid, &nav.grid) == MV_OK &&

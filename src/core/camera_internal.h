@@ -15,9 +15,22 @@
 #ifndef MALVADO_CAMERA_INTERNAL_H
 #define MALVADO_CAMERA_INTERNAL_H
 
+#include <math.h>
 #include "malvado/camera.h"
 
 enum { MALVADO_MAIN_CAMERA_ID = 1 };
+
+/* Exact sum as a rounded center and its residual. Subtract the larger
+ * operand first to preserve the smaller term beyond the center's precision. */
+static inline double
+malvado_camera_center(double camera, double scroll, double *residual)
+{
+    double center = camera + scroll;
+    *residual = fabs(camera) >= fabs(scroll)
+        ? scroll - (center - camera)
+        : camera - (center - scroll);
+    return center;
+}
 
 typedef struct MvProcessViewNode MvProcessViewNode;
 
