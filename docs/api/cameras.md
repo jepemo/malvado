@@ -18,10 +18,12 @@ accept the camera first. Use `camera_position()` for the main camera, or
 `camera_position(camera)` for an explicit camera. Both return x and y.
 
 `camera_create(options)` takes one table and returns a managed camera.
-The world coordinates `x` and `y` each default to zero. The `viewport`
+The world coordinates `x` and `y` each default to zero. `zoom` defaults to 1
+and accepts finite uniform scales from 1/1024 through 1024. The `viewport`
 defaults to the full logical window. For example, `camera_create {}` creates
 an explicit view at (0, 0). To set only the viewport, pass a region
-in logical screen coordinates.
+in logical screen coordinates. These power-of-two limits preserve useful
+subpixel precision in the float-based renderer; values are never clamped.
 
 ```lua
 local view = camera_create {
@@ -39,32 +41,56 @@ or false. Physics and process execution continue. The main camera cannot be
 destroyed. Lua process fields and defaults retain their camera handles.
 Garbage collection closes an unreferenced Lua-owned camera.
 
-For a fullscreen camera, projection is `world - camera - local_scroll`.
-An explicit viewport adds its screen origin. The viewport clips the result;
-a process region further restricts it by intersection in screen coordinates.
-Projection occurs once for graphs and immediate drawing. Persistent text and
-fades keep their existing screen-space behavior. Processes retain the existing
-z/creation-order composition; screen space does not imply a separate HUD layer.
-Use a larger z for an overlay above other processes.
+For camera origin `C`, viewport origin `V`, world point `W`, local scroll `S`,
+and zoom `Z`, process projection is `V + (W - C - S) * Z`. The viewport origin
+is not scaled. Viewport, region, and host clips remain in logical screen
+coordinates. Graphs and supported process draw commands receive the complete
+scale once, including primitive dimensions, line widths, sprites/pivots, and
+world text. Persistent text, fades, diagnostic HUD, and screen-space processes
+keep their existing unscaled behavior. Processes retain z/creation-order
+composition; screen space does not imply a separate HUD layer.
+
+Use `camera_set_zoom(zoom)` or `camera_set_zoom(camera, zoom)`. Read with
+`camera_zoom()` or `camera_zoom(camera)`. Zoom changes preserve the camera
+origin and do not cancel follow. Zero, negative, nonfinite, and out-of-range
+values raise an error without changing the camera. Fractional zoom does not
+guarantee integer pixel alignment.
+
+`camera_to_screen([camera,] world_x, world_y)` applies `V + (W - C) * Z`.
+`camera_to_world([camera,] screen_x, screen_y)` applies `C + (screen - V) / Z`.
+Both return two coordinates. They omit local scroll, do not clip, and accept
+finite off-viewport points when the result is representable. Use
+`mouse_game_position()` or `window_to_game()` first to handle presentation and
+black bars. Account for a process's local scroll separately when picking its
+content. All flat functions are also in `mv.camera` without the `camera_`
+prefix; explicit handles support `:set_zoom()`, `:zoom()`, `:to_screen()`, and
+`:to_world()` with the same arguments after the receiver.
 
 With a configured logical game resolution, camera viewports and all screen-space
 content use that virtual canvas. The managed runner draws the FPS and stats HUD
 in native window coordinates after it presents the canvas. See the
 [window guide](window-modes.md#logical-game-resolution) and is tracked in [#153](https://github.com/jepemo/malvado/issues/153).
 
-Camera coordinates must be finite with magnitude at most `FLT_MAX / 64`.
-Invalid moves leave the position unchanged. Local scroll retains its existing
-bounds; an unrepresentable combined transform skips that process's drawing.
+Camera and world coordinates, including inverse world outputs, must be finite
+with magnitude at most `FLT_MAX / 64`. Projected screen outputs and inverse
+screen inputs use the renderer's wider `FLT_MAX / 16` limit. This permits a
+valid forward projection to round-trip when its screen magnitude exceeds the
+world-input limit. Invalid moves leave the position unchanged. Local scroll
+retains its existing bounds; an unrepresentable combined transform skips that
+process's drawing.
 Camera functions work without a running process and in headless mode.
 
 ## Native C
 
 ```c
 MvCamera camera;
-if (mv_camera_init(&camera, 100, 50, NULL)) {
+if (mv_camera_init(&camera, 100, 50, NULL) && mv_camera_set_zoom(&camera, 2)) {
     double x, y;
-    if (mv_camera_project(&camera, 120, 70, 0, 0, &x, &y)) {
-        /* x and y are 20. Draw or inspect these coordinates. */
+    if (mv_camera_to_screen(&camera, 120, 70, &x, &y)) {
+        /* x is 40 and y is 40. */
+    }
+    if (mv_camera_to_world(&camera, x, y, &x, &y)) {
+        /* x and y are 120 and 70. */
     }
 }
 ```
@@ -74,15 +100,24 @@ Include `malvado/camera.h` and link `malvado_core`. `MvCamera` and
 `MvCameraViewport` are caller-owned values with no allocation or cleanup.
 `mv_camera_init` selects a fullscreen view with a NULL viewport. Explicit
 viewport dimensions must be positive. `mv_camera_set` and `mv_camera_move`
-modify position. `mv_camera_project` returns world minus camera minus local
-scroll plus viewport origin. It does not clip or draw. Output pointers must
-be distinct. Invalid pointers, nonfinite/out-of-range values, invalid viewports,
-and unrepresentable results return 0 with outputs unchanged; success returns 1.
-Do not modify a camera to an invalid value between calls.
+modify position. `mv_camera_set_zoom` checks and writes zoom; `mv_camera_zoom`
+reads the effective value. New cameras start at 1. A zero zoom in a recompiled
+zero-initialized aggregate is the legacy default 1; the checked setter rejects
+explicit zero. Registry create/put normalize that legacy field to 1.
+
+`mv_camera_project` applies viewport origin plus world minus camera minus local
+scroll, all scaled by zoom. `mv_camera_to_screen` omits local scroll and
+`mv_camera_to_world` is its inverse. They do not clip or draw. Output pointers
+must be distinct. Invalid pointers, nonfinite/out-of-range values, invalid
+viewports/zoom, and unrepresentable results return 0 with outputs unchanged;
+success returns 1. Do not modify a camera to an invalid value between calls.
+The appended `MvCamera.zoom` field and double-precision `MvImageTransform`
+positions change native value layouts: ABI 4 requires rebuilt native and Rust
+consumers.
 
 | C symbols | Lua relationship | Evidence |
 | --- | --- | --- |
-| `mv_camera_init`, `mv_camera_set`, `mv_camera_move`, `mv_camera_project`, `mv_camera_center` | Main/explicit camera operations and projection | `tests/camera.c`, `tests/camera.lua`, installed core SDK consumer |
+| `mv_camera_init`, `mv_camera_set`, `mv_camera_move`, `mv_camera_set_zoom`, `mv_camera_zoom`, `mv_camera_project`, `mv_camera_to_screen`, `mv_camera_to_world`, `mv_camera_center` | Main/explicit camera operations, zoom and projection | `tests/camera.c`, `tests/camera.lua`, installed core SDK consumer |
 | `MvCamera`, `MvCameraViewport` | Native value state; Lua retains its own managed association | Same checks; no Lua or backend dependency |
 
 ## Follow a process
@@ -103,9 +138,10 @@ start(function() Player() end)
 `camera_follow(target)` tracks a live process's x/y origin with the main camera.
 Use `camera_follow(camera, target)` to track with an explicit camera.
 Following runs at the end of the existing simulation tick, after process updates
-and removals, and before rendering. It centers the origin within the viewport,
-or within the logical game width/height for a fullscreen camera. It does not
-need a Lua controller process. It works in headless mode too.
+and removals, and before rendering. It centers the origin within the visible
+world extent: logical viewport dimensions divided by zoom. A zoom change takes
+effect at this same end-of-tick update, including for explicit and headless
+cameras. Following does not need a Lua controller process.
 
 A successful set/move cancels following; an invalid request leaves it intact.
 A new follow target replaces the previous target. Calls take effect in scheduler
@@ -175,11 +211,12 @@ projection, intersection, numeric boundaries and unchanged outputs on failure.
 
 ## Runnable examples
 
-[Camera following](../../examples/camera-follow/) uses the main view and a fixed
-HUD. [Clipped inventory](../../examples/camera-menu/) combines a screen-space
-process, fixed region and local scroll while the world has a camera offset.
-Both have automated behavior and pixel checks; the examples use both Lua entry
-forms. See the [migration guide](../development/alpha6-api-migration.md).
+[Camera navigation and picking](../../examples/camera-navigation/) has aligned
+C, Lua, and Rust versions with a grid, world marker, fixed HUD, pan/zoom, and
+pointer-to-world snapping. [Camera following](../../examples/camera-follow/)
+uses the main view and a fixed HUD. [Clipped inventory](../../examples/camera-menu/)
+combines a screen-space process, fixed region and local scroll while the world
+has a camera offset. Automated camera tests cover behavior and pixels.
 
 ## Native process follow update
 
@@ -295,9 +332,9 @@ resolution, clipping, and offset calculation do not allocate.
 optional host clip and logical screen. It writes a zero rectangle for an empty
 intersection. Screen and clip dimensions must be positive, even when the
 intersection is empty. `mv_process_view_offset` projects world origin through
-the selected camera and local scroll. The drawing position is world position
-plus this offset minus host scroll. Projection retains the camera numeric
-limits. Both composition helpers return `MV_NOT_FOUND` for a closed selected
+the selected camera and local scroll. At zoom `Z`, the drawing position is
+`world * Z + offset`; host scroll is then subtracted outside that scale.
+Projection retains the camera numeric limits. Both composition helpers return `MV_NOT_FOUND` for a closed selected
 camera and preserve outputs on errors. Descriptor access remains available
 until process death, including when its camera is closed.
 

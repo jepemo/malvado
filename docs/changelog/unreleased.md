@@ -2,6 +2,7 @@
 
 ## Added
 
+- C, Lua, and Rust cameras support uniform zoom from 1/1024 through 1024 and bidirectional world/logical-screen conversion. Zoom scales world graphics and process commands while viewport clips and screen-space UI stay fixed. Follow centers using the visible world extent. Lua adds `camera_set_zoom`, `camera_zoom`, `camera_to_world`, `camera_to_screen`, the `mv.camera` namespace, and matching camera methods. See [2D cameras](../api/cameras.md) and the aligned [camera navigation example](../../examples/camera-navigation/README.md).
 - Draw points, triangles, ellipses, polygons, polylines, arcs, sectors and Bezier curves in Lua, C and Rust. Polygons can be concave. A see-through shape has one even color, also where its line crosses itself. See [2D shapes](../api/drawing.md), the [drawing showcase](../../examples/drawing-showcase/README.md) and the [vector asteroids game](../../examples/vector-asteroids/README.md).
 - `draw_rect` has a corner `radius` and an outline `thickness`. `draw_circle` has an outline `thickness`. A thick outline is centered on the edge. The defaults draw the same pixels as before.
 - The Lua `mv.draw` namespace has every drawing function with a short name, for example `mv.draw.rect`.
@@ -24,6 +25,8 @@
 
 ## Breaking changes
 
+- `MvCamera` appends a `double zoom` field, and `MvImageTransform` uses double-precision x/y positions. Native ABI 4 replaces ABI 2, the last released ABI. The intermediate ABI 3 was used only during development of these unreleased changes. Rebuild C and Rust applications and native SDK consumers with the new headers and libraries. `mv_camera_init` and new registry cameras use zoom 1. Recompiled zero-initialized camera aggregates treat the new zero field as legacy zoom 1; the checked setter rejects explicit zero. Rust `malvado-sys` checks the new layouts and ABI before use.
+- `import_globals()` adds `camera_set_zoom`, `camera_zoom`, `camera_to_world`, and `camera_to_screen`. It raises an error if your game already defines one of these names. Use the `mv` module or rename conflicting functions.
 - `import_globals()` adds 13 Lua globals that start with `image_`, from `image_create` to `image_save`. It raises an error if your game already defines one of these names. Rename your function, or use the `mv` module without `import_globals()`.
 - `import_globals()` also adds `draw_point`, `draw_triangle`, `draw_ellipse`, `draw_polygon`, `draw_polyline`, `draw_arc`, `draw_sector` and `draw_bezier`. It raises an error if your game already defines one of these names. Rename your function, or use the `mv` module without `import_globals()`.
 - Lua 5.5 changes some Lua behavior. This affects Lua games only:
@@ -68,3 +71,8 @@ variables. Then do the steps that apply to your game:
    project. This needs Lua Language Server 3.16.0 or later.
 8. Rename variables and functions that are called `global`. The name still works
    in Malvado, but Lua 5.5 reserves it.
+9. Rebuild C and Rust native applications against ABI 4. Replace old installed
+   headers and libraries together. Existing `mv_camera_init`/`Camera::new` calls
+   keep their signatures and select zoom 1. Recompiled zero-initialized
+   `MvCamera` aggregates also mean zoom 1; use `mv_camera_set_zoom` or
+   `Camera::set_zoom` for an explicit checked value.

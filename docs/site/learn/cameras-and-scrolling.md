@@ -35,16 +35,18 @@ order. Persistent text draws after them in screen space.
 
 ## Convert a point
 
-For the current translation-only camera, subtract the camera position and
-the process's local scroll from a world point, then add the viewport origin.
-For example, world (120, 65), camera (100, 50), scroll (5, 5) and viewport
-origin (40, 60) give screen (55, 70).
+Subtract the camera position from a world point, multiply by camera zoom, then
+add the unscaled viewport origin. Process drawing also subtracts that process's
+local scroll. At zoom 1, world (120, 65), camera (100, 50), and viewport origin
+(40, 60) give camera screen position (60, 75). A process with scroll (5, 5)
+draws at (55, 70).
 
-Reverse those operations to map a mouse position back to world
-coordinates for that view. Check whether the pointer is inside the
-viewport before using it to pick an object. Lua cameras currently have
-no zoom setting. Changing a process's `size` scales its own graphic and
-collider.
+Use `camera_to_world(x, y)` to map a logical mouse position back to world
+coordinates for the main camera, or pass an explicit camera first. Camera
+conversion omits process-local scroll and does not clip, so account for scroll
+and check the viewport before picking an object. Use `camera_set_zoom(zoom)`
+to change the view scale. Changing a process's `size` scales only its own
+graphic and collider.
 
 ## Playground
 

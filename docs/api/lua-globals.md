@@ -74,6 +74,10 @@ numeric limits, angle units and process-collider behavior.
 | `camera_move` | `mv.camera_move` |
 | `camera_position` | `mv.camera_position` |
 | `camera_destroy` | `mv.camera_destroy` |
+| `camera_set_zoom` | `mv.camera_set_zoom` |
+| `camera_zoom` | `mv.camera_zoom` |
+| `camera_to_world` | `mv.camera_to_world` |
+| `camera_to_screen` | `mv.camera_to_screen` |
 | `collision` | `mv.collision` |
 | `rect` | `mv.rect` |
 | `circle` | `mv.circle` |

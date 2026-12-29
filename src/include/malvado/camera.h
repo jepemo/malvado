@@ -25,7 +25,13 @@ extern "C" {
 /* Caller-owned values, independent of Lua and graphics. A zero viewport uses
  * the full window; an explicit viewport has positive width and height. */
 typedef struct { int x, y, width, height; } MvCameraViewport;
-typedef struct { double x, y; MvCameraViewport viewport; } MvCamera;
+/* Powers of two keep fractional transforms exactly representable by the
+ * float-based renderer. Wider scales lose useful subpixel/world precision. */
+#define MV_CAMERA_MIN_ZOOM 0.0009765625 /* 1 / 1024 */
+#define MV_CAMERA_MAX_ZOOM 1024.0
+/* A zero zoom in a recompiled zero-initialized aggregate means the legacy
+ * default 1. New cameras and the public checked setter use an explicit value. */
+typedef struct { double x, y; MvCameraViewport viewport; double zoom; } MvCamera;
 
 /* Context-owned camera identities. Main is ID 1 and cannot be closed. Explicit
  * IDs are never reused. Values own no platform resource. Context shutdown frees
@@ -76,11 +82,21 @@ MvResult mv_process_view_offset(MvContext *ctx, MvProcessRef process, double *x,
 int mv_camera_init(MvCamera *camera, double x, double y, const MvCameraViewport *viewport);
 int mv_camera_set(MvCamera *camera, double x, double y);
 int mv_camera_move(MvCamera *camera, double dx, double dy);
-/* Project world - camera - local scroll + viewport origin. The output pointers
- * must be distinct. All coordinates obey the same numeric limit; results must
- * fit FLT_MAX / 16. Clipping is a separate screen-space operation. */
+/* Zoom must be finite and in MV_CAMERA_MIN_ZOOM..MV_CAMERA_MAX_ZOOM. Set and
+ * get are atomic; get requires a non-NULL output. Raw zoom zero reads as 1. */
+int mv_camera_set_zoom(MvCamera *camera, double zoom);
+int mv_camera_zoom(const MvCamera *camera, double *out);
+/* Project viewport origin + (world - camera - local scroll) * zoom. The output
+ * pointers must be distinct. World coordinates and inverse world outputs must
+ * fit FLT_MAX / 64; screen inputs and projected outputs must fit FLT_MAX / 16.
+ * Clipping is separate and failures preserve both outputs. Camera-only
+ * conversions omit local scroll and do not clip. */
 int mv_camera_project(const MvCamera *camera, double world_x, double world_y,
                       double scroll_x, double scroll_y, double *screen_x, double *screen_y);
+int mv_camera_to_screen(const MvCamera *camera, double world_x, double world_y,
+                        double *screen_x, double *screen_y);
+int mv_camera_to_world(const MvCamera *camera, double screen_x, double screen_y,
+                       double *world_x, double *world_y);
 
 /* Center a target origin in the viewport, or in the supplied logical window.
  * Call from the game's existing update flow. Invalid inputs leave state intact. */

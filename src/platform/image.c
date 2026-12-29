@@ -13,6 +13,7 @@
  * See LICENSE for details.
  */
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include "../core/process.h"
@@ -32,6 +33,7 @@ mv_image_region_valid(const MvImage *image, MvImageRegion region, MvImageTransfo
         region.width > width - region.x || region.height > height - region.y)
         return 0;
     if (!isfinite(transform.x) || !isfinite(transform.y) ||
+        fabs(transform.x) > FLT_MAX / 16 || fabs(transform.y) > FLT_MAX / 16 ||
         !isfinite(transform.pivot_x) || !isfinite(transform.pivot_y) ||
         !isfinite(transform.scale) || !isfinite(transform.rotation) || transform.scale <= 0)
         return 0;

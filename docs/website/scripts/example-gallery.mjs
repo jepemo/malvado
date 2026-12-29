@@ -109,6 +109,14 @@ const entries = [
     reference: ['Cameras API', 'docs/reference/lua/cameras'],
   },
   {
+    id: 'camera-navigation', group: 'gameplay-mechanics', title: 'Navigate and pick with a camera',
+    lua: 'camera-navigation', c: 'camera-navigation-c', rust: 'camera-navigation-rust',
+    summary: 'Pan and zoom a world grid, then snap pointer selection to world coordinates.',
+    result: 'Use the arrow keys to pan and Z/X to zoom. Click the world to move the yellow marker to the nearest 10-unit grid point. The cyan object scales with the world while the HUD stays fixed. Press Escape or close the window to exit.',
+    reference: ['Cameras API', 'docs/reference/lua/cameras'],
+    guide: 'examples/camera-navigation',
+  },
+  {
     id: 'catch', group: 'complete-games', title: 'Catch!', lua: 'catch-lua', c: 'catch-c', rust: 'catch-rust',
     summary: 'Move a paddle, catch a falling ball and keep score.',
     result: 'Use Left and Right to move the cyan paddle. The orange ball falls and returns to the top after a catch or a miss. Each catch adds a point. The paddle and ball run as independent processes in all three versions. Press Escape or close the window to exit.',

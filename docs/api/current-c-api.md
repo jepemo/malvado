@@ -65,6 +65,10 @@ See the linked headers and the [process](process-inventory.md),
 - `mv_camera_project`
 - `mv_camera_put`
 - `mv_camera_set`
+- `mv_camera_set_zoom`
+- `mv_camera_to_screen`
+- `mv_camera_to_world`
+- `mv_camera_zoom`
 - `mv_process_camera_get`
 - `mv_process_camera_resolve`
 - `mv_process_camera_set`

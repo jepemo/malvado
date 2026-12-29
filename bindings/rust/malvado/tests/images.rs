@@ -214,7 +214,7 @@ fn main() {
             ..Default::default()
         },
         Transform {
-            position: (f32::NAN, 0.0),
+            position: (f64::NAN, 0.0),
             ..Default::default()
         },
         Transform {
@@ -395,7 +395,7 @@ fn main() {
         drop(textured);
         drop(selected);
         assert!(frame.sprite(&clone, (120.0, 30.0), 0.0, 0.0).is_err());
-        assert!(frame.sprite(&clone, (f32::NAN, 30.0), 1.0, 0.0).is_err());
+        assert!(frame.sprite(&clone, (f64::NAN, 30.0), 1.0, 0.0).is_err());
         frame.sprite(&clone, (120.0, 30.0), 1.0, 0.0).unwrap();
         drop(clone);
         pixel(

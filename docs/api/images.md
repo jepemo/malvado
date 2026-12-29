@@ -334,9 +334,10 @@ pixels. `"center"` uses half its width and height, including half pixels for odd
 dimensions. Custom pivot coordinates can be fractional and can lie outside the
 rectangle. Scaling and rotation use the selected pivot.
 
-The transform must fit the native floating-point range, including the scaled
-dimensions and pivot. Missing required fields, unknown fields, and invalid
-values raise an error before any command is queued.
+The position uses double-precision world coordinates. Pivot, scale, rotation,
+scaled dimensions, and scaled pivot must fit the native floating-point range.
+Missing required fields, unknown fields, and invalid values raise an error
+before any command is queued.
 
 In C, pass an `MvImageRegion` and an `MvImageTransform` to `mv_image_draw_region` between `mv_window_begin` and `mv_window_end`. It returns 1 on success or 0 for invalid arguments. Use `mv_image_region_valid` to check the same arguments without drawing.
 

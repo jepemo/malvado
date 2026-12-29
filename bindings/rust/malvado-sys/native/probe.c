@@ -147,7 +147,11 @@ _Static_assert(_Generic(&mv_process_camera_resolve, MvResult (*)(MvContext *, Mv
 _Static_assert(_Generic(&mv_camera_init, int (*)(MvCamera *, double, double, const MvCameraViewport *): 1, default: 0), "mv_camera_init signature");
 _Static_assert(_Generic(&mv_camera_set, int (*)(MvCamera *, double, double): 1, default: 0), "mv_camera_set signature");
 _Static_assert(_Generic(&mv_camera_move, int (*)(MvCamera *, double, double): 1, default: 0), "mv_camera_move signature");
+_Static_assert(_Generic(&mv_camera_set_zoom, int (*)(MvCamera *, double): 1, default: 0), "mv_camera_set_zoom signature");
+_Static_assert(_Generic(&mv_camera_zoom, int (*)(const MvCamera *, double *): 1, default: 0), "mv_camera_zoom signature");
 _Static_assert(_Generic(&mv_camera_project, int (*)(const MvCamera *, double, double, double, double, double *, double *): 1, default: 0), "mv_camera_project signature");
+_Static_assert(_Generic(&mv_camera_to_screen, int (*)(const MvCamera *, double, double, double *, double *): 1, default: 0), "mv_camera_to_screen signature");
+_Static_assert(_Generic(&mv_camera_to_world, int (*)(const MvCamera *, double, double, double *, double *): 1, default: 0), "mv_camera_to_world signature");
 _Static_assert(_Generic(&mv_camera_follow_step, MvResult (*)(MvCamera *, MvContext *, MvProcessRef *, int, int): 1, default: 0), "mv_camera_follow_step signature");
 _Static_assert(_Generic(&mv_camera_center, int (*)(MvCamera *, double, double, int, int): 1, default: 0), "mv_camera_center signature");
 _Static_assert(_Generic(&mv_camera_clip, int (*)(const MvCamera *, const MvCameraViewport *, int, int, MvCameraViewport *): 1, default: 0), "mv_camera_clip signature");
@@ -208,7 +212,7 @@ _Static_assert(_Generic(&mv_process_z, MvResult (*)(MvContext *, MvProcessRef, d
 _Static_assert(_Generic(&mv_process_set_z, MvResult (*)(MvContext *, MvProcessRef, double): 1, default: 0), "mv_process_set_z signature");
 _Static_assert(_Generic(&mv_process_draw_order, MvResult (*)(MvContext *, MvProcessDrawInfo *, size_t, size_t *): 1, default: 0), "mv_process_draw_order signature");
 int main(void) {
-    if (mv_abi_version() != 2) { fputs("incompatible Malvado native ABI revision\n", stderr); return 1; }
+    if (mv_abi_version() != 4) { fputs("incompatible Malvado native ABI revision\n", stderr); return 1; }
     if (strcmp(mv_version_string(), EXPECTED_VERSION)) { fputs("incompatible Malvado native release\n", stderr); return 1; }
     /* Check the byte layout before calling library functions that pass colors
      * by value. A mismatched header can otherwise break the probe itself. */
@@ -392,6 +396,7 @@ int main(void) {
     printf("%zu ", offsetof(MvCamera, x));
     printf("%zu ", offsetof(MvCamera, y));
     printf("%zu ", offsetof(MvCamera, viewport));
+    printf("%zu ", offsetof(MvCamera, zoom));
     printf("%zu %zu ", sizeof(MvAnimationFrame), _Alignof(MvAnimationFrame));
     printf("%zu ", offsetof(MvAnimationFrame, graph_id));
     printf("%zu ", offsetof(MvAnimationFrame, duration_us));

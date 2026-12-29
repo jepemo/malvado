@@ -61,6 +61,14 @@ local Controller = process(function()
   second.x = 310
   frame()
   position(camera, 290, 145)
+  camera_set_zoom(camera, 2) -- Zoom preserves following; recentre next update.
+  second.x = 320
+  frame()
+  position(camera, 310, 152.5)
+  camera_set_zoom(camera, 1)
+  second.x = 310
+  frame()
+  position(camera, 290, 145)
   local same = camera
   camera_set(camera, 5, 6)
   second.y = 200

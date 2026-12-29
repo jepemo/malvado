@@ -42,7 +42,7 @@ struct MvProcessViewNode {
 void
 malvado_camera_registry_init(MvCameraRegistry *registry)
 {
-    *registry = (MvCameraRegistry){.last_id = MALVADO_MAIN_CAMERA_ID};
+    *registry = (MvCameraRegistry){.main = {.zoom = 1}, .last_id = MALVADO_MAIN_CAMERA_ID};
 }
 
 void
@@ -66,10 +66,23 @@ coordinate_valid(double value)
     return isfinite(value) && fabs(value) <= FLT_MAX / 64;
 }
 
+static double
+camera_scale(const MvCamera *camera)
+{
+    return camera->zoom == 0 ? 1 : camera->zoom;
+}
+
+static int
+zoom_valid(double zoom)
+{
+    return isfinite(zoom) && zoom >= MV_CAMERA_MIN_ZOOM && zoom <= MV_CAMERA_MAX_ZOOM;
+}
+
 static int
 camera_valid(const MvCamera *camera)
 {
-    if (!camera || !coordinate_valid(camera->x) || !coordinate_valid(camera->y))
+    if (!camera || !coordinate_valid(camera->x) || !coordinate_valid(camera->y) ||
+        (camera->zoom != 0 && !zoom_valid(camera->zoom)))
         return 0;
     const MvCameraViewport *view = &camera->viewport;
     return (view->width == 0 && view->height == 0 && view->x == 0 && view->y == 0) ||
@@ -121,6 +134,7 @@ mv_camera_create(MvContext *ctx, MvCamera value, MvCameraRef *out)
     MvRuntimeId runtime;
     if (!out || !camera_valid(&value) || mv_context_runtime_id(ctx, &runtime) != MV_OK)
         return MV_INVALID_ARGUMENT;
+    if (value.zoom == 0) value.zoom = 1;
     if (malvado_process_is_closing(ctx)) return MV_BUSY;
     MvCameraRegistry *registry = malvado_process_camera_registry(ctx);
     if (!registry) return MV_INVALID_ARGUMENT;
@@ -148,6 +162,7 @@ MvResult
 mv_camera_put(MvContext *ctx, MvCameraRef reference, MvCamera value)
 {
     if (!camera_valid(&value)) return MV_INVALID_ARGUMENT;
+    if (value.zoom == 0) value.zoom = 1;
     MvCamera *destination;
     MvResult result = camera_value(ctx, reference, &destination);
     if (result == MV_OK) *destination = value;
@@ -443,7 +458,7 @@ mv_process_view_offset(MvContext *ctx, MvProcessRef reference, double *x, double
 int
 mv_camera_init(MvCamera *camera, double x, double y, const MvCameraViewport *viewport)
 {
-    MvCamera value = {x, y, {0}};
+    MvCamera value = {.x = x, .y = y, .zoom = 1};
     if (viewport) {
         if (viewport->width <= 0 || viewport->height <= 0)
             return 0;
@@ -474,6 +489,22 @@ mv_camera_move(MvCamera *camera, double dx, double dy)
 }
 
 int
+mv_camera_set_zoom(MvCamera *camera, double zoom)
+{
+    if (!camera_valid(camera) || !zoom_valid(zoom)) return 0;
+    camera->zoom = zoom;
+    return 1;
+}
+
+int
+mv_camera_zoom(const MvCamera *camera, double *out)
+{
+    if (!camera_valid(camera) || !out) return 0;
+    *out = camera_scale(camera);
+    return 1;
+}
+
+int
 mv_camera_project(const MvCamera *camera, double world_x, double world_y,
                   double scroll_x, double scroll_y, double *screen_x, double *screen_y)
 {
@@ -482,8 +513,12 @@ mv_camera_project(const MvCamera *camera, double world_x, double world_y,
         !isfinite(scroll_x) || !isfinite(scroll_y) ||
         fabs(scroll_x) > FLT_MAX / 16 || fabs(scroll_y) > FLT_MAX / 16)
         return 0;
-    double x = world_x - camera->x - scroll_x + camera->viewport.x;
-    double y = world_y - camera->y - scroll_y + camera->viewport.y;
+    double zoom = camera_scale(camera);
+    double residual_x, residual_y;
+    double center_x = malvado_camera_center(camera->x, scroll_x, &residual_x);
+    double center_y = malvado_camera_center(camera->y, scroll_y, &residual_y);
+    double x = ((world_x - center_x) - residual_x) * zoom + camera->viewport.x;
+    double y = ((world_y - center_y) - residual_y) * zoom + camera->viewport.y;
     if (!isfinite(x) || !isfinite(y) || fabs(x) > FLT_MAX / 16 || fabs(y) > FLT_MAX / 16)
         return 0;
     *screen_x = x;
@@ -491,6 +526,29 @@ mv_camera_project(const MvCamera *camera, double world_x, double world_y,
     return 1;
 }
 
+int
+mv_camera_to_screen(const MvCamera *camera, double world_x, double world_y,
+                    double *screen_x, double *screen_y)
+{
+    return mv_camera_project(camera, world_x, world_y, 0, 0, screen_x, screen_y);
+}
+
+int
+mv_camera_to_world(const MvCamera *camera, double screen_x, double screen_y,
+                   double *world_x, double *world_y)
+{
+    if (!camera_valid(camera) || !world_x || !world_y || world_x == world_y ||
+        !isfinite(screen_x) || !isfinite(screen_y) ||
+        fabs(screen_x) > FLT_MAX / 16 || fabs(screen_y) > FLT_MAX / 16)
+        return 0;
+    double zoom = camera_scale(camera);
+    double x = camera->x + (screen_x - camera->viewport.x) / zoom;
+    double y = camera->y + (screen_y - camera->viewport.y) / zoom;
+    if (!coordinate_valid(x) || !coordinate_valid(y)) return 0;
+    *world_x = x;
+    *world_y = y;
+    return 1;
+}
 
 int
 mv_camera_center(MvCamera *camera, double target_x, double target_y,
@@ -501,7 +559,9 @@ mv_camera_center(MvCamera *camera, double target_x, double target_y,
         return 0;
     int width = camera->viewport.width ? camera->viewport.width : window_width;
     int height = camera->viewport.height ? camera->viewport.height : window_height;
-    return mv_camera_set(camera, target_x - width / 2.0, target_y - height / 2.0);
+    double zoom = camera_scale(camera);
+    return mv_camera_set(camera, target_x - width / (2.0 * zoom),
+                         target_y - height / (2.0 * zoom));
 }
 
 

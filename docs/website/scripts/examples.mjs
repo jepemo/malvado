@@ -79,6 +79,10 @@ const examples = {
     credit: 'The Malvado project generated the 440 Hz tone for this example.',
   },
   'camera-follow': { directory: 'examples/camera-follow/', source: 'main.lua' },
+  'camera-navigation': { directory: 'examples/camera-navigation/', source: 'main.lua' },
+  'camera-navigation-c': { directory: 'examples/camera-navigation/', source: 'c/main.c' },
+  'camera-navigation-rust': { directory: 'bindings/rust/malvado/examples/', source: 'camera-navigation.rs',
+    lesson: 'examples/camera-navigation/' },
   roll: {
     directory: 'examples/rand/',
     source: 'roll.lua',

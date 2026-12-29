@@ -14,6 +14,7 @@
  */
 
 #include <limits.h>
+#include <float.h>
 #include <stdlib.h>
 #include "test_check.h"
 #include "malvado/platform.h"
@@ -104,6 +105,8 @@ main(int argc, char **argv)
     MvImageRegion region = {4, 0, 4, 8};
     MvImageTransform transform = {50, 40, 2, 4, 2, 90};
     TEST_CHECK(mv_image_region_valid(image, region, transform));
+    TEST_CHECK(!mv_image_region_valid(image, region,
+        (MvImageTransform){.x = DBL_MAX, .y = 0, .scale = 1}));
     TEST_CHECK(!mv_image_region_valid(image, (MvImageRegion){7, 0, 2, 1}, transform));
     TEST_CHECK(!mv_image_region_valid(image, region, (MvImageTransform){0, 0, 0, 0, 0, 0}));
     TEST_CHECK(!mv_image_region_valid(NULL, region, transform));
@@ -111,6 +114,9 @@ main(int argc, char **argv)
     mv_image_draw(image, 10, 10);
     int draw_ok = mv_image_draw_region(image, region, (MvImageTransform){25, 5, 0, 0, 1, 0});
     TEST_CHECK(draw_ok);
+    draw_ok = mv_image_draw_region(image, region,
+        (MvImageTransform){.x = DBL_MAX, .y = 0, .scale = 1});
+    TEST_CHECK(!draw_ok);
     draw_ok = mv_image_draw_region(image, region, transform);
     TEST_CHECK(draw_ok);
     MvImageRegion odd = {4, 0, 3, 3};

@@ -55,7 +55,18 @@ impl Camera {
         // SAFETY: exclusively borrowed caller-owned native value.
         success(unsafe { sys::mv_camera_move(&mut self.native, dx, dy) })
     }
-    /// Apply world - camera - local scroll + viewport origin.
+    /// Uniform scale in 1/1024..=1024. Invalid values preserve the camera.
+    pub fn set_zoom(&mut self, zoom: f64) -> Result<(), Error> {
+        // SAFETY: exclusively borrowed caller-owned native value.
+        success(unsafe { sys::mv_camera_set_zoom(&mut self.native, zoom) })
+    }
+    pub fn zoom(&self) -> Result<f64, Error> {
+        let mut zoom = 0.0;
+        // SAFETY: valid native value and distinct live output.
+        success(unsafe { sys::mv_camera_zoom(&self.native, &mut zoom) })?;
+        Ok(zoom)
+    }
+    /// Apply viewport origin + (world - camera - local scroll) * zoom.
     pub fn project(&self, world: (f64, f64), scroll: (f64, f64)) -> Result<(f64, f64), Error> {
         let (mut x, mut y) = (0.0, 0.0);
         // SAFETY: separate output pointers, no retained references.
@@ -69,6 +80,24 @@ impl Camera {
                 &mut x,
                 &mut y,
             )
+        })?;
+        Ok((x, y))
+    }
+    /// Convert world to logical game/screen coordinates without local scroll or clipping.
+    pub fn to_screen(&self, world: (f64, f64)) -> Result<(f64, f64), Error> {
+        let (mut x, mut y) = (0.0, 0.0);
+        // SAFETY: separate output pointers, no retained references.
+        success(unsafe {
+            sys::mv_camera_to_screen(&self.native, world.0, world.1, &mut x, &mut y)
+        })?;
+        Ok((x, y))
+    }
+    /// Convert logical game/screen to world coordinates without clipping.
+    pub fn to_world(&self, screen: (f64, f64)) -> Result<(f64, f64), Error> {
+        let (mut x, mut y) = (0.0, 0.0);
+        // SAFETY: separate output pointers, no retained references.
+        success(unsafe {
+            sys::mv_camera_to_world(&self.native, screen.0, screen.1, &mut x, &mut y)
         })?;
         Ok((x, y))
     }
@@ -241,6 +270,20 @@ impl CameraHandle {
         value.move_by(dx, dy)?;
         self.replace(value)
     }
+    pub fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
+        let mut value = self.snapshot()?;
+        value.set_zoom(zoom)?;
+        self.replace(value)
+    }
+    pub fn zoom(&self) -> Result<f64, Error> {
+        self.snapshot()?.zoom()
+    }
+    pub fn to_screen(&self, world: (f64, f64)) -> Result<(f64, f64), Error> {
+        self.snapshot()?.to_screen(world)
+    }
+    pub fn to_world(&self, screen: (f64, f64)) -> Result<(f64, f64), Error> {
+        self.snapshot()?.to_world(screen)
+    }
     /// Idempotent explicit close. The main camera cannot be closed.
     pub fn close(&self) -> Result<(), Error> {
         // SAFETY: fixed context-bound camera identity; native validates it.
@@ -286,8 +329,8 @@ impl Handle {
             height: out.height,
         }))
     }
-    /// Local drawing offset, subtracted after camera projection. Does not move
-    /// world coordinates or colliders. Values must be finite with absolute
+    /// Local drawing offset in world units, subtracted with the camera before
+    /// zoom. Does not move world coordinates or colliders. Values must be finite with absolute
     /// values at most f32::MAX/16.
     pub fn set_scroll(&self, scroll: (f32, f32)) -> Result<(), Error> {
         // SAFETY: copied scalars and checked owner-thread process identity.

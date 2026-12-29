@@ -616,6 +616,27 @@ process_scene(void)
     expect_color(160 - 15, 160 - 20, black);
     assert(mv_process_region_set(ctx, process, NULL) == MV_OK);
     assert(mv_process_scroll_set(ctx, process, 0, 0) == MV_OK);
+
+    /* Camera scale applies before host scroll. The host clip stays fixed and
+     * the complete caller render state survives the transformed process pass. */
+    assert(mv_camera_set_zoom(&moved, 2));
+    assert(mv_camera_put(ctx, camera, moved) == MV_OK);
+    expect_color(184, 164, layer);
+    mv_window_begin(background);
+    assert(mv_window_clip_begin(170, 150, 30, 30));
+    assert(mv_window_scroll_begin(5, 7));
+    RenderState before = render_state();
+    assert(mv_window_draw_process_graphics(ctx));
+    RenderState after = render_state();
+    assert(!memcmp(&before, &after, sizeof(before)));
+    assert(mv_window_scroll_end() && mv_window_clip_end());
+    Image scoped = capture();
+    mv_window_end();
+    assert(near_color(pixel(scoped, 179, 157), layer));
+    assert(near_color(pixel(scoped, 169, 157), black));
+    assert(near_color(pixel(scoped, 165, 143), black));
+    UnloadImage(scoped);
+
     assert(mv_camera_put(ctx, camera, value) == MV_OK);
     assert(mv_process_graphic_clear(ctx, process) == MV_OK);
     assert(mv_process_draw_clear(ctx, process) == MV_OK);

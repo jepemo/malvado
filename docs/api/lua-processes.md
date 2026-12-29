@@ -169,6 +169,9 @@ resolution](window-modes.md#logical-game-resolution).
 `mouse_game_position()` reads the current pointer and converts it in one call.
 It returns two coordinates, or one `nil` when bars or unavailable pointer/window
 state prevent conversion. Headless Lua always returns `nil`.
+Pass a successful result to `camera_to_world(x, y)` for zoom-aware picking.
+That conversion uses logical game coordinates, omits process-local scroll, and
+does not clip or perform hit-testing. See [2D cameras](cameras.md).
 Without a window it returns 0 and writes zeros. A null pointer returns 0
 without writing.
 

@@ -68,7 +68,10 @@ local pointer_x, pointer_y = mv.input.mouse_game_position()
 returns `nil` when the pointer is in the bars or unavailable. The physical
 `mouse_position()` values remain unchanged. Calculate movement by
 subtracting successive successfully converted positions from the same
-presentation transform; there is no separate scaled mouse-delta API. Scaling is
+presentation transform; there is no separate scaled mouse-delta API. For
+zoom-aware picking, pass successful logical coordinates to `camera_to_world`.
+Camera conversion does not repeat presentation scaling and does not accept
+points in black bars itself. See [2D cameras](cameras.md). Scaling is
 available on desktop GLFW only. Android rejects an explicit game resolution,
 including in headless mode.
 Malvado does not enable HiDPI when it opens a virtual canvas. It honors HiDPI

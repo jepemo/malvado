@@ -200,7 +200,7 @@ MvResult mv_resource_adopt_music(MvContext *ctx, const MvProcessRef *owner, MvMu
 
 typedef struct { int x, y, width, height; } MvImageRegion;
 typedef struct {
-    float x, y;
+    double x, y;
     float pivot_x, pivot_y;
     float scale, rotation;
 } MvImageTransform;

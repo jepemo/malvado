@@ -4,7 +4,7 @@ const shapes = referenceExample('shapes',
   'Look for a filled and outlined blue rectangle, a filled and outlined orange circle, a blue line, and a centered white label on a dark background. The program closes after two seconds. You can also close the window.', true);
 
 const cameraExample = referenceExample('cameras',
-  'The program moves an explicit camera to (15, 15), then tracks a process and reports (70, 40) after one tick. It destroys the camera and exits.');
+  'The program moves an explicit camera to (15, 15), converts world and screen coordinates at 2x zoom, then tracks a process and reports (70, 40) after one tick. It destroys the camera and exits.');
 
 const worldExample = referenceExample('world',
   'The program builds a wall and first sweeps a test shape toward it. It reports first contact at 92 pixels, moves a process to the wall and exits.');
@@ -69,29 +69,30 @@ const constructor = 'Required constructor returned by `mv.process` or `mv.proces
 export default {
   'cameras/camera_follow': {
     description: 'Track a process with a camera. Use this to keep a player or another moving target centered.',
-    signatures: ['mv.camera_follow(target)', 'mv.camera_follow(camera, target)', 'camera_follow(target)', 'camera_follow(camera, target)', 'camera:follow(target)'],
+    signatures: ['mv.camera_follow(target)', 'mv.camera_follow(camera, target)', 'mv.camera.follow(target)', 'mv.camera.follow(camera, target)', 'camera_follow(target)', 'camera_follow(camera, target)', 'camera:follow(target)'],
     params: [['camera', cameraArgument], ['target', 'Required live process handle.']],
     returns: cameraReturns + ' A dead target also raises an error.',
     ...cameraExample,
-    notes: 'Following centers the target origin after each simulation tick, including while the target sleeps or is frozen. A successful set or move cancels following. A terminated target leaves the camera at its last position. Invalid target coordinates leave the camera at its last valid position until tracking can resume.',
-    related: ['camera_set', 'camera_move', 'camera_create'],
+    notes: 'Following centers the target origin after each simulation tick, including while the target sleeps or is frozen. The visible world extent is the logical viewport size divided by zoom. Zoom changes do not cancel following. A successful set or move cancels following. A terminated target leaves the camera at its last position. Invalid target coordinates leave the camera at its last valid position until tracking can resume.',
+    related: ['camera_set', 'camera_move', 'camera_create', 'camera_set_zoom'],
   },
   'cameras/camera_create': {
     description: 'Create a separate camera view. Assign it to `self.camera` to draw a process through it.',
-    signatures: ['mv.camera_create(options)', 'camera_create(options)'],
+    signatures: ['mv.camera_create(options)', 'mv.camera.create(options)', 'camera_create(options)'],
     params: [['options', 'Required table with the following fields. Pass {} for the defaults.'],
       ['options.x', 'Optional. ' + cameraCoordinate + ' Defaults to 0.'],
       ['options.y', 'Optional. ' + cameraCoordinate + ' Defaults to 0.'],
-      ['options.viewport', 'Optional region descriptor in logical screen pixels. Defaults to the full logical window.']],
-    returns: 'One managed camera handle. Unknown fields, invalid positions or viewports, and allocation failure raise a Lua error.',
+      ['options.viewport', 'Optional region descriptor in logical screen pixels. Defaults to the full logical window.'],
+      ['options.zoom', 'Optional finite uniform scale from 1/1024 through 1024. Defaults to 1.']],
+    returns: 'One managed camera handle. Unknown fields, invalid positions, viewports or zoom, and allocation failure raise a Lua error.',
     ...cameraExample,
     notes: 'Process fields and defaults retain their camera handles. Lua closes an explicit camera when it is collected. You can also close it earlier with `camera_destroy`. Use `nil` for the main camera or `false` for screen space in `self.camera`.',
-    related: ['region', 'camera_set', 'camera_follow', 'camera_position', 'camera_destroy'],
+    related: ['region', 'camera_set', 'camera_follow', 'camera_position', 'camera_set_zoom', 'camera_destroy'],
   },
   'cameras/camera_set': {
     playground: ['cameras-and-scrolling', 'Explore camera position and the viewport'],
     description: 'Set the world position of a camera. Use this when switching to a fixed view or resetting the view at the start of a level.',
-    signatures: ['mv.camera_set(x, y)', 'mv.camera_set(camera, x, y)', 'camera_set(x, y)', 'camera_set(camera, x, y)', 'camera:set(x, y)'],
+    signatures: ['mv.camera_set(x, y)', 'mv.camera_set(camera, x, y)', 'mv.camera.set(x, y)', 'mv.camera.set(camera, x, y)', 'camera_set(x, y)', 'camera_set(camera, x, y)', 'camera:set(x, y)'],
     params: [['camera', cameraArgument], ['x', 'Required. ' + cameraCoordinate], ['y', 'Required. ' + cameraCoordinate]],
     returns: cameraReturns,
     ...cameraExample,
@@ -100,7 +101,7 @@ export default {
   },
   'cameras/camera_move': {
     description: 'Add a displacement to a camera’s world position. Use this for a pan or a scrolling view.',
-    signatures: ['mv.camera_move(dx, dy)', 'mv.camera_move(camera, dx, dy)', 'camera_move(dx, dy)', 'camera_move(camera, dx, dy)', 'camera:move(dx, dy)'],
+    signatures: ['mv.camera_move(dx, dy)', 'mv.camera_move(camera, dx, dy)', 'mv.camera.move(dx, dy)', 'mv.camera.move(camera, dx, dy)', 'camera_move(dx, dy)', 'camera_move(camera, dx, dy)', 'camera:move(dx, dy)'],
     params: [['camera', cameraArgument], ['dx', 'Required finite horizontal delta in world pixels.'], ['dy', 'Required finite vertical delta in world pixels.']],
     returns: cameraReturns + ' A resulting position beyond the supported range also raises an error and leaves the camera unchanged.',
     ...cameraExample,
@@ -109,7 +110,7 @@ export default {
   },
   'cameras/camera_position': {
     description: 'Read the world coordinates of a camera. Use this to inspect where a view has moved.',
-    signatures: ['mv.camera_position(camera?)', 'camera_position(camera?)', 'camera:position()'],
+    signatures: ['mv.camera_position(camera?)', 'mv.camera.position(camera?)', 'camera_position(camera?)', 'camera:position()'],
     params: [['camera', cameraArgument + ' The module and global forms also accept nil for the main camera.']],
     returns: 'Two Lua numbers in world pixels, x then y. Extra arguments and invalid or destroyed camera handles raise a Lua error.',
     ...cameraExample,
@@ -117,12 +118,47 @@ export default {
   },
   'cameras/camera_destroy': {
     description: 'Close an explicit camera and release its follow target.',
-    signatures: ['mv.camera_destroy(camera)', 'camera_destroy(camera)', 'camera:destroy()'],
+    signatures: ['mv.camera_destroy(camera)', 'mv.camera.destroy(camera)', 'camera_destroy(camera)', 'camera:destroy()'],
     params: [['camera', 'Required camera handle from `camera_create`.']],
     returns: 'No values. Repeating the call on the same camera succeeds. An invalid argument raises a Lua error.',
     ...cameraExample,
     notes: 'Processes using the closed view stop drawing until assigned a live camera, nil or false. They continue running and colliding. A closed camera cannot be used for a new assignment. The main camera has no destroy operation.',
     related: ['camera_create', 'camera_position'],
+  },
+  'cameras/camera_set_zoom': {
+    description: 'Set the uniform scale of a camera. Use this to zoom a world view while keeping HUD processes fixed.',
+    signatures: ['mv.camera_set_zoom(zoom)', 'mv.camera_set_zoom(camera, zoom)', 'mv.camera.set_zoom(zoom)', 'mv.camera.set_zoom(camera, zoom)', 'camera_set_zoom(zoom)', 'camera_set_zoom(camera, zoom)', 'camera:set_zoom(zoom)'],
+    params: [['camera', cameraArgument], ['zoom', 'Required finite uniform scale from 1/1024 through 1024. Values are not clamped.']],
+    returns: cameraReturns + ' Invalid zoom leaves the camera unchanged.',
+    ...cameraExample,
+    notes: 'Zoom 2 draws the world twice as large and zoom 0.5 draws it half as large. The camera origin is preserved and following is not cancelled. Fractional zoom does not guarantee integer pixel alignment.',
+    related: ['camera_zoom', 'camera_to_world', 'camera_to_screen', 'camera_follow'],
+  },
+  'cameras/camera_zoom': {
+    description: 'Read the effective uniform scale of a camera.',
+    signatures: ['mv.camera_zoom(camera?)', 'mv.camera.zoom(camera?)', 'camera_zoom(camera?)', 'camera:zoom()'],
+    params: [['camera', cameraArgument + ' The module and global forms also accept nil for the main camera.']],
+    returns: 'One Lua number from 1/1024 through 1024. Invalid or destroyed camera handles and extra arguments raise a Lua error.',
+    ...cameraExample,
+    related: ['camera_set_zoom', 'camera_create', 'camera_follow'],
+  },
+  'cameras/camera_to_world': {
+    description: 'Convert logical game or screen coordinates to world coordinates. Use this after presentation conversion for pointer picking.',
+    signatures: ['mv.camera_to_world(x, y)', 'mv.camera_to_world(camera, x, y)', 'mv.camera.to_world(x, y)', 'mv.camera.to_world(camera, x, y)', 'camera_to_world(x, y)', 'camera_to_world(camera, x, y)', 'camera:to_world(x, y)'],
+    params: [['camera', cameraArgument], ['x', 'Required finite logical screen x.'], ['y', 'Required finite logical screen y.']],
+    returns: 'Two Lua numbers in world coordinates. Invalid, nonfinite or unrepresentable values raise a Lua error.',
+    ...cameraExample,
+    notes: 'The inverse is `camera.x + (screen.x - viewport.x) / zoom`, and equivalently for y. Conversion omits process-local scroll and does not clip or perform hit-testing. Use `mouse_game_position` or `window_to_game` first to handle presentation and black bars.',
+    related: ['camera_to_screen', 'camera_set_zoom', 'mouse_game_position'],
+  },
+  'cameras/camera_to_screen': {
+    description: 'Convert world coordinates to logical game or screen coordinates without clipping.',
+    signatures: ['mv.camera_to_screen(x, y)', 'mv.camera_to_screen(camera, x, y)', 'mv.camera.to_screen(x, y)', 'mv.camera.to_screen(camera, x, y)', 'camera_to_screen(x, y)', 'camera_to_screen(camera, x, y)', 'camera:to_screen(x, y)'],
+    params: [['camera', cameraArgument], ['x', 'Required finite world x.'], ['y', 'Required finite world y.']],
+    returns: 'Two Lua numbers in logical screen coordinates. Invalid, nonfinite or unrepresentable values raise a Lua error.',
+    ...cameraExample,
+    notes: 'The projection is `viewport.x + (world.x - camera.x) * zoom`, and equivalently for y. Conversion omits process-local scroll and does not clip. Finite points outside the viewport can be converted.',
+    related: ['camera_to_world', 'camera_set_zoom', 'camera_create'],
   },
 
   'collision/collision': {

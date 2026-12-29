@@ -143,8 +143,10 @@ Add more recipes when a recurring game problem has a small runnable example.
 
 Add these lessons after their engine behavior and runnable examples can be verified.
 
-- Camera zoom. The current camera supports translation and viewport clipping.
-  Add zoom controls when the public camera API can change the view's scale.
+- Camera effects beyond delivered uniform zoom. The [camera navigation example](../../examples/camera-navigation/)
+  covers translation, viewport clipping, zoom, and coordinate conversion.
+  Rotation, smoothing, render-target effects, and automatic cursor anchoring
+  remain separate proposals.
 - Palette cycling. Keep pixel indices fixed and rotate the colors assigned to
   those indices. Verify a palette API before presenting the effect as supported.
 - Easing curves and particles. Verify the APIs and choose an example that

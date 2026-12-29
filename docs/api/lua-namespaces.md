@@ -170,6 +170,16 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.draw.image` | Draw an image | [images](images.md) |
 | `mv.draw.sprite` | Draw an atlas sprite * | [images](images.md) |
 | `mv.draw.set_color` | Set the default drawing color | [drawing](drawing.md) |
+| `mv.camera.create` | Create an explicit camera | [cameras](cameras.md) |
+| `mv.camera.set` | Set a camera position | [cameras](cameras.md) |
+| `mv.camera.move` | Move a camera in world units | [cameras](cameras.md) |
+| `mv.camera.follow` | Follow a process | [cameras](cameras.md#follow-a-process) |
+| `mv.camera.position` | Read a camera position | [cameras](cameras.md) |
+| `mv.camera.destroy` | Close an explicit camera | [cameras](cameras.md) |
+| `mv.camera.set_zoom` | Set checked uniform zoom | [cameras](cameras.md) |
+| `mv.camera.zoom` | Read effective zoom | [cameras](cameras.md) |
+| `mv.camera.to_world` | Convert logical screen to world coordinates | [cameras](cameras.md) |
+| `mv.camera.to_screen` | Convert world to logical screen coordinates | [cameras](cameras.md) |
 | `mv.window.set_mode` | Change the live window mode | [window modes](window-modes.md) |
 | `mv.window.mode` | Read the live window mode | [window modes](window-modes.md) |
 | `mv.window.set_title` | Set the live window title | [window modes](window-modes.md) |

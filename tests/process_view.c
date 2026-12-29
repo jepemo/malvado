@@ -54,6 +54,9 @@ int main(void)
     assert(mv_camera_put(ctx,main,camera) == MV_OK);
     double dx, dy;
     assert(mv_process_view_offset(ctx,ref,&dx,&dy) == MV_OK && dx == -103 && dy == -54);
+    assert(mv_camera_set_zoom(&camera,2) && mv_camera_put(ctx,main,camera) == MV_OK);
+    assert(mv_process_view_offset(ctx,ref,&dx,&dy) == MV_OK && dx == -206 && dy == -108);
+    assert(mv_camera_set_zoom(&camera,1) && mv_camera_put(ctx,main,camera) == MV_OK);
     MvCameraViewport host = {20,25,10,10};
     assert(mv_process_view_clip(ctx,ref,&host,100,80,&out) == MV_OK && out.x == 20 && out.y == 25 && out.width == 10 && out.height == 10);
     region = (MvCameraViewport){INT_MAX,INT_MIN,INT_MAX,INT_MAX};

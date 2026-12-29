@@ -229,6 +229,18 @@
 ---@field parse fun(bytes: string):MvFpg
 ---@field parse_manifest fun(json: string):MvFpgManifest
 
+---@class MvCameraNamespace
+---@field create fun(options: MvCameraCreateOptions):MvCamera
+---@field set (fun(x: number, y: number))|(fun(camera: MvCamera, x: number, y: number))
+---@field move (fun(dx: number, dy: number))|(fun(camera: MvCamera, dx: number, dy: number))
+---@field follow (fun(target: MvProcess))|(fun(camera: MvCamera, target: MvProcess))
+---@field position fun(camera?: MvCamera):number, number
+---@field destroy fun(camera: MvCamera)
+---@field set_zoom (fun(zoom: number))|(fun(camera: MvCamera, zoom: number))
+---@field zoom fun(camera?: MvCamera):number
+---@field to_world (fun(x: number, y: number):number, number)|(fun(camera: MvCamera, x: number, y: number):number, number)
+---@field to_screen (fun(x: number, y: number):number, number)|(fun(camera: MvCamera, x: number, y: number):number, number)
+
 ---@class MvWindowNamespace
 ---@field set_mode fun(mode: MvWindowMode) Set the mode outside a drawing frame. Requires a live graphical game.
 ---@field mode fun():MvWindowMode Read the effective mode of the live graphical window.
@@ -268,6 +280,7 @@
 ---@field world MvWorldNamespace
 ---@field fpg MvFpgNamespace Requires asset support.
 ---@field window MvWindowNamespace
+---@field camera MvCameraNamespace
 ---@field game_size fun():integer, integer
 ---@field window_to_game fun(x: number, y: number):number|nil, number|nil
 ---@field mouse_game_position fun():number|nil, number|nil
@@ -750,6 +763,35 @@ function malvado.camera_position(camera) end
 ---Close an explicit camera. Repeated calls for the same camera are safe.
 ---@param camera MvCamera
 function malvado.camera_destroy(camera) end
+
+---Set finite uniform camera zoom in 1/1024..1024. Does not cancel following.
+---@overload fun(zoom: number)
+---@param camera MvCamera
+---@param zoom number
+function malvado.camera_set_zoom(camera, zoom) end
+
+---Read effective camera zoom. Without arguments, reads the main camera.
+---@param camera? MvCamera
+---@return number zoom
+function malvado.camera_zoom(camera) end
+
+---Convert logical screen coordinates to world coordinates without clipping or local scroll.
+---@overload fun(x: number, y: number):number, number
+---@param camera MvCamera
+---@param x number
+---@param y number
+---@return number world_x
+---@return number world_y
+function malvado.camera_to_world(camera, x, y) end
+
+---Convert world coordinates to logical screen coordinates without clipping or local scroll.
+---@overload fun(x: number, y: number):number, number
+---@param camera MvCamera
+---@param x number
+---@param y number
+---@return number screen_x
+---@return number screen_y
+function malvado.camera_to_screen(camera, x, y) end
 
 ---Create a static collision world.
 ---@return MvCollisionWorld world

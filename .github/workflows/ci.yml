@@ -115,13 +115,13 @@ jobs:
       - name: Build and test
         run: mise run test
       # The full visual job does not run on pull requests.
-      - name: Test vector drawing pixels
+      - name: Test vector drawing and camera pixels
         if: github.event_name == 'pull_request' && runner.os == 'Linux'
         run: |
           sudo apt-get install -y libgl1-mesa-dri xvfb xauth
           cmake -S . -B build -DMALVADO_VISUAL_TESTS=ON
-          cmake --build build --parallel --target vector-drawing-visual-test
-          xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build -R '^visual_vector_drawing$' --no-tests=error --output-on-failure
+          cmake --build build --parallel --target vector-drawing-visual-test camera-zoom-visual-test camera-zoom-precision-visual-test presentation-visual-test
+          xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build -R '^visual_(vector_drawing|camera_zoom(_precision)?|virtual_resolution)$' --no-tests=error --output-on-failure
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
       - name: Test Lua with headless backend and no Cargo

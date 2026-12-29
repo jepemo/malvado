@@ -4917,7 +4917,7 @@ submit_image_command(lua_State *L, int owner, LuaImage *image,
     return 0;
 }
 
-static float
+static lua_Number
 image_draw_number(lua_State *L, int options, const char *name, int required, float fallback)
 {
     raw_option(L, options, name);
@@ -4930,7 +4930,7 @@ image_draw_number(lua_State *L, int options, const char *name, int required, flo
             luaL_error(L, "%s must be finite and within the supported range", name);
     }
     lua_pop(L, 1);
-    return (float)value;
+    return value;
 }
 
 static MvImageTransform
@@ -5214,7 +5214,7 @@ legacy_frame(lua_State *L)
     LuaImage *image = luaL_checkudata(L, -1, "malvado.image");
     MvImageRegion region = {x_source, y_source, region_width, region_height};
     MvImageTransform transform = {
-        (float)x, (float)y, sheet_image ? 0 : region_width / 2.0f,
+        x, y, sheet_image ? 0 : region_width / 2.0f,
         sheet_image ? 0 : region_height / 2.0f, (float)scale, (float)angle
     };
     submit_image_command(L, -1, image, region, transform);
@@ -6868,11 +6868,14 @@ camera_gc(lua_State *L)
 static int
 camera_create(lua_State *L)
 {
-    static const char *const keys[] = {"x", "y", "viewport"};
+    static const char *const keys[] = {"x", "y", "viewport", "zoom"};
     check_single_options(L, keys, sizeof(keys) / sizeof(keys[0]));
-    double x, y;
+    double x, y, zoom;
     if (!render_number(L, 1, "x", 0, &x) || !render_number(L, 1, "y", 0, &y))
         return luaL_error(L, "invalid camera position");
+    if (!render_number(L, 1, "zoom", 1, &zoom) ||
+        zoom < MV_CAMERA_MIN_ZOOM || zoom > MV_CAMERA_MAX_ZOOM)
+        return luaL_error(L, "invalid camera zoom");
     MvCameraViewport viewport, *view = NULL;
     raw_option(L, 1, "viewport");
     if (!lua_isnil(L, -1)) {
@@ -6882,8 +6885,8 @@ camera_create(lua_State *L)
     }
     lua_pop(L, 1);
     MvCamera value;
-    if (!mv_camera_init(&value, x, y, view))
-        return luaL_error(L, "invalid camera position or viewport");
+    if (!mv_camera_init(&value, x, y, view) || !mv_camera_set_zoom(&value, zoom))
+        return luaL_error(L, "invalid camera position, viewport, or zoom");
     LuaCamera *camera = lua_newuserdatauv(L, sizeof(*camera), 0);
     *camera = (LuaCamera){.value = value, .target_ref = LUA_NOREF};
     luaL_setmetatable(L, "malvado.camera");
@@ -6941,6 +6944,71 @@ camera_position(lua_State *L)
     load_camera(L, camera);
     lua_pushnumber(L, camera->value.x);
     lua_pushnumber(L, camera->value.y);
+    return 2;
+}
+
+static int
+camera_set_zoom(lua_State *L)
+{
+    int explicit = lua_gettop(L) == 2;
+    if (!explicit && lua_gettop(L) != 1)
+        return luaL_error(L, "expected camera_set_zoom(zoom) or camera_set_zoom(camera, zoom)");
+    LuaCamera *camera = explicit ? check_camera(L, 1) : &engine.main_camera;
+    load_camera(L, camera);
+    double zoom = check_number(L, explicit ? 2 : 1);
+    if (!mv_camera_set_zoom(&camera->value, zoom))
+        return luaL_error(L, "invalid camera zoom");
+    if (mv_camera_put(engine.context, camera->reference, camera->value) != MV_OK)
+        return luaL_error(L, "camera is destroyed");
+    return 0;
+}
+
+static int
+camera_zoom(lua_State *L)
+{
+    check_arity(L, 0, 1, "camera_zoom(camera?)");
+    LuaCamera *camera = lua_isnoneornil(L, 1) ? &engine.main_camera : check_camera(L, 1);
+    load_camera(L, camera);
+    double zoom;
+    if (!mv_camera_zoom(&camera->value, &zoom))
+        return luaL_error(L, "invalid camera zoom");
+    lua_pushnumber(L, zoom);
+    return 1;
+}
+
+static int
+camera_to_world(lua_State *L)
+{
+    int explicit = lua_gettop(L) == 3;
+    if (!explicit && lua_gettop(L) != 2)
+        return luaL_error(L, "expected camera_to_world(x, y) or camera_to_world(camera, x, y)");
+    LuaCamera *camera = explicit ? check_camera(L, 1) : &engine.main_camera;
+    load_camera(L, camera);
+    double screen_x = check_number(L, explicit ? 2 : 1);
+    double screen_y = check_number(L, explicit ? 3 : 2);
+    double x, y;
+    if (!mv_camera_to_world(&camera->value, screen_x, screen_y, &x, &y))
+        return luaL_error(L, "invalid camera conversion");
+    lua_pushnumber(L, x);
+    lua_pushnumber(L, y);
+    return 2;
+}
+
+static int
+camera_to_screen(lua_State *L)
+{
+    int explicit = lua_gettop(L) == 3;
+    if (!explicit && lua_gettop(L) != 2)
+        return luaL_error(L, "expected camera_to_screen(x, y) or camera_to_screen(camera, x, y)");
+    LuaCamera *camera = explicit ? check_camera(L, 1) : &engine.main_camera;
+    load_camera(L, camera);
+    double world_x = check_number(L, explicit ? 2 : 1);
+    double world_y = check_number(L, explicit ? 3 : 2);
+    double x, y;
+    if (!mv_camera_to_screen(&camera->value, world_x, world_y, &x, &y))
+        return luaL_error(L, "invalid camera conversion");
+    lua_pushnumber(L, x);
+    lua_pushnumber(L, y);
     return 2;
 }
 
@@ -7748,6 +7816,7 @@ static const char *const global_names[] = {
     "game_info",
     "set_debug", "debug_config",
     "camera_create", "camera_set", "camera_move", "camera_follow", "camera_position", "camera_destroy",
+    "camera_set_zoom", "camera_zoom", "camera_to_world", "camera_to_screen",
     "collision", "world_create", "world_add_rect", "world_overlap", "world_sweep",
     "collision_contains", "collision_raycast", "process_query", "process_raycast",
     "world_raycast", "world_overlap_all", "world_get_rect", "world_update_rect",
@@ -9381,6 +9450,35 @@ camera_method_position(lua_State *L)
 }
 
 static int
+camera_method_set_zoom(lua_State *L)
+{
+    luaL_argcheck(L, lua_gettop(L) == 2, 2, "expected camera and zoom");
+    return camera_set_zoom(L);
+}
+
+static int
+camera_method_zoom(lua_State *L)
+{
+    check_arity(L, 1, 1, "camera:zoom()");
+    luaL_checkudata(L, 1, "malvado.camera");
+    return camera_zoom(L);
+}
+
+static int
+camera_method_to_world(lua_State *L)
+{
+    luaL_argcheck(L, lua_gettop(L) == 3, 3, "expected camera, x, and y");
+    return camera_to_world(L);
+}
+
+static int
+camera_method_to_screen(lua_State *L)
+{
+    luaL_argcheck(L, lua_gettop(L) == 3, 3, "expected camera, x, and y");
+    return camera_to_screen(L);
+}
+
+static int
 world_method_collision(lua_State *L)
 {
     check_arity(L, 2, 3, "world:collision(process, options?)");
@@ -9455,6 +9553,10 @@ open_module(lua_State *L)
         {"camera_move", camera_move},
         {"camera_position", camera_position},
         {"camera_destroy", camera_destroy},
+        {"camera_set_zoom", camera_set_zoom},
+        {"camera_zoom", camera_zoom},
+        {"camera_to_world", camera_to_world},
+        {"camera_to_screen", camera_to_screen},
         {"world_create", world_create},
         {"collision_contains", collision_contains},
         {"collision_raycast", collision_raycast},
@@ -9648,6 +9750,10 @@ open_module(lua_State *L)
         {"move", camera_method_move},
         {"follow", camera_method_follow},
         {"position", camera_method_position},
+        {"set_zoom", camera_method_set_zoom},
+        {"zoom", camera_method_zoom},
+        {"to_world", camera_method_to_world},
+        {"to_screen", camera_method_to_screen},
         {"destroy", camera_destroy},
         {NULL, NULL}
     };
@@ -9896,6 +10002,18 @@ open_module(lua_State *L)
     lua_setfield(L, LUA_REGISTRYINDEX, "malvado.texts");
     luaL_newlib(L, functions);
     int module = lua_absindex(L, -1);
+    lua_newtable(L);
+    static const char *const camera_functions[] = {
+        "create", "set", "move", "follow", "position", "destroy",
+        "set_zoom", "zoom", "to_world", "to_screen"
+    };
+    for (size_t i = 0; i < sizeof(camera_functions) / sizeof(camera_functions[0]); ++i) {
+        char flat_name[32];
+        snprintf(flat_name, sizeof(flat_name), "camera_%s", camera_functions[i]);
+        lua_getfield(L, module, flat_name);
+        lua_setfield(L, -2, camera_functions[i]);
+    }
+    lua_setfield(L, module, "camera");
     lua_newtable(L);
     int colors_module = lua_absindex(L, -1);
     for (size_t i = 0; i < sizeof(color_operations) / sizeof(color_operations[0]); ++i) {

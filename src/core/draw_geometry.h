@@ -21,7 +21,7 @@
 typedef struct {
     size_t count;
     int stroke; /* Triangles can overlap. The renderer must paint a pixel once. */
-    float points[]; /* x1, y1, x2, y2, x3, y3 for each triangle. */
+    double points[]; /* x1, y1, x2, y2, x3, y3 for each triangle. */
 } MvDrawMesh;
 
 /* A stroke has 4 triangles per segment and 1 per join, for 256 segments. */

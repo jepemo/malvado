@@ -11,6 +11,10 @@
 ---@field move fun(self: MvCamera, dx: number, dy: number)
 ---@field follow fun(self: MvCamera, target: MvProcess)
 ---@field position fun(self: MvCamera):number, number
+---@field set_zoom fun(self: MvCamera, zoom: number)
+---@field zoom fun(self: MvCamera):number
+---@field to_world fun(self: MvCamera, x: number, y: number):number, number
+---@field to_screen fun(self: MvCamera, x: number, y: number):number, number
 ---@field destroy fun(self: MvCamera)
 
 ---Options for `camera_create`. Coordinates must be finite with magnitude at most FLT_MAX / 64.
@@ -18,6 +22,7 @@
 ---@field x? number World x of the camera. Defaults to 0.
 ---@field y? number World y of the camera. Defaults to 0.
 ---@field viewport? MvRegion Screen-space viewport. Defaults to the full window.
+---@field zoom? number Uniform scale in 1/1024..1024. Defaults to 1.
 
 ---Collision shape returned by `collision.rect` and `collision.circle`.
 ---@class MvCollisionShape
