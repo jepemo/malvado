@@ -33,8 +33,8 @@ a{color:inherit}
 .hero>.shell{position:relative;z-index:1}
 .hero-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);align-items:center;gap:clamp(36px,5vw,74px)}
 
-h1{font-size:clamp(44px,4.4vw,65px);line-height:1.035;letter-spacing:-.055em;font-weight:760;margin:0 0 20px}
-h1 .line{display:block}
+h1{font-size:clamp(44px,4.4vw,65px);line-height:1.035;letter-spacing:-.055em;font-weight:760;margin:0 0 20px;text-wrap:balance}
+h1 .keep-together{white-space:nowrap}
 h1 .accent{color:var(--accent)}
 .lead{color:var(--muted);font-size:1.06rem;line-height:1.65;max-width:530px;margin:0 0 30px}
 
@@ -115,7 +115,6 @@ h1 .accent{color:var(--accent)}
   .process-field{opacity:.28}
   .hero-grid,.install-grid{grid-template-columns:minmax(0,1fr)}
   h1{font-size:clamp(40px,8vw,56px)}
-  h1 .line{display:inline}
   .code-panels [role=tabpanel]{position:static;overflow:visible}
   .code-panels [role=tabpanel]:not([data-active]){display:none}
   .install,.features{padding-block:36px}

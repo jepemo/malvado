@@ -21,6 +21,7 @@
 
 - The C pixel editor clears its old drawing commands before each step. Repeated steps no longer accumulate duplicate canvas and status commands.
 - The desktop homepage uses less space between sections, so you can see more of the page before scrolling.
+- The homepage introduces Malvado as a process-oriented game engine and explains how game objects can run as independent processes.
 - Lua games can encode and decode JSON and read and write structured saves with the `"json"` format. **Breaking change:** JSON asset reads now preserve null as `JSON_NULL`, keep empty arrays distinct from objects, and reject duplicate keys. Compare nulls explicitly and remove duplicate keys from authored files.
 
 ## Breaking changes

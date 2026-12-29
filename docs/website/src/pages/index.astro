@@ -12,7 +12,7 @@ import { stable, prerelease } from '../../scripts/release.mjs';
 
 const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
 const title = version ? `Malvado ${version}` : 'Malvado';
-const description = 'An open-source engine for 2D games in C and Lua, with experimental Rust support. Inspired by DIV Games Studio, every character and object runs as its own process.';
+const description = 'An open-source 2D game engine inspired by DIV Games Studio. Built in C, with Lua and experimental Rust support. Every game object can run as an independent process.';
 const stripHeader = (code) => code.replace(/^(?:--[^\n]*\n)+\s*/, '').trim();
 const examples = [
   { id: 'hello', label: 'Hello World', file: 'helloworld / main.lua', code: stripHeader(helloWorld) },
@@ -89,7 +89,7 @@ const nav = [
         <ProcessField />
         <div class="shell hero-grid">
           <div class="hero-copy">
-            <h1 id="hero-title"><span class="line">A game engine</span> <span class="line"><span class="accent">for creative developers.</span></span></h1>
+            <h1 id="hero-title">A modern, <span class="accent"><span class="keep-together">process-oriented</span> game engine.</span></h1>
             <p class="lead">{description}</p>
             <div class="actions">
               <a class="button primary" href={`${base}docs/start/first-program/`}>Get Started <span aria-hidden="true">→</span></a>
