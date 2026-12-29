@@ -102,6 +102,7 @@ typedef struct {
     lua_State *active_thread;
     lua_Integer active_id;
     lua_Integer closing_id;
+    lua_State *closing_thread;
     lua_Integer next_process_id;
     lua_Integer next_type_id;
     lua_Integer next_text_id;
@@ -6605,9 +6606,12 @@ cleanup(Process *p)
     lua_Integer id = p->id;
     p->alive = 0;
     lua_Integer previous_closing_id = engine.closing_id;
+    lua_State *previous_closing_thread = engine.closing_thread;
     engine.closing_id = p->id;
+    engine.closing_thread = thread;
     int status = lua_closethread(thread, engine.L);
     engine.closing_id = previous_closing_id;
+    engine.closing_thread = previous_closing_thread;
     if (status != LUA_OK) {
         const char *message = lua_type(thread, -1) == LUA_TSTRING ?
                               lua_tostring(thread, -1) : "non-string error";
@@ -10275,14 +10279,18 @@ open_legacy_module(lua_State *L)
 static int
 call_coroutine_operation(lua_State *L)
 {
-    lua_State *thread = lua_isnone(L, 1) ? L : lua_tothread(L, 1);
+    /* Without an argument, only close uses the running coroutine. */
+    int closes = lua_toboolean(L, lua_upvalueindex(2));
+    lua_State *thread = closes && lua_isnone(L, 1) ? L : lua_tothread(L, 1);
     if (thread) {
-        for (size_t i = 0; i < engine.count; i++) {
-            if (engine.items[i].alive && engine.items[i].thread == thread) {
-                lua_pushboolean(L, 0);
-                lua_pushliteral(L, "cannot control a managed process coroutine");
-                return 2;
-            }
+        /* A process is no longer alive while its close callbacks run. */
+        int managed = thread == engine.closing_thread;
+        for (size_t i = 0; i < engine.count && !managed; i++)
+            managed = engine.items[i].alive && engine.items[i].thread == thread;
+        if (managed) {
+            lua_pushboolean(L, 0);
+            lua_pushliteral(L, "cannot control a managed process coroutine");
+            return 2;
         }
     }
     int arguments = lua_gettop(L);
@@ -10299,7 +10307,8 @@ protect_process_coroutines(lua_State *L)
     lua_getglobal(L, "coroutine");
     for (size_t i = 0; i < sizeof(operations) / sizeof(operations[0]); i++) {
         lua_getfield(L, -1, operations[i]);
-        lua_pushcclosure(L, call_coroutine_operation, 1);
+        lua_pushboolean(L, strcmp(operations[i], "close") == 0);
+        lua_pushcclosure(L, call_coroutine_operation, 2);
         lua_setfield(L, -2, operations[i]);
     }
     lua_pop(L, 1);

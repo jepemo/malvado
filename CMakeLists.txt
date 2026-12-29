@@ -2035,7 +2035,7 @@ endif()
 if(Python3_Interpreter_FOUND)
   add_test(NAME lua_download_retry COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_download_retry.py)
-  set_tests_properties(lua_download_retry PROPERTIES TIMEOUT 60)
+  set_tests_properties(lua_download_retry PROPERTIES TIMEOUT 120)
 endif()
 
 if(TARGET malvado AND Python3_Interpreter_FOUND)

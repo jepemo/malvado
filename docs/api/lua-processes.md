@@ -477,7 +477,7 @@ Omit it or pass `{relation = "creation"}` to follow creation lineage.
 
 Sleeping and frozen processes remain alive but do not run. Sleep hides their last process drawing; freeze keeps it visible. Wakeup makes them runnable again. A killed process cannot be reactivated. A process stops immediately if `kill`, `signal`, `kill_tree`, or `signal_tree` kills it. Cleanup runs after the scheduler regains control. A self-kill in a non-yieldable Lua context raises an error before it changes the process state. Invalid signals or handles raise an error without changing the tree. If a close callback fails, Malvado reports the error, continues cleanup and ends the run with a nonzero result.
 
-The scheduler controls process coroutines. `coroutine.resume()` and `coroutine.close()` return `false` and an error message if given a process coroutine. They do the same if a process calls them without an argument. They work as usual for coroutines created by game code.
+The scheduler controls process coroutines. `coroutine.resume()` and `coroutine.close()` return `false` and an error message if given a process coroutine. `coroutine.close()` without an argument gives the same result in a process. This also applies in `__close` callbacks while the process closes. Both functions work as usual for coroutines created by game code.
 
 ## Send and receive messages
 
