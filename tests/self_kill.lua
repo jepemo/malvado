@@ -26,6 +26,13 @@ local observer = mv.process(function()
   ok, message = coroutine.close(killed_thread)
   assert(not ok and message:find("managed process", 1, true))
 end)
+local close_survived = false
+local close_self = mv.process(function(self)
+  local ok, message = coroutine.close()
+  assert(not ok and message:find("managed process", 1, true))
+  mv.frame()
+  close_survived = self.status == "running"
+end)
 local tree_closed, tree_after, rejected, detached_survived = 0, false, false, false
 local root_id
 local child = mv.process(function(self)
@@ -57,6 +64,15 @@ ok, value = coroutine.resume(ordinary)
 assert(ok and value == 43 and coroutine.close(ordinary))
 local spare = coroutine.create(function() coroutine.yield() end)
 assert(coroutine.resume(spare) and coroutine.close(spare))
+
+local self_closed, self_after = false, false
+local closes_itself = coroutine.create(function()
+  local resource <close> = setmetatable({}, {__close = function() self_closed = true end})
+  coroutine.close()
+  self_after = true
+end)
+assert(coroutine.resume(closes_itself) and coroutine.status(closes_itself) == "dead")
+assert(self_closed and not self_after)
 
 local implicit_handle, queued = nil, setmetatable({}, {__mode = "v"})
 local implicit_closed, owned_text = 0, nil
@@ -108,7 +124,7 @@ end)
 mv.start(function()
   local killed, failure = pcall(mv.kill)
   assert(not killed and failure:find("requires a running process", 1, true))
-  P {}; observer {}; root_id = root {}
+  P {}; observer {}; close_self {}; root_id = root {}
   implicit_handle = implicit {}
   local message = {damage = 50}
   queued[1] = message
@@ -118,3 +134,4 @@ end)
 assert(closed == 1 and not after and saved.reason == "killed")
 assert(implicit_closed == 1 and implicit_handle.reason == "killed")
 assert(rejected and tree_closed == 1 and not tree_after and detached_survived)
+assert(close_survived)

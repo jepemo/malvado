@@ -697,7 +697,7 @@ def check_scaffolding(args, work, sdk, cli, env):
         if args.native_projects:
             types = sdk / args.datadir / "malvado" / "types"
             expected = {
-                "runtime.version": "Lua 5.4",
+                "runtime.version": "Lua 5.5",
                 "workspace.library": [(types / name).as_posix() for name in ("lib", "globals")],
                 "workspace.checkThirdParty": False,
             }
@@ -861,7 +861,7 @@ def check_diagnostics(args, sdk, cli, work, env):
     result = report(dict(env, PATH=os.environ["PATH"]))
     graphics = "enabled" if args.has_graphics else "headless"
     if not all(label in result for label in (
-        "Lua: Lua 5.4", "CMake: found", "Cargo: ", "Rust compiler: ",
+        "Lua: Lua 5.5", "CMake: found", "Cargo: ", "Rust compiler: ",
         "Rust SDK: ", f"Graphics: {graphics}",
     )):
         raise RuntimeError(f"Doctor omitted a capability: {result}")
@@ -1794,6 +1794,16 @@ mv.start(function() end)
     write(script, "function invalid(")
     run(cli, "check", script, cwd=work, env=env, code=1)
     run(cli, "check", project, script, cwd=work, env=env, code=2)
+    write(script, "for i = 1, 3 do i = i + 1 end")
+    for command in (("check",), ("run", "--headless")):
+        result = run(cli, *command, script, cwd=work, env=env, code=1)
+        if "attempt to assign to const variable 'i'" not in result.stderr:
+            raise RuntimeError(f"A loop variable assignment was not reported: {result.stderr}")
+    # Header of a chunk compiled by Lua 5.4.
+    script.write_bytes(b"\x1bLua\x54\x00\x19\x93\r\n\x1a\n")
+    result = run(cli, "run", "--headless", script, cwd=work, env=env, code=1)
+    if "version mismatch" not in result.stderr:
+        raise RuntimeError(f"Lua 5.4 bytecode was not rejected: {result.stderr}")
 
     original = metadata.read_bytes()
     write(metadata, "version=wrong\n")

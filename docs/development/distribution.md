@@ -26,7 +26,7 @@ archive. Building the extracted tree does not require a Git checkout.
 
 The core-only configuration with Lua, raylib and assets disabled needs no
 dependency downloads. A fresh default build needs network access for Lua
-5.4.8 from lua.org and cJSON 1.7.19 and raylib 6.2 from GitHub. CMake checks the
+5.5.1 from lua.org and cJSON 1.7.19 and raylib 6.2 from GitHub. CMake checks the
 SHA-256 pins in [CMakeLists.txt](../../CMakeLists.txt). The optional GUI
 prototype uses additional pinned downloads from GitHub. Platform and export
 toolchains are installed separately. See the [platform matrix](platforms.md).
@@ -74,7 +74,7 @@ Separate rock names such as `malvado` and `malvado-cli` are proposals. Check ava
 
 ## Optional external Lua module
 
-An external module must link to the ABI of the interpreter that loads it and be tested with the supported Lua version. The initial proposal is Lua 5.4. Do not assume 5.1/LuaJIT compatibility or load a second independent Lua copy in the same module. The standalone runner links the Lua built for distribution. A C game links the core without Lua. The native game and binding must share the C core. Separate host/module registration from the executable; do not maintain two implementations of engine rules.
+An external module must link to the ABI of the interpreter that loads it and be tested with the supported Lua version. The initial proposal is Lua 5.5. Rebuild the module for each Lua version, because Lua does not promise binary compatibility between versions. Do not assume 5.1/LuaJIT compatibility or load a second independent Lua copy in the same module. The standalone runner links the Lua built for distribution. A C game links the core without Lua. The native game and binding must share the C core. Separate host/module registration from the executable; do not maintain two implementations of engine rules.
 
 The [rockspec format](https://github.com/luarocks/luarocks/blob/main/docs/rockspec_format.md) supports `builtin`, `cmake`, and other backends, C modules, external dependencies, and file installation. Select a backend after adding module targets and installation rules to CMake. Do not add a 2.0 rockspec before a loadable external module exists. Decide whether raylib is built with the module or declared as an external dependency. Pin versions and platform requirements.
 

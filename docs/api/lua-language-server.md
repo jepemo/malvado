@@ -36,13 +36,15 @@ entry to keep the global namespace clean:
 
 ```json
 {
-  "runtime.version": "Lua 5.4",
+  "runtime.version": "Lua 5.5",
   "workspace.library": [
     "<SDK>/types/lib"
   ],
   "workspace.checkThirdParty": false
 }
 ```
+
+The `"Lua 5.5"` setting needs LuaLS 3.16.0 or later.
 
 ## Manual setup for existing projects
 

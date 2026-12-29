@@ -64,13 +64,13 @@ lua_State *test_lua_newstate(void)
     return L;
 }
 
-void test_lua_openlibs(lua_State *L)
+void test_lua_openlibs(lua_State *L, int load, int preload)
 {
     if (failure == BOOTSTRAP) {
         luaL_error(L, "injected bootstrap failure");
         return;
     }
-    luaL_openlibs(L);
+    luaL_openselectedlibs(L, load, preload);
 }
 
 void test_lua_close(lua_State *L)

@@ -135,10 +135,10 @@ arm_lua_after_graphics(lua_State *L)
     return 0;
 }
 
-lua_State *test_lua_newstate(void) { return lua_newstate(allocate, NULL); }
-void test_lua_openlibs(lua_State *L)
+lua_State *test_lua_newstate(void) { return lua_newstate(allocate, NULL, 0); }
+void test_lua_openlibs(lua_State *L, int load, int preload)
 {
-    luaL_openlibs(L);
+    luaL_openselectedlibs(L, load, preload);
     lua_pushcfunction(L, arm); lua_setglobal(L, "test_arm");
     lua_pushcfunction(L, disarm); lua_setglobal(L, "test_disarm");
     lua_pushcfunction(L, report); lua_setglobal(L, "test_report");
