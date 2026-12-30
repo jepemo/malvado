@@ -21,3 +21,13 @@ jobs:
         run: |
           cc -std=c17 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -I/usr/include/lua5.4 unix_host.c -llua5.4 -o unix_host
           python3 -c 'import subprocess, sys; sys.exit(subprocess.run([sys.executable, "verify_unix.py"], start_new_session=True).returncode)'
+  e01-windows-graphical-baseline:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c
+      - run: mise exec -- cmake -S . -B build-graphical -DMALVADO_TEST_NULL_AUDIO=ON
+      - run: mise exec -- cmake --build build-graphical --config Debug --parallel
+      - run: mise exec -- cmake --install build-graphical --prefix sdk-graphical --config Debug
+      - run: python tests/e01_windows_graphical_baseline.py sdk-graphical/bin/malvado.exe
