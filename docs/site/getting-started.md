@@ -115,9 +115,9 @@ The window should display **Hello from my game!**. Try changing `x` from
 
 For faster Lua iteration, use `malvado run --watch`. Save a valid edit to
 restart the game automatically. A syntax error leaves the current game running;
-fix and save again to retry. The watcher restarts the whole game, so runtime
-positions and other state reset. Press **Ctrl+C** in the terminal to stop the
-game and watcher. `malvado run --watch --headless` is available for games that
+fix and save again to retry. Compatible desktop runs keep the game window open
+across saves. Each restart creates a fresh game session, so runtime positions and
+other state reset. Press **Ctrl+C** in the terminal to stop the game and watcher. `malvado run --watch --headless` is available for games that
 do not need a window.
 
 The watcher monitors project Lua files and the manifest-selected asset

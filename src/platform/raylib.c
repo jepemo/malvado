@@ -932,7 +932,7 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
         if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE))
             glfwShowWindow(owned_window);
     }
-    if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE)) {
+    if (!reuse && !glfwGetWindowAttrib(owned_window, GLFW_VISIBLE)) {
         TraceLog(LOG_ERROR, "Cannot show the Malvado window");
         mv_window_close();
         return 0;

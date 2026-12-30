@@ -86,8 +86,9 @@ exclusions are documented in the [CLI reference](../../development/cli.md).
   guaranteed by the OS.
 - **Delivered workflow:** launch from the CLI, make and save a source or
   in-project asset edit, and observe a clean restart in the same native window
-  for compatible desktop windowed Lua sessions. Incompatible window modes and
-  blocked retirement use a clean full process restart. Stop from the terminal
+  for compatible desktop Lua sessions. CLI- or manifest-selected fullscreen
+  and borderless modes use a full process restart, as does blocked retirement.
+  A mode selected by Lua can change on the existing window. Stop from the terminal
   with Ctrl+C. Headless mode remains available for games that do not need a
   window.
 - **Dependencies:** E0 process supervision and installed SDK behavior; platform
@@ -104,11 +105,10 @@ exclusions are documented in the [CLI reference](../../development/cli.md).
   save/restart with the same PID and native window ID, unchanged user geometry,
   authored resize, fresh Lua globals and texture/audio diagnostics, descendant
   cleanup, post-teardown failure, blocked and crashed host recovery,
-  incompatible full restart, natural
-  completion, and Ctrl+C cleanup. The full installed graphical, headless,
-  native and export suite passes on macOS. Interactive Linux and Windows runs,
-  multi-monitor behavior and focus caveats remain acceptance work; X11 retention
-  checks must compare both PID and XID because an XID can be recycled.
+  incompatible full restart, natural completion, and Ctrl+C cleanup. Installed
+  checks also ran in Linux/X11 under Xvfb and on a Windows runner with software
+  OpenGL. Those runs do not establish physical display, monitor, or focus
+  behavior. X11 checks use both PID and XID because an XID can be recycled.
 
 ### Delivered graphical restart baseline
 
@@ -202,8 +202,7 @@ so an XID alone cannot prove retention. Focus moved from the xmessage probe to
 each new game window. The adjusted 600×360 window at approximately `(101, 150)`
 returned to 420×240 at `(431, 350)`. Ctrl+C returned 0 and all seven game PIDs
 exited. This was a virtual display and window manager, not a physical Linux
-focus test; protected music was not exercised. The ephemeral Docker harness,
-image and container were removed.
+focus test. The ephemeral Docker image and container were removed.
 
 A native Windows Server 2022 x64 GitHub runner used app-local Mesa 26.3.3
 llvmpipe because the default WGL lacked the required OpenGL support. Six atomic
@@ -215,6 +214,27 @@ assertion. Ctrl+Break returned 0 and all seven game processes exited. The Linux
 and Windows cleanup probes also passed in that separate experiment CI run.
 These are virtual desktop/software-renderer results, not production
 retained-window results, and the experiment workflow is not part of this branch.
+
+### Retained-window measurements
+
+The same small graphical fixture ran through six atomic saves on each platform.
+The marker follows the first resumed `frame()`. These are save-to-marker
+measurements, including the watcher delay and validation, rather than timings
+of compositor presentation.
+
+| Test environment | E0 range (median) | Retained range (median) |
+| --- | --- | --- |
+| macOS 26.6.2 arm64, Cocoa | 557–636 ms (592 ms) | 301–366 ms (311.5 ms) |
+| Debian arm64, Xvfb, Openbox and software Mesa | 395–399 ms (396.5 ms) | 260–376 ms (352.5 ms) |
+| Windows Server 2022 x64 runner, Mesa llvmpipe | 500–546 ms (500 ms) | 343–375 ms (344 ms) |
+
+All three runs kept the native window ID and owner PID. The macOS foreground
+application stayed the same in the samples. Linux kept the adjusted client size
+and position and the external focus probe stayed focused; the test also checked
+changed pixels and a normal close followed by a save that reopened the window.
+Windows kept the adjusted outer bounds and exited cleanly on Ctrl+Break. Its
+external focus probe was not reliable, so that run does not verify editor focus.
+See the [Windows run](https://github.com/jepemo/malvado/actions/runs/52828343854).
 
 ### Persistent-window feasibility record (#135)
 
@@ -294,10 +314,10 @@ evaluation, without committing to it:
 
 The separate spike recorded contained-descendant and resource-count evidence on
 macOS, Linux and Windows. Production installed checks cover repeated compatible
-and incompatible settings, startup failure, natural completion and blocked and
-crashed recovery on macOS. Outstanding acceptance is interactive production
-verification on Linux and Windows, explicit normal native close, multi-monitor
-and focus behavior, and Ctrl+C during each blocked phase. Do not generalize the
+and incompatible settings, startup failure, natural completion, normal native
+close where probed, blocked and crashed recovery, and descendant cleanup. The
+Linux and Windows graphical runs use virtual displays. Physical multi-monitor
+behavior and Ctrl+C during every blocked phase were not measured. Do not generalize the
 spike's contained-child or resource cases to descendants that escape their
 process group or Job.
 
