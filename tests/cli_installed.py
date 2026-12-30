@@ -2011,17 +2011,20 @@ end{start_options})
         if host_pid() != replacement_pid:
             raise RuntimeError("Natural completion did not reuse the idle host")
         replacement_identity = host_identity()
+        retained_mode_window = native_window(replacement_pid)
 
         save(source("lua-full-mode", lua_mode="fullscreen"))
         wait_text(events, "lua-full-mode\n")
         if host_pid() != replacement_pid:
             raise RuntimeError("Lua-authored fullscreen replaced the retained host")
+        same_window(retained_mode_window, native_window(replacement_pid))
         if events.read_text(encoding="utf-8").count("lua-full-mode\n") != 1:
             raise RuntimeError("Lua-authored fullscreen executed the generation twice")
         save(source("lua-windowed-mode", lua_mode="windowed"))
         wait_text(events, "lua-windowed-mode\n")
         if host_pid() != replacement_pid:
             raise RuntimeError("Lua-authored windowed mode replaced the retained host")
+        same_window(retained_mode_window, native_window(replacement_pid))
         for label, title in (
             ("lua-borderless", None),
             ("lua-borderless-retitled", "Retitled borderless"),
@@ -2030,6 +2033,7 @@ end{start_options})
             wait_text(events, f"{label}\n")
             if host_pid() != replacement_pid:
                 raise RuntimeError(f"Lua-authored borderless mode replaced the host for {label}")
+            same_window(retained_mode_window, native_window(replacement_pid))
             if events.read_text(encoding="utf-8").count(f"{label}\n") != 1:
                 raise RuntimeError(f"Lua-authored borderless generation {label} ran more than once")
         for label in ("lua-full-mode", "lua-borderless", "lua-borderless-retitled"):

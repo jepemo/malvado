@@ -839,14 +839,6 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     MvWindowMode mode = options->mode;
     int reuse = watch_resume_window && IsWindowReady();
     watch_resume_window = 0;
-    if (reuse && mode != MV_WINDOW_MODE_WINDOWED) {
-        /* Lua-authored modes are known only after the fresh chunk runs. Reopen
-         * only the native window in this same generation; replaying the chunk
-         * would duplicate top-level side effects. The retained host and its
-         * process containment remain unchanged. */
-        malvado_watch_window_finish(0);
-        reuse = 0;
-    }
     if (width <= 0 || height <= 0 || !title || (IsWindowReady() && !reuse) ||
         (resizable != 0 && resizable != 1)) return 0;
     if (mode < MV_WINDOW_MODE_WINDOWED || mode > MV_WINDOW_MODE_FULLSCREEN) return 0;
@@ -901,9 +893,20 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
         mv_window_close();
         return 0;
     }
-    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)
-        glfwGetWindowPos(owned_window, &saved_window_x, &saved_window_y);
-    glfwGetWindowSize(owned_window, &saved_window_width, &saved_window_height);
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) {
+        MvWindowMode attached_mode;
+        if (!mv_window_mode(&attached_mode)) {
+            mv_window_close();
+            return 0;
+        }
+        /* Preserve the windowed restore rectangle across retained fullscreen
+         * or borderless generations. The attached display bounds are not the
+         * user's saved windowed placement. */
+        if (attached_mode == MV_WINDOW_MODE_WINDOWED) {
+            glfwGetWindowPos(owned_window, &saved_window_x, &saved_window_y);
+            glfwGetWindowSize(owned_window, &saved_window_width, &saved_window_height);
+        }
+    }
     changed_pad_slots = 0;
     previous_joystick_callback = glfwSetJoystickCallback(pad_hotplug);
 #endif
@@ -927,6 +930,9 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     }
     if (reuse) {
         MvWindowMode actual;
+        /* Lua-authored modes are known only after top-level Lua runs. Apply
+         * them to this retained window; only restore windowed placement when
+         * leaving a non-windowed mode, then apply any authored resize below. */
         if (!mv_window_mode(&actual) ||
             (actual != MV_WINDOW_MODE_WINDOWED && !mv_window_set_mode(MV_WINDOW_MODE_WINDOWED))) {
             mv_window_close();

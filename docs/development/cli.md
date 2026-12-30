@@ -174,11 +174,13 @@ under window-manager control.
 Manifest and CLI modes that select borderless or fullscreen use a bounded full
 process restart. Lua `mv.start` options are known only after Lua top-level code
 has run. If those options select borderless or fullscreen during a retained
-restart, the companion closes and recreates the native window in the same host
-and generation. It does not evaluate Lua a second time. This path does not
-promise native-window identity for either mode. A failed replacement leaves a
-responsive neutral waiting window; closing it or ordinary game completion
-leaves the watcher idle until a watched change.
+restart, the companion applies the mode to the retained native window in the
+same host and generation. It does not evaluate Lua a second time. When it leaves
+a non-windowed mode, it restores the saved windowed placement before it applies
+any changed authored size. This in-place path preserves native-window identity
+on supported desktop backends. Wayland does not support non-windowed modes.
+Closing the neutral waiting window or ordinary game completion leaves the
+watcher idle until a watched change.
 
 Syntax validation and project resolution happen before the current generation
 is stopped; passing validation does not confirm that the new game initialized

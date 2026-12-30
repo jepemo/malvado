@@ -15,3 +15,6 @@ with tempfile.TemporaryDirectory() as work:
     print('Running retained window checks', flush=True)
     check_graphical_watch_retained(sdk_cli, sdk_runner, Path(work), os.environ.copy())
     print('Installed retained-window lifecycle checks passed', flush=True)
+
+from e01_windows_retained_latency import retained
+retained(sdk_cli)
