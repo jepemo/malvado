@@ -11,10 +11,12 @@ through [DBG6 GUI integration](diagnostics.md#dbg6--gui-integration). The DBG3
 CLI console does not depend on these editing milestones.
 
 Status: planning. E0's standalone CLI watcher is implemented and locally
-verified with an installed SDK in headless mode. It is not a runtime editing
-service. E0.1 and E1–E7 below remain future milestones. E0.1's window-lifetime
-acceptance, including normal window close and idle behavior, is not implemented.
-Milestones are dependency units, not assigned releases, alphas or gates. Apply the
+verified with an installed SDK in headless mode. Its graphical full-restart
+workflow also has the bounded macOS baseline recorded below. It is not a runtime
+editing service. E0.1 and E1–E7 below remain future milestones. E0.1's
+persistent-window and window-lifetime acceptance, including normal window close
+and idle behavior, is not implemented. Milestones are dependency units, not
+assigned releases, alphas or gates. Apply the
 [roadmap reevaluation rule](../README.md#promotion-into-a-release) before
 promoting each unit. The first 2.0 release gates remain unchanged.
 
@@ -79,23 +81,205 @@ exclusions are documented in the [CLI reference](../../development/cli.md).
 ## E0.1: window lifetime and iteration workflow — future
 
 - **Goal:** define how a useful windowed development session starts, stays
-  responsive, and exits while the CLI supervises a game.
-- **Workflow:** launch from the CLI, make and save a source or in-project asset
-  edit, observe a clean full restart, then stop from the terminal with Ctrl+C.
-  Headless mode remains available for games that do not need a window.
+  responsive, and exits while the CLI supervises a game. The persistent-window
+  goal is to preserve the native window during normal compatible restarts,
+  including its position, monitor and user-adjusted size when compatible. Each
+  generation still starts with fresh gameplay state. Do not deliberately
+  activate the window; no focus or other window-manager result is guaranteed by
+  the OS. This is a possible iteration improvement, not a delivered E0
+  capability.
+- **Delivered workflow:** launch from the CLI, make and save a source or
+  in-project asset edit, observe a clean full restart with a new native window,
+  then stop from the terminal with Ctrl+C. Headless mode remains available for
+  games that do not need a window.
 - **Dependencies:** E0 process supervision and installed SDK behavior; platform
   window lifecycle and child cleanup must be verified before expanding the
-  workflow.
+  workflow. The feasibility gate below must pass before a persistent window can
+  replace full restart.
 - **Boundaries:** do not promise preserved game state, live mutation, an editor
-  connection or a universal window manager. Do not equate stdin with the
-  watcher control channel: the child receives a private startup-gate byte and
-  then stdin closes. Keep Ctrl+C as the explicit terminal exit path.
+  connection or a universal window manager. Stdio is not a private watcher
+  control channel: the supervisor drops its startup-pipe writer, the child reads
+  one gate byte, and subsequent stdin reads see EOF. Keep Ctrl+C as the explicit
+  terminal exit path. No new public control surface or stdin protocol is part of
+  this investigation.
 - **Acceptance:** demonstrate repeated save/restart, syntax-failure recovery,
   normal window close, Ctrl+C cleanup, and headless operation using the installed
-  SDK on supported hosts. Confirm that no child remains after exit.
-- **Open questions:** should closing the game window end watch mode or leave it
-  idle for the next edit? Which platform-specific close behavior is required?
-  What is the desired log-level forwarding behavior on each restart?
+  SDK on supported hosts. Confirm that no child remains after exit. For a
+  persistent-window variant, also require the resource, recovery and two-session
+  checks below. Ordinary, headless, native and export behavior must remain
+  unchanged.
+
+### Delivered graphical restart baseline
+
+The following is a local smoke result, not cross-platform acceptance or a
+persistent-window result. It used an isolated installed graphical SDK 2.6.0
+built from base `8c02ddf55355915f5afa12ede162879744b7dbc7`, on an Apple M2 Pro
+(arm64) with macOS 26.6.2 and the GLFW/Cocoa backend. The exact command was
+`malvado run --watch --log-level debug MAIN.lua` in a temporary fixture
+directory. A 420×240 window drew a rectangle every frame. Six atomic Lua edits
+set x to `20 + 30 * n` and alternated red and blue. A print and flush after the
+first resumed `frame()` supplied the timing marker. This measures source save to
+resumed execution, not compositor presentation or pixels.
+
+The six marker latencies were 631, 572, 612, 565, 636 and 557 ms: minimum
+557 ms, median 592 ms and maximum 636 ms. CoreGraphics on-screen window IDs,
+PIDs and bounds and NSWorkspace frontmost-application state were sampled about
+every 20 ms. Every edit produced a new native ID and PID; the old PID was absent
+at every post-edit check, and no sample contained both windows. New windows had
+approximately the same startup bounds, around `(1073, 585)`. Manually moved or
+resized geometry and the current monitor were not tested. Chrome stayed in the
+foreground during the save samples, so this run makes no general focus claim.
+Ctrl+C exited the watcher with status 0, and none of the seven game PIDs
+remained. The debug log contained seven default-font loads and no graceful
+texture/window shutdown message on replacements; replacement uses termination,
+so this neither instrumented per-resource cleanup nor proves a leak.
+
+A separate macOS run called `set_window_position(150, 200)` and
+`set_window_size(600, 360)` only in generation 0 while both generations retained
+the authored 420×240 settings. Before the edit, decorated CoreGraphics bounds
+were approximately `(153, 170)` at 594×388. After replacement they settled at
+`(-1490, 583)` at 420×272, confirming that the adjusted geometry was not retained
+and that global desktop coordinates differed. This run did not test manual drag
+or identify the monitor; Claude remained in the foreground.
+
+The installed `check_graphical_cli_modes` check also passed on the same isolated
+SDK. It covered an invalid manifest preserving the live game, corrected window
+dimensions with a CLI mode override, a JSON asset-only restart and a relocated
+export. A second headless macOS fixture used `os.execute` to start background
+`sleep 120` in the old game's process group. It was alive before a valid edit and
+absent from `ps` after replacement; Ctrl+C returned 0. This verifies that case,
+not arbitrary descendants that escape the supervised group or Job.
+
+A compact reproduction can use an out-of-project or temporary `MAIN.lua` with
+Malvado 2.6.0:
+
+```lua
+local mv = require("malvado")
+mv.import_globals()
+
+local revision = 0 -- Change this on each atomic save.
+
+local marker = process(function(self)
+    local first = true
+    while true do
+        mv.draw.rect {
+            x = 20 + 30 * revision,
+            y = 40,
+            width = 60,
+            height = 60,
+            color = revision % 2 == 0 and BLUE or RED
+        }
+        frame()
+        if first then
+            print("PRESENTED " .. revision)
+            io.stdout:flush()
+            first = false
+        end
+    end
+end)
+
+start(function()
+    marker()
+end, {title = "Watch E0 baseline", width = 420, height = 240})
+```
+
+The measured run substituted a numeric literal for the revision expression;
+this revision variable is equivalent. A repeat with the exact documented fixture
+reached `PRESENTED 0` through `PRESENTED 6`, and Ctrl+C returned watcher status 0.
+Run the explicit command above, save revisions 1 through 6 atomically, and compare
+save and marker timestamps. Separately sample native window identity and
+foreground state, inspect replacement logs, and check descendant processes after
+Ctrl+C. Treat these as manual graphical smoke steps until automated graphics
+checks actually run; do not infer pixel correctness or universal focus behavior
+from the marker.
+
+Linux and Windows interactive baselines were not measured. PR #134's installed
+CLI checks passed on Linux and Windows CI, but those are not desktop lifecycle
+measurements.
+
+### Persistent-window feasibility record (#135)
+
+The investigation does not establish that persistence is impossible. It does
+show that a safe implementation needs more than retaining the existing native
+window, and must not weaken E0's generation isolation. Keep issue #135 open;
+do not present the following candidate as approved architecture or implemented
+behavior.
+
+| Source evidence | Feasibility consequence |
+| --- | --- |
+| [`tools/cli/src/watch.rs`](../../../tools/cli/src/watch.rs) polls every 100 ms, debounces for 200 ms, resolves the manifest and checks syntax before stopping the current game, then waits for process exit. | Validation already preserves the old generation on an edit-time syntax failure. Replacement and failure recovery must retain that ordering and the supervisor timeout. |
+| [`tools/cli/src/watch_child.rs`](../../../tools/cli/src/watch_child.rs) manages Unix process groups and Windows Jobs and terminates the generation's tree on replacement. Lines 72–79 drop the supervisor's startup-pipe writer. | The current tree includes the process that owns the window. Reusing that process as a host would break per-generation teardown; retaining the window inside a killed generation cannot be safe. Dropping the writer also makes the child's later stdin reads return EOF. |
+| [`src/main.c`](../../../src/main.c) lines 38–50 read one startup-gate byte; the launcher is separate from exports. | Stdin is not a private control channel: it provides only this gate and then EOF. There is no existing general control channel to reuse. Ordinary launch and export boundaries should not change for this goal. |
+| [`bindings/lua/runtime.c`](../../../bindings/lua/runtime.c) creates a fresh Lua VM/context for `run_file` and cleans the context and Lua state before audio/window teardown. `start()` resolves actual settings from the manifest, Lua and CLI, then enters a blocking loop. | A normal loop can observe a request at owner-thread safe points. External code cannot safely unwind blocked initialization, game code or cleanup. Settings must be re-resolved for every generation, not inherited from stale Lua or CLI state. |
+| [`src/platform/raylib.c`](../../../src/platform/raylib.c) couples `InitWindow`/`CloseWindow` with render targets, shaders, input/callback state, a static GPU cache and audio. | Retaining a window requires explicit separation of host lifetime from session resources. `CloseWindow` cannot double as per-generation resource cleanup. |
+
+The principal blocker is descendant ownership. Standard Lua libraries can start
+external processes. Closing the Lua VM does not terminate those descendants,
+and the existing group/Job cleanup intentionally includes the window owner.
+Arbitrary-child tracking or interception, or a rendering/process split, would
+materially widen the architecture and its safety scope. Until equivalent
+per-generation cleanup is demonstrated while the host remains alive, retaining
+the host while terminating the generation is not an acceptable E0.1 fallback.
+
+Use the following bounded spike gates, in order. A failed gate stops the
+persistent-window path, keeps full restart as the delivered behavior and returns
+the design for decision; do not continue to a later gate by relaxing the failed
+criterion.
+
+1. **Contained cleanup without renderer changes:** on Unix and Windows, use a
+   non-rendering stand-in host and a generation with contained descendants,
+   including descendants started through ordinary Lua facilities. Existing E0
+   supervision supplies the cleanup baseline, not a required exact mechanism.
+   **Pass:** after generation teardown on both platforms, the stand-in host
+   remains alive with the same PID and responds to a bounded probe, while every
+   contained old-generation descendant has exited. **Fail:** any descendant
+   survivor, an unresponsive or changed host, cleanup that requires killing the
+   host, or any required renderer change fails this gate. Do not start gate 2
+   until gate 1 passes on both platforms.
+2. **One compatible reload:** only after gate 1 passes, exercise one bounded,
+   private request and acknowledgment at an owner-thread frame boundary after
+   drawing ends. Run the old and new Lua sessions sequentially against the same
+   native window. **Pass:** the native window ID is unchanged, the new session
+   has a fresh Lua VM/context and no gameplay state, and no old-session GPU,
+   audio, callback, input or diagnostic resource or supervised child survives.
+   Compare resource counts before, between and after the two sessions. **Fail:**
+   a changed native ID, stale Lua/context or gameplay state, a surviving session
+   resource/child, or service at any other execution point fails this gate.
+3. **Blocked-generation recovery:** separately block initialization, game code
+   or cleanup so the private request cannot be acknowledged. Propose and record
+   a bounded request-acknowledgment deadline, distinct from E0's existing
+   process-cleanup budget. **Pass:** deadline expiry triggers full process
+   restart and reaps the entire old generation, with no persistent-window
+   attempt left half applied. **Fail:** a missed restart/reap, continuing to
+   wait without bound, or cross-thread unwinding fails this gate. The deadline
+   is a spike parameter to evaluate, not an existing runtime contract.
+
+Only if all three gates pass should the following candidate receive further
+evaluation, without committing to it:
+
+- Retain only the native window and GL context. Release every session GPU object
+  while GL is still live, stop audio after resource release and Lua finalizers,
+  and reset callbacks, input edges and diagnostics. Preserve no gameplay state.
+- Apply replacement only at an owner-thread safe point. Blocked initialization,
+  game execution and cleanup remain subject to supervisor timeout and full
+  process restart, never cross-thread Lua unwinding.
+- Re-resolve settings for the new generation. Existing resize, title and state
+  operations can handle compatible edits without forcing focus; incompatible
+  settings require reopening the window through the safe full-restart fallback.
+- After teardown, show a neutral responsive waiting state if startup fails.
+  After normal close or game completion, remain idle until the next edit rather
+  than reviving the game unexpectedly.
+- Preserve validation-before-stop, Ctrl+C cleanup and the existing headless,
+  native, ordinary and export workflows. Add no persistent state guarantee.
+
+Outstanding checks are: descendant equivalence on Unix and Windows; two-session
+resource counts for textures, render targets, shaders, audio, callbacks and
+input; repeated compatible and incompatible settings changes; startup failure
+after teardown; syntax failure before teardown; normal close and completion;
+Ctrl+C during initialization, play and cleanup; moved/resized/multi-monitor
+geometry; focus behavior; and interactive macOS, Linux and Windows runs. The
+spike must also document ownership and exact safe points before proposing a
+runtime change.
 
 ## Future shared development interface (optional)
 
