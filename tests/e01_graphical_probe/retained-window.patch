@@ -1,0 +1,222 @@
+diff --git a/bindings/lua/runtime.c b/bindings/lua/runtime.c
+index 894a8ee1..9651aa77 100644
+--- a/bindings/lua/runtime.c
++++ b/bindings/lua/runtime.c
+@@ -7522,6 +7522,7 @@ start(lua_State *L)
+         engine.failed = 1;
+         return lua_error(L);
+     }
++    int probe_frame_reported = 0;
+     double last_time = engine.headless ? 0 : mv_platform_time();
+     int alive = tick();
+     if (debug_hook)
+@@ -7552,6 +7553,10 @@ start(lua_State *L)
+                 debug_hook(debug_user);
+         } else {
+             render();
++            extern int malvado_probe_frame(int);
++            int probe = malvado_probe_frame(probe_frame_reported);
++            if (probe_frame_reported < 3) ++probe_frame_reported;
++            if (probe) break;
+             double now = mv_platform_time();
+             double elapsed = now - last_time;
+             /* Preserve the old clock's neutral handling of bad/backward samples. */
+@@ -10986,6 +10991,10 @@ malvado_run(int argc, char **argv)
+     }
+     (void)mv_camera_main(engine.context, &engine.main_camera.reference);
+     engine.L = luaL_newstate();
++    if (getenv("E01_PROBE_READ_FD"))
++        fprintf(stderr, "PROBE CONTEXT %llu:%llu:%llu\n",
++                (unsigned long long)engine.runtime_id.high, (unsigned long long)engine.runtime_id.low,
++                (unsigned long long)engine.runtime_id.sequence);
+     if (!engine.L) {
+         free(script);
+         fprintf(stderr, "Could not create Lua state\n");
+@@ -11044,6 +11053,10 @@ malvado_run(int argc, char **argv)
+         mv_audio_close();
+     if (engine.window)
+         mv_window_close();
++    if (getenv("E01_PROBE_READ_FD")) {
++        extern void malvado_probe_resource_counts(const char *);
++        malvado_probe_resource_counts("teardown");
++    }
+     if (!engine.headless)
+         malvado_platform_lua_log_level_reset();
+     clear_startup_manifest();
+diff --git a/src/main.c b/src/main.c
+index 07c26f42..c29ee04e 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -23,7 +23,55 @@
+ #endif
+ #include "runner/runtime.h"
+
++#include <errno.h>
++#include <poll.h>
++#include <stdlib.h>
++#include <unistd.h>
++
++void malvado_probe_keep_window(void);
++void malvado_probe_resource_counts(const char *phase);
++static int probe_request_fd = -1;
++static int probe_reply_fd = -1;
++static int probe_generation;
++static int probe_reload;
++
++int malvado_probe_frame(int reported)
++{
++    if (probe_request_fd < 0) return 0;
++    if (reported == 2) {
++        malvado_probe_resource_counts("frame");
++        if (write(probe_reply_fd, "F", 1) != 1) exit(3);
++    }
++    struct pollfd request = {probe_request_fd, POLLIN, 0};
++    if (poll(&request, 1, 0) <= 0) return 0;
++    char byte;
++    if (read(probe_request_fd, &byte, 1) != 1 || byte != 'R' || probe_generation) exit(4);
++    if (write(probe_reply_fd, "R", 1) != 1) exit(5);
++    probe_reload = 1;
++    malvado_probe_keep_window();
++    return 1;
++}
++
+ int main(int argc, char **argv) {
++    const char *request = getenv("E01_PROBE_READ_FD");
++    const char *reply = getenv("E01_PROBE_WRITE_FD");
++    if (request && reply && argc == 3) {
++        probe_request_fd = atoi(request);
++        probe_reply_fd = atoi(reply);
++        const pid_t shelter = getpgid(getppid());
++        char *current[] = {argv[0], argv[1], NULL};
++        int result = malvado_run(2, current);
++        if (result || !probe_reload) return result;
++        if (setpgid(0, shelter) < 0 || write(probe_reply_fd, "C", 1) != 1) return 6;
++        struct pollfd ready = {probe_request_fd, POLLIN, 0};
++        if (poll(&ready, 1, 3000) != 1) return 7;
++        char byte;
++        if (read(probe_request_fd, &byte, 1) != 1 || byte != 'N') return 8;
++        if (setpgid(0, 0) < 0) return 9;
++        probe_generation = 1;
++        current[1] = argv[2];
++        return malvado_run(2, current);
++    }
+ #ifdef MALVADO_CLI_COMPANION
+     if (argc >= 3 && strcmp(argv[1], "--sdk-version") == 0) {
+         if (strcmp(argv[2], MALVADO_VERSION_STRING) != 0) {
+diff --git a/src/platform/raylib.c b/src/platform/raylib.c
+index cbcd6ddd..00f973be 100644
+--- a/src/platform/raylib.c
++++ b/src/platform/raylib.c
+@@ -790,6 +790,36 @@ mv_music_set_volume(MvMusic *music, float volume)
+     return 1;
+ }
+
++/* Temporary local E0.1 feasibility experiment. */
++static int probe_suspend_window, probe_resume_window;
++
++void malvado_probe_keep_window(void)
++{
++    probe_suspend_window = 1;
++}
++
++void malvado_probe_resource_counts(const char *phase)
++{
++    fprintf(stderr, "PROBE RESOURCES %s %llu %llu %llu %llu %llu %d %u %d %d\n", phase,
++            (unsigned long long)live_images, (unsigned long long)live_fonts,
++            (unsigned long long)live_sound_samples, (unsigned long long)live_sound_instances,
++            (unsigned long long)live_music_streams, game_target_active, multiply_shader.id,
++            drawing_active, IsAudioDeviceReady());
++#ifdef MV_DESKTOP_GLFW
++    if (owned_window && game_target_active) {
++        int x, y, width, height;
++        glfwGetWindowPos(owned_window, &x, &y);
++        glfwGetWindowSize(owned_window, &width, &height);
++        Image frame = LoadImageFromTexture(game_target.texture);
++        Color left = GetImageColor(frame, 45, frame.height - 1 - 62);
++        Color right = GetImageColor(frame, 135, frame.height - 1 - 62);
++        UnloadImage(frame);
++        fprintf(stderr, "PROBE GEOMETRY %d %d %d %d PIXELS %d %d %d %d %d %d\n",
++                x, y, width, height, left.r, left.g, left.b, right.r, right.g, right.b);
++    }
++#endif
++}
++
+ static int
+ window_open_options_internal(const MvWindowOptions *options, const MvGameResolution *game,
+                              int resizable)
+@@ -802,7 +832,10 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
+     int width = options->width, height = options->height;
+     const char *title = options->title;
+     MvWindowMode mode = options->mode;
+-    if (width <= 0 || height <= 0 || !title || IsWindowReady() ||
++    int reuse = probe_resume_window && IsWindowReady();
++    if (reuse && mode != MV_WINDOW_MODE_WINDOWED) return 0;
++    probe_resume_window = 0;
++    if (width <= 0 || height <= 0 || !title || (IsWindowReady() && !reuse) ||
+         (resizable != 0 && resizable != 1)) return 0;
+     if (mode < MV_WINDOW_MODE_WINDOWED || mode > MV_WINDOW_MODE_FULLSCREEN) return 0;
+ #ifndef MV_DESKTOP_GLFW
+@@ -817,6 +850,7 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
+     if (!mv_android_window_wait_surface()) return 0;
+ #endif
+     backend_log_configure();
++    if (!reuse) {
+ #ifdef MV_DESKTOP_GLFW
+     /* Raylib's SetConfigFlags only sets bits. Reconcile a stale resizable
+      * flag after InitWindow, when the new GLFW window exists. */
+@@ -833,12 +867,11 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
+                            0
+ #endif
+     );
+-    if (!opened) {
+-        return 0;
+-    }
++        if (!opened) return 0;
+ #ifdef MV_DESKTOP_GLFW
+-    if (!resizable) ClearWindowState(FLAG_WINDOW_RESIZABLE);
++        if (!resizable) ClearWindowState(FLAG_WINDOW_RESIZABLE);
+ #endif
++    }
+     sdk_window_session = 1;
+     window_end_calls = 0;
+     mv_input_open();
+@@ -865,9 +898,11 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
+ #ifdef MV_DESKTOP_GLFW
+     /* Raylib tracks hidden state separately from GLFW visibility. Clear it
+      * with the helper while windowed. GLFW may ignore show on attached fullscreen. */
+-    ClearWindowState(FLAG_WINDOW_HIDDEN);
+-    if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE))
+-        glfwShowWindow(owned_window);
++    if (!reuse) {
++        ClearWindowState(FLAG_WINDOW_HIDDEN);
++        if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE))
++            glfwShowWindow(owned_window);
++    }
+     if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE)) {
+         TraceLog(LOG_ERROR, "Cannot show the Malvado window");
+         mv_window_close();
+@@ -1429,6 +1464,8 @@ void mv_window_close(void)
+         if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault())
+             UnloadShader(multiply_shader);
+ #ifdef MV_DESKTOP_GLFW
++        if (probe_suspend_window && owned_window)
++            glfwSetWindowSizeCallback(owned_window, previous_window_size_callback);
+         owned_window = NULL;
+         previous_window_size_callback = NULL;
+         window_restore_pending = 0;
+@@ -1436,7 +1473,14 @@ void mv_window_close(void)
+         glfwSetJoystickCallback(previous_joystick_callback);
+         previous_joystick_callback = NULL;
+ #endif
+-        CloseWindow();
++        if (probe_suspend_window) {
++            probe_suspend_window = 0;
++            probe_resume_window = 1;
++            while (GetKeyPressed()) {}
++            while (GetCharPressed()) {}
++        } else {
++            CloseWindow();
++        }
+     }
+     mv_input_reset();
+     drawing_active = 0;
