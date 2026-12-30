@@ -32,6 +32,7 @@
 #endif
 #include "malvado/platform.h"
 #include "raylib.h"
+#include "rlgl.h"
 #include "runner/runtime.h"
 
 static void
@@ -351,7 +352,7 @@ check_fixed_startup(void)
 
 typedef struct {
     GLFWwindow *window;
-    int64_t first_resize_tick;
+    int64_t first_resize_tick, first_external_tick;
     int resized_in_init, sent_external_resize, saw_external_resize;
 } ResizeRun;
 
@@ -374,7 +375,31 @@ check_frame(void *user)
         assert(malvado_debug_snapshot(NULL, 0, &total, &run->first_resize_tick));
         run->resized_in_init = 1;
     }
-    if (width == 240) {
+    if (width == 240 && height == 180 && !run->saw_external_resize &&
+        GetScreenWidth() == width && GetScreenHeight() == height) {
+        size_t total;
+        int64_t tick;
+        assert(malvado_debug_snapshot(NULL, 0, &total, &tick));
+        if (!run->first_external_tick) run->first_external_tick = tick;
+        if (tick < run->first_external_tick + 2) return;
+        int framebuffer_width, framebuffer_height;
+        glfwGetFramebufferSize(window, &framebuffer_width, &framebuffer_height);
+        assert(framebuffer_width > 0 && framebuffer_height > 0);
+        Image image = {rlReadScreenPixels(framebuffer_width, framebuffer_height),
+                       framebuffer_width, framebuffer_height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+        assert(image.data);
+        Color target = GetImageColor(image, image.width / 2, image.height / 2);
+        Color hud = GetImageColor(image, 19 * image.width / width, 11 * image.height / height);
+        Color clipped = GetImageColor(image, 23 * image.width / width, 11 * image.height / height);
+        UnloadImage(image);
+        if (target.g <= 240 || target.r >= 10 || hud.r <= 240 || hud.g >= 10)
+            fprintf(stderr, "Resize pixels at tick %lld (%dx%d): center %u,%u,%u; HUD %u,%u,%u.\n",
+                    (long long)tick, framebuffer_width, framebuffer_height,
+                    (unsigned)target.r, (unsigned)target.g, (unsigned)target.b,
+                    (unsigned)hud.r, (unsigned)hud.g, (unsigned)hud.b);
+        assert(target.g > 240 && target.r < 10);
+        assert(hud.r > 240 && hud.g < 10);
+        assert(clipped.r < 10 && clipped.g < 10 && clipped.b < 10);
         run->saw_external_resize = 1;
     }
 }

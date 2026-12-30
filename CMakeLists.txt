@@ -522,6 +522,8 @@ if(Python3_Interpreter_FOUND)
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_docs.py)
   add_test(NAME documentation_links_test COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/docs_links.py)
+  add_test(NAME beta_examples_trace COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/beta_examples_trace.py)
   add_test(NAME rust_toolchain_refresh COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/rust_toolchain.py)
   set_tests_properties(rust_toolchain_refresh PROPERTIES TIMEOUT 15)
@@ -1448,10 +1450,16 @@ if(MALVADO_VISUAL_TESTS AND MALVADO_BUILD_RAYLIB)
       find_program(MALVADO_XVFB_RUN xvfb-run)
       find_program(MALVADO_OPENBOX openbox)
       if(MALVADO_XVFB_RUN AND MALVADO_OPENBOX)
-        add_test(NAME wm_window_resize_native COMMAND sh
+        add_test(NAME visual_wm_window_resize_native COMMAND sh
           ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_window_resize_wm.sh
           $<TARGET_FILE:window-resize-visual-test> native)
-        set_tests_properties(wm_window_resize_native PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+        add_test(NAME visual_wm_window_focus_runner COMMAND sh
+          ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_window_resize_wm.sh
+          $<TARGET_FILE:malvado-run> ${CMAKE_CURRENT_SOURCE_DIR}/tests/window_focus_visual.lua)
+        set_tests_properties(visual_wm_window_resize_native visual_wm_window_focus_runner
+          PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+        set_tests_properties(visual_wm_window_focus_runner PROPERTIES
+          PASS_REGULAR_EXPRESSION "window focus and scheduling verified")
       endif()
     endif()
   endif()

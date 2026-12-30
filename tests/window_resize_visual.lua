@@ -4,6 +4,20 @@ local mv = require("malvado")
 local observer_running = true
 local observed = {}
 local cleared = {}
+local image, music
+
+local hud = mv.process(function()
+    while observer_running do
+        mv.draw_image {image = image, x = 16, y = 8}
+        mv.frame()
+    end
+end)
+
+local followed = mv.process(function(self)
+    self.graph = mv.circle {radius = 5, color = mv.rgb(0, 255, 0)}
+    mv.camera_follow(self)
+    while observer_running do mv.frame() end
+end)
 
 local observer = mv.process(function()
     local awaiting_clear
@@ -12,7 +26,7 @@ local observer = mv.process(function()
         if observer_running and mv.window_resized() then
             local width, height = mv.window_size()
             local key = width .. "x" .. height
-            observed[key] = true
+            observed[key] = mv.game_ticks()
             awaiting_clear = key
             assert(mv.window_resized(), "resize snapshot reads must not consume the event")
         elseif awaiting_clear then
@@ -66,9 +80,19 @@ local exercise_resize = mv.process(function()
     assert(not mv.window_resized(), "first resize snapshot did not clear on a later tick")
     assert(wait_for_observer(cleared, 200, 140), "observer did not see first snapshot clear")
 
-    assert(wait_for_size(240, 180), "window manager did not apply the external size")
-    assert(wait_for_observer(observed, 240, 180), "observer missed external resize snapshot")
-    assert(wait_for_observer(cleared, 240, 180), "observer did not see external snapshot clear")
+    assert(wait_for_resize(240, 180), "second reader missed external resize snapshot")
+    local tick = mv.game_ticks()
+    mv.frame()
+    assert(mv.game_ticks() == tick + 1 and not mv.window_resized(),
+        "external snapshot must clear on the next tick")
+    assert(observed["240x180"] == tick, "both readers must observe the same tick")
+    mv.frame()
+    assert(cleared["240x180"], "observer did not see external snapshot clear")
+    local x, y = mv.camera_position()
+    assert(x == 180 and y == 160, ("camera did not recenter: %s, %s"):format(x, y))
+    for _ = 1, 8 do mv.frame() end
+    assert(mv.music_playing(music), "music must survive resizing")
+    mv.stop_music(music)
     observer_running = false
 end)
 
@@ -78,6 +102,12 @@ return {
     height = 120,
     init = function()
         assert(mv.window_mode() == mv.WINDOW_MODE_WINDOWED)
+        mv.clear_screen {0, 0, 0, 255}
+        image = mv.load_image("fixtures/red.png")
+        music = mv.load_music("fixtures/silence.wav", {loop = true})
+        mv.play_music(music)
+        hud {camera = false, region = mv.region {x = 16, y = 8, width = 4, height = 8}}
+        followed {x = 300, y = 250}
         observer()
         exercise_resize()
     end,

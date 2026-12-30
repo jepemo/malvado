@@ -31,7 +31,10 @@ def run(command, cwd, env=None):
 
 
 def check_trace(output, expected):
-    trace = [line for line in output.splitlines() if line in expected]
+    prefixes = {line.partition(':')[0] + ':' for line in expected if ':' in line}
+    literals = {line for line in expected if ':' not in line}
+    trace = [line for line in output.splitlines()
+             if line.startswith(tuple(prefixes)) or line in literals]
     if trace != expected:
         raise RuntimeError(f'Expected {expected}, got {trace}\n{output}')
 

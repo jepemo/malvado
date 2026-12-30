@@ -27,6 +27,8 @@
 
 ## Breaking changes
 
+- Rust `GameOptions` adds `resizable`. Add `resizable: true` to exhaustive struct literals to keep the previous behavior, or use `..Default::default()`. Set it to `false` to disable user resizing on supported desktops.
+
 - `MvCamera` appends a `double zoom` field, and `MvImageTransform` uses double-precision x/y positions. Native ABI 4 replaces ABI 2, the last released ABI. The intermediate ABI 3 was used only during development of these unreleased changes. Rebuild C and Rust applications and native SDK consumers with the new headers and libraries. `mv_camera_init` and new registry cameras use zoom 1. Recompiled zero-initialized camera aggregates treat the new zero field as legacy zoom 1; the checked setter rejects explicit zero. Rust `malvado-sys` checks the new layouts and ABI before use.
 - `import_globals()` adds `camera_set_zoom`, `camera_zoom`, `camera_to_world`, and `camera_to_screen`. It raises an error if your game already defines one of these names. Use the `mv` module or rename conflicting functions.
 - `import_globals()` adds 13 Lua globals that start with `image_`, from `image_create` to `image_save`. It raises an error if your game already defines one of these names. Rename your function, or use the `mv` module without `import_globals()`.

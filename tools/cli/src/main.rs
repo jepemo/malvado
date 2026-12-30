@@ -1174,8 +1174,11 @@ mod tests {
             root: PathBuf::from("."),
             entry: None,
         };
-        assert!(validate_android_window_mode(Some(&loaded))
-            .unwrap_err().contains("resizable"));
+        assert!(
+            validate_android_window_mode(Some(&loaded))
+                .unwrap_err()
+                .contains("resizable")
+        );
     }
 
     #[test]
