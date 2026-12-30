@@ -790,6 +790,41 @@ mv_music_set_volume(MvMusic *music, float volume)
     return 1;
 }
 
+static int watch_suspend_window, watch_resume_window;
+static int watch_authored_width, watch_authored_height;
+
+void
+malvado_watch_window_retain(void)
+{
+    if (IsWindowReady()) watch_suspend_window = 1;
+}
+
+void
+malvado_watch_window_finish(int retain)
+{
+    if (retain && IsWindowReady()) watch_suspend_window = 1;
+    if (!retain) {
+        watch_suspend_window = 0;
+        watch_resume_window = 0;
+    }
+    mv_window_close();
+}
+
+int
+malvado_watch_window_idle(void)
+{
+    if (!IsWindowReady()) return 0;
+    if (WindowShouldClose()) {
+        malvado_watch_window_finish(0);
+        return 0;
+    }
+    BeginDrawing();
+    ClearBackground((Color){245, 245, 245, 255});
+    DrawText("Malvado watch: waiting for changes", 16, 16, 20, (Color){64, 64, 64, 255});
+    EndDrawing();
+    return 1;
+}
+
 static int
 window_open_options_internal(const MvWindowOptions *options, const MvGameResolution *game,
                              int resizable)
@@ -802,7 +837,10 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     int width = options->width, height = options->height;
     const char *title = options->title;
     MvWindowMode mode = options->mode;
-    if (width <= 0 || height <= 0 || !title || IsWindowReady() ||
+    int reuse = watch_resume_window && IsWindowReady();
+    watch_resume_window = 0;
+    if (reuse && mode != MV_WINDOW_MODE_WINDOWED) return 0;
+    if (width <= 0 || height <= 0 || !title || (IsWindowReady() && !reuse) ||
         (resizable != 0 && resizable != 1)) return 0;
     if (mode < MV_WINDOW_MODE_WINDOWED || mode > MV_WINDOW_MODE_FULLSCREEN) return 0;
 #ifndef MV_DESKTOP_GLFW
@@ -817,28 +855,33 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     if (!mv_android_window_wait_surface()) return 0;
 #endif
     backend_log_configure();
+    int opened = 1;
+    if (!reuse) {
 #ifdef MV_DESKTOP_GLFW
-    /* Raylib's SetConfigFlags only sets bits. Reconcile a stale resizable
-     * flag after InitWindow, when the new GLFW window exists. */
-    SetConfigFlags((resizable ? FLAG_WINDOW_RESIZABLE : 0) |
-                   FLAG_WINDOW_HIDDEN | FLAG_WINDOW_ALWAYS_RUN);
+        /* Raylib's SetConfigFlags only sets bits. Reconcile a stale resizable
+         * flag after InitWindow, when the new GLFW window exists. */
+        SetConfigFlags((resizable ? FLAG_WINDOW_RESIZABLE : 0) |
+                       FLAG_WINDOW_HIDDEN | FLAG_WINDOW_ALWAYS_RUN);
 #endif
-    backend_startup_begin();
-    InitWindow(width, height, title);
-    int opened = IsWindowReady();
-    backend_startup_finish("window", opened,
+        backend_startup_begin();
+        InitWindow(width, height, title);
+        opened = IsWindowReady();
+        backend_startup_finish("window", opened,
 #ifdef __ANDROID__
-                           1
+                               1
 #else
-                           0
+                               0
 #endif
-    );
-    if (!opened) {
-        return 0;
-    }
+        );
+        if (!opened) return 0;
 #ifdef MV_DESKTOP_GLFW
-    if (!resizable) ClearWindowState(FLAG_WINDOW_RESIZABLE);
+        if (!resizable) ClearWindowState(FLAG_WINDOW_RESIZABLE);
 #endif
+    } else {
+        SetWindowTitle(title);
+        if (resizable) SetWindowState(FLAG_WINDOW_RESIZABLE);
+        else ClearWindowState(FLAG_WINDOW_RESIZABLE);
+    }
     sdk_window_session = 1;
     window_end_calls = 0;
     mv_input_open();
@@ -865,18 +908,37 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
 #ifdef MV_DESKTOP_GLFW
     /* Raylib tracks hidden state separately from GLFW visibility. Clear it
      * with the helper while windowed. GLFW may ignore show on attached fullscreen. */
-    ClearWindowState(FLAG_WINDOW_HIDDEN);
-    if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE))
-        glfwShowWindow(owned_window);
+    if (!reuse) {
+        ClearWindowState(FLAG_WINDOW_HIDDEN);
+        if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE))
+            glfwShowWindow(owned_window);
+    }
     if (!glfwGetWindowAttrib(owned_window, GLFW_VISIBLE)) {
         TraceLog(LOG_ERROR, "Cannot show the Malvado window");
         mv_window_close();
         return 0;
     }
+    if (reuse) {
+        MvWindowMode actual;
+        if (!mv_window_mode(&actual) ||
+            (actual != MV_WINDOW_MODE_WINDOWED && !mv_window_set_mode(MV_WINDOW_MODE_WINDOWED))) {
+            mv_window_close();
+            return 0;
+        }
+        /* An authored size change is explicit. If the authored dimensions are
+         * unchanged, preserve the size the user or window manager selected. */
+        if ((width != watch_authored_width || height != watch_authored_height) &&
+            !mv_window_set_size(width, height)) {
+            mv_window_close();
+            return 0;
+        }
+    }
     if (mode != MV_WINDOW_MODE_WINDOWED && !mv_window_set_mode(mode)) {
         mv_window_close();
         return 0;
     }
+    watch_authored_width = width;
+    watch_authored_height = height;
     int startup_width, startup_height;
     glfwGetWindowSize(owned_window, &startup_width, &startup_height);
     previous_window_size_callback =
@@ -1429,6 +1491,8 @@ void mv_window_close(void)
         if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault())
             UnloadShader(multiply_shader);
 #ifdef MV_DESKTOP_GLFW
+        if (watch_suspend_window && owned_window)
+            glfwSetWindowSizeCallback(owned_window, previous_window_size_callback);
         owned_window = NULL;
         previous_window_size_callback = NULL;
         window_restore_pending = 0;
@@ -1436,7 +1500,15 @@ void mv_window_close(void)
         glfwSetJoystickCallback(previous_joystick_callback);
         previous_joystick_callback = NULL;
 #endif
-        CloseWindow();
+        if (watch_suspend_window) {
+            watch_suspend_window = 0;
+            watch_resume_window = 1;
+            while (GetKeyPressed()) {}
+            while (GetCharPressed()) {}
+        } else {
+            watch_resume_window = 0;
+            CloseWindow();
+        }
     }
     mv_input_reset();
     drawing_active = 0;

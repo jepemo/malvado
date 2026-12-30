@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+#[cfg(unix)]
+use std::io::Read;
 use std::io::{self, Write};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +13,7 @@ const WAIT_SLICE: Duration = Duration::from_millis(40);
 #[cfg(unix)]
 const TERM_GRACE: Duration = Duration::from_millis(500);
 const KILL_TIMEOUT: Duration = Duration::from_secs(2);
+const RETIRE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn wait_until(timeout: Duration, mut ready: impl FnMut() -> io::Result<bool>) -> io::Result<bool> {
     let deadline = Instant::now() + timeout;
@@ -37,17 +40,42 @@ pub(crate) fn interrupted() -> bool {
 pub(crate) struct ManagedChild {
     child: Child,
     stop_result: Option<bool>,
+    host: Option<HostControl>,
+    generation_exit: Option<i32>,
     #[cfg(windows)]
     job: Option<windows_sys::Win32::Foundation::HANDLE>,
 }
 
+struct HostControl {
+    channel: platform::Channel,
+    sheltered: bool,
+}
+
 impl ManagedChild {
     pub(crate) fn spawn(command: &mut Command, gated: bool) -> io::Result<Self> {
+        Self::spawn_internal(command, gated, false)
+    }
+
+    pub(crate) fn spawn_retained(command: &mut Command) -> io::Result<Self> {
+        Self::spawn_internal(command, false, true)
+    }
+
+    fn spawn_internal(command: &mut Command, gated: bool, retained: bool) -> io::Result<Self> {
+        let prepared = if retained {
+            Some(platform::Channel::prepare(command)?)
+        } else {
+            None
+        };
         if gated {
             command.stdin(std::process::Stdio::piped());
+        } else if retained {
+            command.stdin(std::process::Stdio::null());
         }
         platform::configure(command);
         let child = command.spawn()?;
+        // The parent never retains either child endpoint. The host marks its
+        // connected endpoint non-inheritable before executing game Lua.
+        let prepared = prepared.map(|prepared| prepared.finish_spawn());
         #[cfg(windows)]
         let job = match platform::assign_job(&child) {
             Ok(job) => job,
@@ -63,9 +91,36 @@ impl ManagedChild {
                 };
             }
         };
+        let host = match prepared {
+            Some(prepared) => match prepared.and_then(|channel| channel.connect()) {
+                Ok(channel) => Some(HostControl {
+                    channel,
+                    sheltered: false,
+                }),
+                Err(error) => {
+                    let mut managed = Self {
+                        child,
+                        stop_result: None,
+                        host: None,
+                        generation_exit: None,
+                        #[cfg(windows)]
+                        job: Some(job),
+                    };
+                    if !managed.stop() {
+                        return Err(io::Error::other(format!(
+                            "Watch transport failed ({error}) and child cleanup could not be confirmed"
+                        )));
+                    }
+                    return Err(error);
+                }
+            },
+            None => None,
+        };
         let mut managed = Self {
             child,
             stop_result: None,
+            host,
+            generation_exit: None,
             #[cfg(windows)]
             job: Some(job),
         };
@@ -86,6 +141,106 @@ impl ManagedChild {
             }
         }
         Ok(managed)
+    }
+
+    pub(crate) fn is_retained(&self) -> bool {
+        self.host.is_some()
+    }
+
+    pub(crate) fn is_idle(&self) -> bool {
+        self.host.as_ref().is_some_and(|host| host.sheltered)
+    }
+
+    pub(crate) fn take_generation_exit(&mut self) -> Option<i32> {
+        self.generation_exit.take()
+    }
+
+    pub(crate) fn request_retire(&mut self) -> io::Result<bool> {
+        let Some(host) = self.host.as_mut() else {
+            return Ok(false);
+        };
+        if host.sheltered {
+            return Ok(true);
+        }
+        host.channel.write_all(b"R")?;
+        let deadline = Instant::now() + RETIRE_TIMEOUT;
+        let response = match host.channel.read_response(deadline) {
+            Ok(response) => response,
+            Err(_) => return Ok(false),
+        };
+        if response == b'C' {
+            // Natural close/completion can win the race with this edit. The
+            // host never received R, but its retirement record is still valid.
+            return match self.read_retirement_body(deadline) {
+                Ok(_) => Ok(true),
+                Err(_) => Ok(false),
+            };
+        }
+        if response != b'R' {
+            return Ok(false);
+        }
+        match self.read_retirement(deadline) {
+            Ok(_) => Ok(true),
+            Err(error) => {
+                eprintln!("[watch] Retained host did not retire cleanly: {error}");
+                Ok(false)
+            }
+        }
+    }
+
+    pub(crate) fn start_generation(&mut self, command: &Command) -> io::Result<()> {
+        let host = self
+            .host
+            .as_mut()
+            .ok_or_else(|| io::Error::other("Not a retained watch host"))?;
+        if !host.sheltered {
+            return Err(io::Error::other(
+                "Refusing to start before generation cleanup was confirmed",
+            ));
+        }
+        host.channel.start(command)?;
+        // B confirms that Unix has left the supervisor's shelter group before
+        // the supervisor resumes group signaling. Keep the sheltered state on
+        // timeout so fallback termination targets only the host.
+        host.channel
+            .read_expected(b'B', Instant::now() + RETIRE_TIMEOUT)?;
+        host.sheltered = false;
+        Ok(())
+    }
+
+    fn read_retirement(&mut self, deadline: Instant) -> io::Result<i32> {
+        self.host
+            .as_mut()
+            .unwrap()
+            .channel
+            .read_expected(b'C', deadline)?;
+        self.read_retirement_body(deadline)
+    }
+
+    fn read_retirement_body(&mut self, deadline: Instant) -> io::Result<i32> {
+        let result = self
+            .host
+            .as_mut()
+            .unwrap()
+            .channel
+            .read_retired_body(deadline)?;
+        self.cleanup_retired_generation()?;
+        self.host.as_mut().unwrap().sheltered = true;
+        Ok(result)
+    }
+
+    fn cleanup_retired_generation(&mut self) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            platform::cleanup_generation(&self.child)
+        }
+        #[cfg(windows)]
+        {
+            let job = self
+                .job
+                .ok_or_else(|| io::Error::other("Missing watch Job"))?;
+            platform::cleanup_job_except(job, self.child.id())
+        }
     }
 
     pub(crate) fn wait_checker_bounded(
@@ -196,6 +351,20 @@ impl ManagedChild {
             }
             return self.child.try_wait();
         }
+        if self.host.as_ref().is_some_and(|host| !host.sheltered)
+            && self.host.as_ref().unwrap().channel.retirement_available()?
+        {
+            let code = self.read_retirement(Instant::now() + RETIRE_TIMEOUT)?;
+            eprintln!(
+                "[watch] Game generation exited {}. Waiting for changes...",
+                if code == 0 {
+                    "normally"
+                } else {
+                    "with an error"
+                }
+            );
+            self.generation_exit = Some(code);
+        }
         Ok(None)
     }
 
@@ -214,7 +383,14 @@ impl ManagedChild {
                     false
                 }
             };
-            if let Err(error) = platform::terminate(&mut self.child) {
+            let retained = self.host.is_some();
+            if retained && let Err(error) = platform::terminate_host(&self.child) {
+                eprintln!("[watch] Direct SIGTERM to retained host failed: {error}");
+                signal_ok = false;
+            }
+            // The reserved generation PGID is safe whether the host is sheltered
+            // or has just entered a new generation. Never signal the shelter itself.
+            if let Err(error) = platform::terminate(&self.child) {
                 let exited_after_term_error = match platform::exited_without_reap(&mut self.child) {
                     Ok(exited) => exited,
                     Err(check_error) => {
@@ -242,7 +418,12 @@ impl ManagedChild {
                 }
             };
             // Signal the group before reaping its leader, while its ID still belongs to us.
-            if let Err(error) = platform::kill(&mut self.child) {
+            // A retained host also needs a direct signal in the shelter/START race.
+            if retained && let Err(error) = platform::kill_host(&self.child) {
+                eprintln!("[watch] Direct SIGKILL to retained host failed: {error}");
+                signal_ok = false;
+            }
+            if let Err(error) = platform::kill(&self.child) {
                 let exited_after_kill_error = match platform::exited_without_reap(&mut self.child) {
                     Ok(exited) => exited,
                     Err(check_error) => {
@@ -442,11 +623,11 @@ mod platform {
         }
     }
 
-    pub(super) fn terminate(child: &mut Child) -> io::Result<()> {
+    pub(super) fn terminate(child: &Child) -> io::Result<()> {
         signal_group(child, libc::SIGTERM)
     }
 
-    pub(super) fn kill(child: &mut Child) -> io::Result<()> {
+    pub(super) fn kill(child: &Child) -> io::Result<()> {
         signal_group(child, libc::SIGKILL)
     }
 
@@ -475,6 +656,217 @@ mod platform {
             }
             Err(error)
         }
+    }
+
+    fn signal_host(child: &Child, signal: libc::c_int) -> io::Result<()> {
+        let pid = libc::pid_t::try_from(child.id())
+            .map_err(|_| io::Error::other("Child PID is out of range"))?;
+        unsafe {
+            if libc::kill(pid, signal) == 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::ESRCH) {
+                return Ok(());
+            }
+            Err(error)
+        }
+    }
+
+    pub(super) fn terminate_host(child: &Child) -> io::Result<()> {
+        signal_host(child, libc::SIGTERM)
+    }
+
+    pub(super) fn kill_host(child: &Child) -> io::Result<()> {
+        signal_host(child, libc::SIGKILL)
+    }
+
+    pub(super) fn cleanup_generation(child: &Child) -> io::Result<()> {
+        terminate(child)?;
+        let deadline = Instant::now() + TERM_GRACE;
+        loop {
+            if !group_exists(child)? {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            thread::sleep(WAIT_SLICE);
+        }
+        kill(child)?;
+        let deadline = Instant::now() + KILL_TIMEOUT;
+        while group_exists(child)? {
+            if Instant::now() >= deadline {
+                return Err(io::Error::other("Retired Unix process group is not empty"));
+            }
+            thread::sleep(WAIT_SLICE);
+        }
+        Ok(())
+    }
+
+    fn group_exists(child: &Child) -> io::Result<bool> {
+        let pid = libc::pid_t::try_from(child.id())
+            .map_err(|_| io::Error::other("Child PID is out of range"))?;
+        unsafe {
+            if libc::kill(-pid, 0) == 0 {
+                return Ok(true);
+            }
+            let error = io::Error::last_os_error();
+            match error.raw_os_error() {
+                Some(libc::ESRCH) => Ok(false),
+                // macOS reports EPERM for an exited group's reserved ID.
+                Some(libc::EPERM) if cfg!(target_os = "macos") => Ok(false),
+                _ => Err(error),
+            }
+        }
+    }
+
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
+    use std::os::unix::net::UnixStream;
+
+    pub(super) struct Channel {
+        requests: UnixStream,
+        replies: UnixStream,
+    }
+
+    pub(super) struct PreparedChannel {
+        channel: Option<Channel>,
+        child_request: Option<std::os::fd::OwnedFd>,
+        child_reply: Option<std::os::fd::OwnedFd>,
+    }
+
+    impl Channel {
+        pub(super) fn prepare(command: &mut Command) -> io::Result<PreparedChannel> {
+            let (request_supervisor, request_host) = UnixStream::pair()?;
+            let (reply_supervisor, reply_host) = UnixStream::pair()?;
+            let request_fd = request_host.into_raw_fd();
+            let reply_fd = reply_host.into_raw_fd();
+            unsafe {
+                command.pre_exec(move || {
+                    for fd in [request_fd, reply_fd] {
+                        if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
+                            return Err(io::Error::last_os_error());
+                        }
+                    }
+                    Ok(())
+                });
+            }
+            command.arg(format!("--watch-host={request_fd},{reply_fd}"));
+            Ok(PreparedChannel {
+                channel: Some(Channel {
+                    requests: request_supervisor,
+                    replies: reply_supervisor,
+                }),
+                child_request: Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(request_fd) }),
+                child_reply: Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(reply_fd) }),
+            })
+        }
+
+        pub(super) fn connect(self) -> io::Result<Self> {
+            Ok(self)
+        }
+
+        pub(super) fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            self.requests.write_all(bytes)
+        }
+
+        pub(super) fn retirement_available(&self) -> io::Result<bool> {
+            wait_fd(self.replies.as_raw_fd(), true, Duration::ZERO)
+        }
+
+        pub(super) fn read_response(&mut self, deadline: Instant) -> io::Result<u8> {
+            let mut byte = [0];
+            read_deadline(&self.replies, &mut byte, deadline)?;
+            Ok(byte[0])
+        }
+
+        pub(super) fn read_expected(&mut self, expected: u8, deadline: Instant) -> io::Result<()> {
+            if self.read_response(deadline)? == expected {
+                Ok(())
+            } else {
+                Err(io::Error::other("Unexpected watch host response"))
+            }
+        }
+
+        pub(super) fn read_retired_body(&mut self, deadline: Instant) -> io::Result<i32> {
+            let mut result = [0; 2];
+            read_deadline(&self.replies, &mut result, deadline)?;
+            Ok(i32::from(result[0]))
+        }
+
+        pub(super) fn start(&mut self, command: &Command) -> io::Result<()> {
+            let mut packet = Vec::new();
+            packet.push(b'S');
+            let count = u32::try_from(command.get_args().len())
+                .map_err(|_| io::Error::other("Too many watch arguments"))?;
+            packet.extend(count.to_le_bytes());
+            for argument in command.get_args() {
+                use std::os::unix::ffi::OsStrExt;
+                let bytes = argument.as_bytes();
+                let length = u32::try_from(bytes.len())
+                    .map_err(|_| io::Error::other("Watch argument is too long"))?;
+                packet.extend(length.to_le_bytes());
+                packet.extend(bytes);
+            }
+            self.write_all(&packet)
+        }
+    }
+
+    impl PreparedChannel {
+        pub(super) fn finish_spawn(mut self) -> io::Result<Channel> {
+            self.child_request.take();
+            self.child_reply.take();
+            self.channel
+                .take()
+                .ok_or_else(|| io::Error::other("Missing watch channel"))
+        }
+    }
+
+    fn remaining(deadline: Instant) -> io::Result<Duration> {
+        deadline
+            .checked_duration_since(Instant::now())
+            .filter(|duration| !duration.is_zero())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Watch host timed out"))
+    }
+
+    fn wait_fd(fd: std::os::fd::RawFd, read: bool, timeout: Duration) -> io::Result<bool> {
+        let events = if read { libc::POLLIN } else { libc::POLLOUT };
+        let mut descriptor = libc::pollfd {
+            fd,
+            events,
+            revents: 0,
+        };
+        let millis = timeout.as_millis().min(i32::MAX as u128) as i32;
+        let result = unsafe { libc::poll(&mut descriptor, 1, millis) };
+        if result < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(result == 1 && descriptor.revents & (events | libc::POLLHUP | libc::POLLERR) != 0)
+    }
+
+    fn read_deadline(
+        mut stream: &UnixStream,
+        mut bytes: &mut [u8],
+        deadline: Instant,
+    ) -> io::Result<()> {
+        while !bytes.is_empty() {
+            let wait = remaining(deadline)?;
+            if !wait_fd(stream.as_raw_fd(), true, wait)? {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Watch host timed out",
+                ));
+            }
+            let count = stream.read(bytes)?;
+            if count == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "Watch host disconnected",
+                ));
+            }
+            bytes = &mut bytes[count..];
+        }
+        Ok(())
     }
 }
 
@@ -544,6 +936,298 @@ mod platform {
                 return Err(io::Error::last_os_error());
             }
             Ok(info.ActiveProcesses == 0)
+        }
+    }
+
+    use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_PIPE_CONNECTED, HANDLE, WAIT_FAILED, WAIT_OBJECT_0,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
+    use windows_sys::Win32::System::JobObjects::{
+        JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
+    };
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+    use windows_sys::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+        PIPE_TYPE_BYTE, PIPE_WAIT,
+    };
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+    };
+
+    static PIPE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    pub(super) struct Channel {
+        pipe: HANDLE,
+    }
+
+    pub(super) struct PreparedChannel {
+        channel: Option<Channel>,
+    }
+
+    impl Drop for Channel {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.pipe);
+            }
+        }
+    }
+
+    impl Drop for PreparedChannel {
+        fn drop(&mut self) {
+            self.channel.take();
+        }
+    }
+
+    impl Channel {
+        pub(super) fn prepare(command: &mut Command) -> io::Result<PreparedChannel> {
+            let sequence = PIPE_SEQUENCE.fetch_add(1, AtomicOrdering::Relaxed);
+            let name = format!(
+                "\\\\.\\pipe\\malvado-watch-{}-{sequence}",
+                std::process::id()
+            );
+            let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+            let pipe = unsafe {
+                CreateNamedPipeW(
+                    wide.as_ptr(),
+                    PIPE_ACCESS_DUPLEX,
+                    PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                    1,
+                    64 * 1024,
+                    64 * 1024,
+                    0,
+                    std::ptr::null(),
+                )
+            };
+            if pipe.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            command.arg(format!("--watch-host={name}"));
+            Ok(PreparedChannel {
+                channel: Some(Channel { pipe }),
+            })
+        }
+
+        pub(super) fn connect(self) -> io::Result<Self> {
+            let connected = unsafe { ConnectNamedPipe(self.pipe, std::ptr::null_mut()) };
+            if connected == 0 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(ERROR_PIPE_CONNECTED as i32) {
+                    return Err(error);
+                }
+            }
+            Ok(self)
+        }
+
+        pub(super) fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            let mut written = 0;
+            if unsafe {
+                WriteFile(
+                    self.pipe,
+                    bytes.as_ptr() as _,
+                    bytes.len() as u32,
+                    &mut written,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if written as usize != bytes.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "Short watch pipe write",
+                ));
+            }
+            Ok(())
+        }
+
+        pub(super) fn retirement_available(&self) -> io::Result<bool> {
+            let mut available = 0;
+            if unsafe {
+                PeekNamedPipe(
+                    self.pipe,
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null_mut(),
+                    &mut available,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(available != 0)
+        }
+
+        pub(super) fn read_response(&mut self, deadline: Instant) -> io::Result<u8> {
+            let mut byte = [0];
+            self.read_deadline(&mut byte, deadline)?;
+            Ok(byte[0])
+        }
+
+        pub(super) fn read_expected(&mut self, expected: u8, deadline: Instant) -> io::Result<()> {
+            if self.read_response(deadline)? == expected {
+                Ok(())
+            } else {
+                Err(io::Error::other("Unexpected watch host response"))
+            }
+        }
+
+        pub(super) fn read_retired_body(&mut self, deadline: Instant) -> io::Result<i32> {
+            let mut result = [0; 2];
+            self.read_deadline(&mut result, deadline)?;
+            Ok(i32::from(result[0]))
+        }
+
+        fn read_deadline(&mut self, mut bytes: &mut [u8], deadline: Instant) -> io::Result<()> {
+            while !bytes.is_empty() {
+                if !self.retirement_available()? {
+                    let Some(wait) = deadline.checked_duration_since(Instant::now()) else {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "Watch host timed out",
+                        ));
+                    };
+                    if wait.is_zero() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "Watch host timed out",
+                        ));
+                    }
+                    thread::sleep(WAIT_SLICE.min(wait));
+                    continue;
+                }
+                let mut count = 0;
+                if unsafe {
+                    ReadFile(
+                        self.pipe,
+                        bytes.as_mut_ptr() as _,
+                        bytes.len() as u32,
+                        &mut count,
+                        std::ptr::null_mut(),
+                    )
+                } == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                if count == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "Watch host disconnected",
+                    ));
+                }
+                bytes = &mut bytes[count as usize..];
+            }
+            Ok(())
+        }
+
+        pub(super) fn start(&mut self, command: &Command) -> io::Result<()> {
+            let mut packet = Vec::new();
+            packet.push(b'S');
+            let count = u32::try_from(command.get_args().len())
+                .map_err(|_| io::Error::other("Too many watch arguments"))?;
+            packet.extend(count.to_le_bytes());
+            for argument in command.get_args() {
+                let text = argument.to_string_lossy();
+                let bytes = text.as_bytes();
+                let length = u32::try_from(bytes.len())
+                    .map_err(|_| io::Error::other("Watch argument is too long"))?;
+                packet.extend(length.to_le_bytes());
+                packet.extend(bytes);
+            }
+            // A bounded payload is sent only after C, when the host is known to
+            // be waiting for this exact START record.
+            if packet.len() > 16 * 1024 * 1024 {
+                return Err(io::Error::other("Watch argument packet is too large"));
+            }
+            self.write_all(&packet)
+        }
+    }
+
+    impl PreparedChannel {
+        pub(super) fn finish_spawn(mut self) -> io::Result<Channel> {
+            self.channel
+                .take()
+                .ok_or_else(|| io::Error::other("Missing watch channel"))
+        }
+    }
+
+    fn job_process_ids(job: HANDLE) -> io::Result<Vec<usize>> {
+        let mut capacity = 16usize;
+        loop {
+            let mut buffer = vec![
+                0u8;
+                std::mem::size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>()
+                    + capacity * std::mem::size_of::<usize>()
+            ];
+            let list = buffer.as_mut_ptr() as *mut JOBOBJECT_BASIC_PROCESS_ID_LIST;
+            unsafe {
+                (*list).NumberOfAssignedProcesses = capacity as u32;
+                if QueryInformationJobObject(
+                    job,
+                    JobObjectBasicProcessIdList,
+                    list as _,
+                    buffer.len() as u32,
+                    std::ptr::null_mut(),
+                ) == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                let count = (*list).NumberOfProcessIdsInList as usize;
+                if count <= capacity {
+                    let base = std::ptr::addr_of!((*list).ProcessIdList) as *const usize;
+                    return Ok(std::slice::from_raw_parts(base, count).to_vec());
+                }
+                capacity = (*list).NumberOfAssignedProcesses as usize + 8;
+            }
+        }
+    }
+
+    pub(super) fn cleanup_job_except(job: HANDLE, host_pid: u32) -> io::Result<()> {
+        let members = job_process_ids(job)?;
+        if !members.contains(&(host_pid as usize)) {
+            return Err(io::Error::other("Watch host left its Windows Job"));
+        }
+        for pid in members {
+            if pid == host_pid as usize {
+                continue;
+            }
+            unsafe {
+                let process = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid as u32);
+                if process.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                let result = if TerminateProcess(process, 1) == 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    match WaitForSingleObject(process, KILL_TIMEOUT.as_millis() as u32) {
+                        WAIT_OBJECT_0 => Ok(()),
+                        WAIT_FAILED => Err(io::Error::last_os_error()),
+                        _ => Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "Windows game descendant did not exit",
+                        )),
+                    }
+                };
+                CloseHandle(process);
+                result?;
+            }
+        }
+        let deadline = Instant::now() + KILL_TIMEOUT;
+        loop {
+            let remaining = job_process_ids(job)?;
+            if remaining == [host_pid as usize] {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::other(
+                    "Retired Windows Job still has game members",
+                ));
+            }
+            thread::sleep(WAIT_SLICE);
         }
     }
 }

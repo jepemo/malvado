@@ -76,6 +76,11 @@ pub(crate) fn run(
             }
             return Ok(0);
         }
+        if let Some(running) = child.as_mut() {
+            // Retained hosts report natural close, completion and Lua failure
+            // through their private channel while the host itself remains alive.
+            running.take_generation_exit();
+        }
         if let Some(running) = child.as_mut()
             && let Some(status) = running.try_wait().map_err(|error| fail(1, error))?
         {
@@ -123,7 +128,7 @@ pub(crate) fn run(
             Err(error) => {
                 eprintln!(
                     "[watch] Project validation failed: {error}. {}",
-                    validation_state(child.is_some())
+                    validation_state(child.as_ref().is_some_and(|running| !running.is_idle()))
                 );
                 note_snapshot(
                     &mut previous,
@@ -159,7 +164,7 @@ pub(crate) fn run(
             }
             eprintln!(
                 "[watch] Lua syntax check failed. {}",
-                validation_state(child.is_some())
+                validation_state(child.as_ref().is_some_and(|running| !running.is_idle()))
             );
             note_snapshot(
                 &mut previous,
@@ -172,6 +177,7 @@ pub(crate) fn run(
 
         // Build before stopping the current game. If the source changed during
         // validation, keep the old game and debounce the newer snapshot instead.
+        let retain = retained_window(loaded.as_ref(), &options);
         let mut command = match lua_launch_command(
             sdk,
             LaunchOptions {
@@ -184,14 +190,14 @@ pub(crate) fn run(
                 debug: options.debug,
                 log_level: options.log_level,
                 game_args: options.game_args,
-                watch_gate: true,
+                watch_gate: !retain,
             },
         ) {
             Ok(command) => command,
             Err(error) => {
                 eprintln!(
                     "[watch] Cannot prepare game launch: {error}. {}",
-                    validation_state(child.is_some())
+                    validation_state(child.as_ref().is_some_and(|running| !running.is_idle()))
                 );
                 continue;
             }
@@ -214,38 +220,119 @@ pub(crate) fn run(
             }
             return Ok(0);
         }
-        if let Some(mut old) = child.take() {
-            eprintln!("[watch] Restarting game...");
-            if !old.stop() {
-                eprintln!("[watch] Could not confirm game cleanup. No replacement was started.");
-                return Err(1);
+        let mut reused_host = false;
+        if let Some(running) = child.as_mut()
+            && running.is_retained()
+            && retain
+        {
+            eprintln!("[watch] Restarting game in the retained window...");
+            match running.request_retire() {
+                Ok(true) => {
+                    reused_host = true;
+                    // Teardown may take time. Never start the stale command if
+                    // another save arrived while cleanup was in progress.
+                    if note_snapshot(
+                        &mut previous,
+                        snapshot(&root, &policy),
+                        &mut pending,
+                        &mut changed_paths,
+                    ) {
+                        continue;
+                    }
+                    if watch_child::interrupted() {
+                        eprintln!("[watch] Stopping...");
+                        if !running.stop() {
+                            eprintln!("[watch] Could not confirm game cleanup.");
+                            return Err(1);
+                        }
+                        return Ok(0);
+                    }
+                    if let Err(error) = running.start_generation(&command) {
+                        eprintln!(
+                            "[watch] Cannot start retained generation ({error}); using a full process restart."
+                        );
+                        if !running.stop() {
+                            eprintln!(
+                                "[watch] Could not confirm game cleanup. No replacement was started."
+                            );
+                            return Err(1);
+                        }
+                        child = None;
+                        reused_host = false;
+                    }
+                }
+                Ok(false) => {
+                    eprintln!(
+                        "[watch] Retained-window retirement timed out or failed; using a full process restart."
+                    );
+                    if !running.stop() {
+                        eprintln!(
+                            "[watch] Could not confirm game cleanup. No replacement was started."
+                        );
+                        return Err(1);
+                    }
+                    child = None;
+                }
+                Err(error) => {
+                    eprintln!("[watch] Cannot retire retained generation: {error}");
+                    if !running.stop() {
+                        eprintln!(
+                            "[watch] Could not confirm game cleanup. No replacement was started."
+                        );
+                        return Err(1);
+                    }
+                    child = None;
+                }
             }
         }
-        if watch_child::interrupted() {
-            eprintln!("[watch] Stopping...");
-            return Ok(0);
-        }
-        if note_snapshot(
-            &mut previous,
-            snapshot(&root, &policy),
-            &mut pending,
-            &mut changed_paths,
-        ) {
-            continue;
-        }
-        match ManagedChild::spawn(&mut command, true) {
-            Ok(running) => {
-                let kind = if ever_started { "Restarted" } else { "Started" };
-                eprintln!(
-                    "[watch] {kind} game process: {}",
-                    entry.strip_prefix(&root).unwrap_or(&entry).display()
-                );
-                child = Some(running);
-                ever_started = true;
+        if !reused_host {
+            if let Some(mut old) = child.take() {
+                if old.is_retained() {
+                    eprintln!(
+                        "[watch] Window mode is incompatible with retention; using a full process restart."
+                    );
+                }
+                eprintln!("[watch] Restarting game...");
+                if !old.stop() {
+                    eprintln!(
+                        "[watch] Could not confirm game cleanup. No replacement was started."
+                    );
+                    return Err(1);
+                }
             }
-            Err(error) => {
-                eprintln!("[watch] Cannot spawn game process: {error}. Waiting for changes...")
+            if watch_child::interrupted() {
+                eprintln!("[watch] Stopping...");
+                return Ok(0);
             }
+            if note_snapshot(
+                &mut previous,
+                snapshot(&root, &policy),
+                &mut pending,
+                &mut changed_paths,
+            ) {
+                continue;
+            }
+            let spawned = if retain {
+                ManagedChild::spawn_retained(&mut command)
+            } else {
+                ManagedChild::spawn(&mut command, true)
+            };
+            match spawned {
+                Ok(running) => {
+                    child = Some(running);
+                }
+                Err(error) => {
+                    eprintln!("[watch] Cannot spawn game process: {error}. Waiting for changes...")
+                }
+            }
+        }
+        if child.is_some() {
+            let kind = if ever_started { "Restarted" } else { "Started" };
+            eprintln!(
+                "[watch] {kind} game process: {}",
+                entry.strip_prefix(&root).unwrap_or(&entry).display()
+            );
+            ever_started = true;
         }
         // Edits during stop/start remain visible to the next polling pass.
         note_snapshot(
@@ -255,6 +342,30 @@ pub(crate) fn run(
             &mut changed_paths,
         );
     }
+}
+
+fn retained_window(loaded: Option<&manifest::Loaded>, options: &RunOptions<'_>) -> bool {
+    if options.headless || !sdk::DESKTOP_GLFW {
+        return false;
+    }
+    let mode = options.window_mode.or_else(|| {
+        loaded
+            .and_then(|loaded| loaded.manifest.window.as_ref())
+            .and_then(|window| window.mode.as_deref())
+            .and_then(|mode| match mode {
+                "windowed" => Some(crate::WindowMode::Windowed),
+                "borderless" => Some(crate::WindowMode::Borderless),
+                "fullscreen" => Some(crate::WindowMode::Fullscreen),
+                _ => None,
+            })
+    });
+    // The retained host applies title, authored size, resizability and virtual
+    // resolution in place. Other native window modes use the existing full
+    // process restart instead of risking a second execution of game Lua.
+    !matches!(
+        mode,
+        Some(crate::WindowMode::Borderless | crate::WindowMode::Fullscreen)
+    )
 }
 
 fn validation_state(has_game: bool) -> &'static str {

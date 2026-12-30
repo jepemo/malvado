@@ -3,25 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  e01-windows-job-probe:
-    runs-on: windows-2022
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: cmake -S . -B build-probe -DMALVADO_BUILD_RAYLIB=OFF -DMALVADO_BUILD_CLI=OFF -DMALVADO_BUILD_ASSETS=OFF
-      - run: cmake --build build-probe --config Debug --target malvado-run --parallel
-      - run: python tests/e01_job_probe.py build-probe/Debug/malvado-run.exe
-  e01-linux-group-probe:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: sudo apt-get -o Acquire::http::Timeout=15 -o Acquire::Retries=1 install -y liblua5.4-dev
-      - working-directory: tests/e01_unix_probe
-        run: |
-          cc -std=c17 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -I/usr/include/lua5.4 unix_host.c -llua5.4 -o unix_host
-          python3 -c 'import subprocess, sys; sys.exit(subprocess.run([sys.executable, "verify_unix.py"], start_new_session=True).returncode)'
-  e01-windows-graphical-baseline:
+  e01-windows-production-check:
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -38,6 +20,8 @@ jobs:
           $out = "$env:RUNNER_TEMP/mesa3d"
           7z x -y "-o$out" $archive 'x64/*.dll'
           Copy-Item "$out/x64/*.dll" sdk-graphical/libexec/malvado
-      - run: python tests/e01_windows_graphical_baseline.py sdk-graphical/bin/malvado.exe
+      - run: ctest --test-dir build-graphical -C Debug -R '^(cli_unit|cli_installed)$' --no-tests=error --output-on-failure
+      - name: Run installed graphical watcher lifecycle checks
+        run: python tests/e01_windows_production_check.py sdk-graphical/bin/malvado.exe
         env:
           GALLIUM_DRIVER: llvmpipe

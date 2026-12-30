@@ -1567,6 +1567,333 @@ end }
         raise RuntimeError(f"Relocated export did not use authored fullscreen mode: {stdout}{stderr}")
 
 
+def check_graphical_watch_retained(cli, work, env):
+    """Exercise retained-window generations through the installed CLI."""
+    project = work / "retained graphical watch"
+    project.mkdir()
+    entry = project / "main.lua"
+    manifest = project / "malvado.toml"
+    events = work / "retained graphical events"
+    output = work / "retained graphical watch.log"
+    watch_env = dict(env, RETAINED_EVENTS=str(events))
+
+    def settings(width=420, mode="windowed"):
+        write(manifest, f'''schema_version = 1
+[project]
+language = "lua"
+[window]
+width = {width}
+height = 240
+title = "Retained watch"
+mode = "{mode}"
+resizable = true
+''')
+
+    def source(label, behavior="loop", resize=False):
+        if behavior == "loop":
+            body = '''local game = mv.process(function()
+    while true do
+        mv.draw_rect {x = 20, y = 20, width = 60, height = 60, color = BLUE}
+        mv.frame()
+    end
+end)
+game()'''
+        elif behavior == "blocked":
+            body = "while true do end"
+        else:
+            body = ""
+        placement = ""
+        if resize:
+            if os.name == "nt":
+                # Windows native bounds include decorations. This still models
+                # a user-adjusted window without assuming client/outer equality.
+                placement = "mv.set_window_size(560, 340)\nmv.set_window_position(100, 130)"
+            else:
+                placement = "mv.set_window_size(600, 360)\nmv.set_window_position(100, 150)"
+        descendant = ""
+        if behavior == "loop" and os.name == "posix":
+            descendant = 'os.execute("sleep 120 &")'
+        elif behavior == "loop" and os.name == "nt":
+            descendant = 'os.execute("start /b cmd /c ping -n 120 127.0.0.1 >NUL")'
+        resources = ""
+        if label == "initial":
+            resources = '''assert(mv.load_image("red.png"))
+assert(mv.load_sound("silence.wav"))'''
+        elif label == "second":
+            resources = '''local resources = mv.debug.stats().resources
+assert(resources.window.textures == 0)
+assert(resources.audio == nil)'''
+        return f'''local mv = require("malvado")
+assert(_G.retained_previous_generation == nil)
+_G.retained_previous_generation = "{label}"
+{descendant}
+mv.start(function()
+    {resources}
+    {placement}
+    local event = assert(io.open(os.getenv("RETAINED_EVENTS"), "a"))
+    event:write("{label}\\n")
+    event:close()
+    {body}
+end)
+'''
+
+    settings()
+    fixtures = Path(__file__).resolve().parent / "fixtures"
+    shutil.copyfile(fixtures / "red.png", project / "red.png")
+    shutil.copyfile(fixtures / "silence.wav", project / "silence.wav")
+    write(entry, source("initial", resize=True))
+    with output.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            [cli, "run", "--watch", str(project)], cwd=work, env=watch_env,
+            stdout=log, stderr=subprocess.STDOUT,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
+        )
+
+    swift_probe = None
+    if sys.platform == "darwin":
+        compiler = shutil.which("swiftc")
+        if compiler:
+            swift_probe = work / "watch-window-probe"
+            subprocess.run(
+                [compiler, str(Path(__file__).parent / "fixtures" / "watch_window_probe.swift"),
+                 "-o", str(swift_probe)],
+                check=True, timeout=60, capture_output=True,
+            )
+
+    def windows_processes():
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.windll.kernel32
+        snapshot = kernel.CreateToolhelp32Snapshot(0x00000002, 0)
+        if snapshot == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError()
+
+        class ProcessEntry(ctypes.Structure):
+            _fields_ = [
+                ("size", wintypes.DWORD), ("usage", wintypes.DWORD),
+                ("pid", wintypes.DWORD), ("heap", ctypes.c_size_t),
+                ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                ("parent", wintypes.DWORD), ("priority", wintypes.LONG),
+                ("flags", wintypes.DWORD), ("path", wintypes.CHAR * 260),
+            ]
+
+        try:
+            item = ProcessEntry()
+            item.size = ctypes.sizeof(item)
+            ok = kernel.Process32First(snapshot, ctypes.byref(item))
+            rows = []
+            while ok:
+                rows.append((item.pid, item.parent))
+                ok = kernel.Process32Next(snapshot, ctypes.byref(item))
+            return rows
+        finally:
+            kernel.CloseHandle(snapshot)
+
+    def process_rows():
+        if os.name == "nt":
+            return windows_processes()
+        rows = subprocess.check_output(["ps", "-axo", "pid=,ppid="], text=True).splitlines()
+        return [tuple(map(int, row.split())) for row in rows]
+
+    def descendants(pid):
+        rows = process_rows()
+        result = set()
+        pending = [pid]
+        while pending:
+            parent = pending.pop()
+            for child, parent_id in rows:
+                if parent_id == parent:
+                    result.add(child)
+                    pending.append(child)
+        return result
+
+    def host_pid():
+        children = [child for child, parent in process_rows() if parent == process.pid]
+        if len(children) != 1:
+            raise RuntimeError(f"Expected one retained host, found {children}: {read_log()}")
+        return children[0]
+
+    def native_window(pid):
+        if sys.platform == "darwin" and swift_probe:
+            rows = subprocess.check_output([swift_probe, str(pid)], text=True).splitlines()
+            if len(rows) != 1:
+                raise RuntimeError(f"Expected one retained macOS window: {rows}")
+            values = rows[0].split()
+            return int(values[0]), tuple(map(float, values[1:]))
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            user = ctypes.windll.user32
+            found = []
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def visit(window, _):
+                owner = wintypes.DWORD()
+                user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+                if owner.value == pid and user.IsWindowVisible(window):
+                    rect = wintypes.RECT()
+                    if user.GetWindowRect(window, ctypes.byref(rect)):
+                        found.append((window, (rect.left, rect.top, rect.right, rect.bottom)))
+                return True
+
+            user.EnumWindows(visit, 0)
+            if len(found) != 1:
+                raise RuntimeError(f"Expected one retained Windows window: {found}")
+            return found[0]
+        if os.name == "posix" and shutil.which("xdotool") and shutil.which("xwininfo"):
+            rows = subprocess.check_output(
+                ["xdotool", "search", "--onlyvisible", "--pid", str(pid)], text=True,
+            ).splitlines()
+            if len(rows) == 1:
+                details = subprocess.check_output(["xwininfo", "-id", rows[0]], text=True)
+                geometry = []
+                for line in details.splitlines():
+                    for label in ("Absolute upper-left X:", "Absolute upper-left Y:", "Width:", "Height:"):
+                        if label in line:
+                            geometry.append(float(line.split()[-1]))
+                return int(rows[0]), tuple(geometry)
+        # Native identity is unavailable only on a graphical host without the
+        # platform probe tools. PID and all behavioral checks still run.
+        return None
+
+    def read_log():
+        return output.read_text(encoding="utf-8", errors="replace") if output.exists() else ""
+
+    def wait_text(path, text, timeout=15):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if path.exists() and text in path.read_text(encoding="utf-8", errors="replace"):
+                return
+            if process.poll() is not None:
+                raise RuntimeError(f"Retained watch exited before {text!r}: {read_log()}")
+            time.sleep(0.04)
+        raise RuntimeError(f"Timed out waiting for {text!r}: {read_log()}")
+
+    def save(text):
+        temporary = entry.with_suffix(".tmp")
+        write(temporary, text)
+        os.replace(temporary, entry)
+
+    def same_window(before, after):
+        if before is not None and after is not None and before[0] != after[0]:
+            raise RuntimeError(f"Compatible edit replaced the native window: {before} -> {after}")
+
+    final_descendants = set()
+    try:
+        wait_text(events, "initial\n")
+        first_pid = host_pid()
+        first_window = native_window(first_pid)
+        first_descendants = descendants(first_pid)
+        save(source("second"))
+        wait_text(events, "second\n")
+        second_pid = host_pid()
+        second_window = native_window(second_pid)
+        if second_pid != first_pid:
+            raise RuntimeError("Compatible edit replaced the retained host")
+        same_window(first_window, second_window)
+        if first_window is not None and second_window is not None and first_window[1] != second_window[1]:
+            raise RuntimeError(f"Unchanged authored size lost user geometry: {first_window} -> {second_window}")
+        live_pids = {pid for pid, _ in process_rows()}
+        survivors = (first_descendants - descendants(second_pid)) & live_pids
+        if survivors:
+            raise RuntimeError(f"Old-generation descendants survived retention: {survivors}")
+
+        settings(480)
+        save(source("resized"))
+        wait_text(events, "resized\n")
+        third_window = native_window(host_pid())
+        same_window(second_window, third_window)
+        if third_window is not None and second_window is not None and third_window[1] == second_window[1]:
+            raise RuntimeError("Changed authored dimensions did not resize the retained window")
+
+        save('error("retained post-teardown failure")')
+        wait_text(output, "retained post-teardown failure")
+        failed_window = native_window(host_pid())
+        same_window(third_window, failed_window)
+        save(source("recovered"))
+        wait_text(events, "recovered\n")
+        recovered_pid = host_pid()
+        if recovered_pid != first_pid:
+            raise RuntimeError("Post-teardown Lua failure replaced the retained host")
+        same_window(failed_window, native_window(recovered_pid))
+
+        save(source("blocked", behavior="blocked"))
+        wait_text(events, "blocked\n")
+        blocked_pid = host_pid()
+        save(source("after-blocked"))
+        wait_text(events, "after-blocked\n", timeout=20)
+        replacement_pid = host_pid()
+        if replacement_pid == blocked_pid:
+            raise RuntimeError("Blocked generation did not use a full host restart")
+        if "Retained-window retirement timed out or failed" not in read_log():
+            raise RuntimeError("Blocked fallback was not reported")
+
+        save(source("natural", behavior="natural"))
+        wait_text(events, "natural\n")
+        wait_text(output, "Game generation exited normally")
+        if host_pid() != replacement_pid:
+            raise RuntimeError("Natural completion killed the idle retained host")
+        save(source("after-natural"))
+        wait_text(events, "after-natural\n")
+        if host_pid() != replacement_pid:
+            raise RuntimeError("Natural completion did not reuse the idle host")
+
+        settings(480, "fullscreen")
+        save(source("full-mode"))
+        wait_text(events, "full-mode\n")
+        full_mode_pid = host_pid()
+        if full_mode_pid == replacement_pid:
+            raise RuntimeError("Incompatible window mode retained the old host")
+        if events.read_text(encoding="utf-8").count("full-mode\n") != 1:
+            raise RuntimeError("Full-restart fallback executed the Lua generation twice")
+        if "Window mode is incompatible with retention" not in read_log():
+            raise RuntimeError("Incompatible full restart was not reported")
+        settings()
+        save(source("windowed-again"))
+        wait_text(events, "windowed-again\n")
+        windowed_pid = host_pid()
+        if windowed_pid == full_mode_pid:
+            raise RuntimeError("Returning to windowed mode did not create a retained host")
+
+        # A crashed host cannot acknowledge teardown. The existing watcher must
+        # reap it, remain alive and accept a later edit with a fresh host.
+        if os.name == "nt":
+            import ctypes
+
+            kernel = ctypes.windll.kernel32
+            handle = kernel.OpenProcess(1, False, windowed_pid)
+            if not handle:
+                raise ctypes.WinError()
+            try:
+                if not kernel.TerminateProcess(handle, 1):
+                    raise ctypes.WinError()
+            finally:
+                kernel.CloseHandle(handle)
+        else:
+            os.kill(windowed_pid, signal.SIGKILL)
+        wait_text(output, "Game process exited with an error")
+        save(source("after-crash"))
+        wait_text(events, "after-crash\n")
+        if host_pid() == windowed_pid:
+            raise RuntimeError("Crashed host was reused")
+        final_descendants = descendants(host_pid())
+    finally:
+        if process.poll() is None:
+            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        if process.returncode != 0:
+            raise RuntimeError(f"Retained graphical watch did not stop cleanly: {read_log()}")
+        live_pids = {pid for pid, _ in process_rows()}
+        if final_descendants & live_pids:
+            raise RuntimeError("A retained game descendant survived watcher interruption")
+
+
 def check_native_projects(args, sdk, cli, work, env):
     project = work / "Managed C"
     run(cli, "new", "--lang", "c", project, cwd=work, env=env)
@@ -1914,6 +2241,7 @@ mv.start(function() game() end)
                          env=dict(env, MALVADO_LOG_LEVEL="error"))
             if "AUDIO:" not in output.stderr:
                 raise RuntimeError(f"The null-audio test did not log audio startup:\n{output.stderr}")
+        check_graphical_watch_retained(cli, work, env)
         if sys.platform == "darwin":
             check_graphical_cli_modes(cli, work, env)
 
