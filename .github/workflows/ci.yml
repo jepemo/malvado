@@ -11,3 +11,13 @@ jobs:
       - run: cmake -S . -B build-probe -DMALVADO_BUILD_RAYLIB=OFF -DMALVADO_BUILD_CLI=OFF -DMALVADO_BUILD_ASSETS=OFF
       - run: cmake --build build-probe --config Debug --target malvado-run --parallel
       - run: python tests/e01_job_probe.py build-probe/Debug/malvado-run.exe
+  e01-linux-group-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get -o Acquire::http::Timeout=15 -o Acquire::Retries=1 install -y liblua5.4-dev
+      - working-directory: tests/e01_unix_probe
+        run: |
+          cc -std=c17 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -I/usr/include/lua5.4 unix_host.c -llua5.4 -o unix_host
+          python3 -c 'import subprocess, sys; sys.exit(subprocess.run([sys.executable, "verify_unix.py"], start_new_session=True).returncode)'
