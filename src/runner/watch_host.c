@@ -31,14 +31,16 @@
 #endif
 
 /* The supervisor and host exchange bounded records, never stdio or signals.
- * R: request/acknowledge retirement; C: teardown and containment are complete;
- * S: start these exact fresh arguments after the supervisor checks its snapshot. */
+ * H/A: connected/authorized after containment; R: request/acknowledge retirement;
+ * C: teardown and containment are complete; S/B: ready with fresh arguments;
+ * G: execute that ready generation. No Lua runs before A or G. */
 #define WATCH_ARG_LIMIT 1024u
 #define WATCH_ARGS_BYTES (16u * 1024u * 1024u)
 #define WATCH_START_TIMEOUT_MS 5000u
 
 static int reload_requested;
 static int transport_failed;
+static int retained_before_close;
 
 void malvado_watch_window_retain(void);
 void malvado_watch_window_finish(int retain);
@@ -232,6 +234,13 @@ watch_new_generation(void)
 #endif
 
 static int
+watch_expect(unsigned char expected)
+{
+    unsigned char actual;
+    return watch_read_exact(&actual, 1) && actual == expected;
+}
+
+static int
 watch_frame(void *user)
 {
     (void)user;
@@ -296,6 +305,15 @@ watch_free_arguments(char **arguments, int argc)
     free(arguments);
 }
 
+static void
+watch_generation_close(int failed, void *user)
+{
+    (void)user;
+    /* Select retention before the Lua runtime closes its session window. */
+    if (failed && (retained_before_close || reload_requested))
+        malvado_watch_window_retain();
+}
+
 static int
 watch_retire(int result, int retain)
 {
@@ -312,6 +330,12 @@ malvado_watch_host_run(int argc, char **argv, int host_argument)
         fprintf(stderr, "malvado: cannot open private watch transport\n");
         return 1;
     }
+    /* The supervisor assigns containment before authorizing any game code. */
+    if (!watch_write("H", 1) || !watch_expect('A')) {
+        fprintf(stderr, "malvado: watch startup authorization failed\n");
+        watch_close();
+        return 1;
+    }
     memmove(&argv[host_argument], &argv[host_argument + 1],
             (size_t)(argc - host_argument) * sizeof(*argv));
     --argc;
@@ -322,8 +346,11 @@ malvado_watch_host_run(int argc, char **argv, int host_argument)
     int owned_argc = 0;
     for (;;) {
         reload_requested = 0;
+        retained_before_close = retained;
         malvado_watch_set_frame_hook(watch_frame, NULL);
+        malvado_watch_set_close_hook(watch_generation_close, NULL);
         int result = malvado_run(argc, argv);
+        malvado_watch_set_close_hook(NULL, NULL);
         malvado_watch_set_frame_hook(NULL, NULL);
         /* A failed replacement keeps the retained window responsive and neutral.
          * Natural close/completion and supervisor loss close it permanently. */
@@ -359,11 +386,12 @@ malvado_watch_host_run(int argc, char **argv, int host_argument)
         argv = next;
         owned_arguments = next;
         owned_argc = argc;
-        if (!watch_new_generation() || !watch_write("B", 1)) {
+        if (!watch_new_generation() || !watch_write("B", 1) || !watch_expect('G')) {
             status = 1;
             break;
         }
     }
+    malvado_watch_set_close_hook(NULL, NULL);
     malvado_watch_set_frame_hook(NULL, NULL);
     malvado_watch_window_finish(0);
     watch_free_arguments(owned_arguments, owned_argc);

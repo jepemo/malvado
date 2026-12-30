@@ -53,6 +53,8 @@ int malvado_lua_debug_override(uint32_t mask, uint32_t enabled);
  * generation after the completed render, including while it is paused. */
 typedef int (*MalvadoWatchFrameHook)(void *user);
 void malvado_watch_set_frame_hook(MalvadoWatchFrameHook hook, void *user);
+typedef void (*MalvadoWatchCloseHook)(int failed, void *user);
+void malvado_watch_set_close_hook(MalvadoWatchCloseHook hook, void *user);
 
 int malvado_run(int argc, char **argv);
 

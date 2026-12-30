@@ -139,6 +139,23 @@ impl ManagedChild {
                     "Startup gate failed ({error}) and child cleanup could not be confirmed"
                 )));
             }
+        } else if retained {
+            // The host sends H before parsing its launch arguments. A is sent
+            // only after Job/group assignment and transport establishment.
+            let authorization = (|| {
+                let host = managed.host.as_mut().unwrap();
+                let deadline = Instant::now() + RETIRE_TIMEOUT;
+                host.channel.read_expected(b'H', deadline)?;
+                host.channel.write_all(b"A")
+            })();
+            if let Err(error) = authorization {
+                if managed.stop() {
+                    return Err(error);
+                }
+                return Err(io::Error::other(format!(
+                    "Retained startup authorization failed ({error}) and child cleanup could not be confirmed"
+                )));
+            }
         }
         Ok(managed)
     }
@@ -199,11 +216,12 @@ impl ManagedChild {
             ));
         }
         host.channel.start(command)?;
-        // B confirms that Unix has left the supervisor's shelter group before
-        // the supervisor resumes group signaling. Keep the sheltered state on
-        // timeout so fallback termination targets only the host.
+        // B is only readiness: Unix has left the shelter and arguments are
+        // loaded. G separately authorizes execution. Any error after START is
+        // consumed by the caller without replaying this revision.
         host.channel
             .read_expected(b'B', Instant::now() + RETIRE_TIMEOUT)?;
+        host.channel.write_all(b"G")?;
         host.sheltered = false;
         Ok(())
     }
@@ -354,16 +372,34 @@ impl ManagedChild {
         if self.host.as_ref().is_some_and(|host| !host.sheltered)
             && self.host.as_ref().unwrap().channel.retirement_available()?
         {
-            let code = self.read_retirement(Instant::now() + RETIRE_TIMEOUT)?;
-            eprintln!(
-                "[watch] Game generation exited {}. Waiting for changes...",
-                if code == 0 {
-                    "normally"
-                } else {
-                    "with an error"
+            match self.read_retirement(Instant::now() + RETIRE_TIMEOUT) {
+                Ok(code) => {
+                    eprintln!(
+                        "[watch] Game generation exited {}. Waiting for changes...",
+                        if code == 0 {
+                            "normally"
+                        } else {
+                            "with an error"
+                        }
+                    );
+                    self.generation_exit = Some(code);
                 }
-            );
-            self.generation_exit = Some(code);
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                    // The host can die between the liveness check and the IPC
+                    // read. Recover through the ordinary reaping path instead
+                    // of terminating the watcher on a transport EOF.
+                    let exited = wait_until(KILL_TIMEOUT, || {
+                        platform::exited_without_reap(&mut self.child)
+                    })?;
+                    if !exited || !self.stop() {
+                        return Err(io::Error::other(
+                            "Watch host disconnected without confirming process cleanup",
+                        ));
+                    }
+                    return self.child.try_wait();
+                }
+                Err(error) => return Err(error),
+            }
         }
         Ok(None)
     }
@@ -438,6 +474,17 @@ impl ManagedChild {
                 ) {
                     signal_ok = false;
                     eprintln!("[watch] SIGKILL failed: {error}");
+                }
+            }
+            match platform::confirm_generation_empty(&self.child) {
+                Ok(true) => {}
+                Ok(false) => {
+                    eprintln!("[watch] Live members remain in the retired process group");
+                    signal_ok = false;
+                }
+                Err(error) => {
+                    eprintln!("[watch] Cannot confirm process group cleanup: {error}");
+                    signal_ok = false;
                 }
             }
             signal_ok
@@ -571,6 +618,81 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn fake_host(mode: &str) -> Command {
+        let script = format!(
+            r#"import os, sys, time
+request, reply = map(int, sys.argv[1].split('=', 1)[1].split(','))
+os.write(reply, b'H')
+assert os.read(request, 1) == b'A'
+assert os.read(request, 1) == b'R'
+os.write(reply, b'R')
+os.setpgid(0, os.getpgid(os.getppid()))
+os.write(reply, b'C' + bytes([0, 1]))
+mode = {mode:?}
+if mode == 'stall':
+    os.read(request, 1)
+    time.sleep(30)
+else:
+    header = os.read(request, 5)
+    assert header[0:1] == b'S'
+    count = int.from_bytes(header[1:5], 'little')
+    for _ in range(count):
+        size = int.from_bytes(os.read(request, 4), 'little')
+        remaining = size
+        while remaining:
+            remaining -= len(os.read(request, remaining))
+    time.sleep(3)
+    os.write(reply, b'B')
+    time.sleep(30)
+"#,
+        );
+        let mut command = Command::new("python3");
+        command.args(["-c", &script]);
+        command
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn retained_host_death_before_connect_is_bounded_and_cleaned() {
+        let _lock = INTERRUPT_TEST_LOCK.lock().unwrap();
+        INTERRUPTED.store(false, Ordering::SeqCst);
+        let mut command = Command::new("python3");
+        command.args(["-c", "import os; os._exit(1)"]);
+        let started = Instant::now();
+        assert!(ManagedChild::spawn_retained(&mut command).is_err());
+        assert!(started.elapsed() < RETIRE_TIMEOUT + Duration::from_secs(1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stalled_start_write_is_bounded_and_cleaned() {
+        let _lock = INTERRUPT_TEST_LOCK.lock().unwrap();
+        INTERRUPTED.store(false, Ordering::SeqCst);
+        let mut command = fake_host("stall");
+        let mut child = ManagedChild::spawn_retained(&mut command).unwrap();
+        assert!(child.request_retire().unwrap());
+        let mut start = Command::new("unused");
+        start.arg("x".repeat(8 * 1024 * 1024));
+        let started = Instant::now();
+        assert!(child.start_generation(&start).is_err());
+        assert!(started.elapsed() < RETIRE_TIMEOUT + Duration::from_secs(1));
+        assert!(child.stop());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn late_ready_is_not_authorized_or_replayed() {
+        let _lock = INTERRUPT_TEST_LOCK.lock().unwrap();
+        INTERRUPTED.store(false, Ordering::SeqCst);
+        let mut command = fake_host("late");
+        let mut child = ManagedChild::spawn_retained(&mut command).unwrap();
+        assert!(child.request_retire().unwrap());
+        let start = Command::new("unused");
+        assert!(child.start_generation(&start).is_err());
+        assert!(child.stop());
+    }
+
+    #[cfg(unix)]
     #[test]
     fn exited_game_leader_is_cleaned_up_before_reaping() {
         let mut command = Command::new("true");
@@ -589,6 +711,8 @@ mod tests {
 #[cfg(unix)]
 mod platform {
     use super::*;
+    #[cfg(target_os = "linux")]
+    use std::fs;
     use std::os::unix::process::CommandExt;
 
     pub(super) fn configure(command: &mut Command) {
@@ -694,14 +818,71 @@ mod platform {
             thread::sleep(WAIT_SLICE);
         }
         kill(child)?;
+        if confirm_generation_empty(child)? {
+            Ok(())
+        } else {
+            Err(io::Error::other("Retired Unix process group is not empty"))
+        }
+    }
+
+    pub(super) fn confirm_generation_empty(child: &Child) -> io::Result<bool> {
         let deadline = Instant::now() + KILL_TIMEOUT;
-        while group_exists(child)? {
+        while group_has_live_members(child)? {
             if Instant::now() >= deadline {
-                return Err(io::Error::other("Retired Unix process group is not empty"));
+                return Ok(false);
             }
             thread::sleep(WAIT_SLICE);
         }
-        Ok(())
+        Ok(true)
+    }
+
+    fn group_has_live_members(child: &Child) -> io::Result<bool> {
+        let pgid = child.id();
+        #[cfg(target_os = "linux")]
+        {
+            for entry in fs::read_dir("/proc")? {
+                let entry = entry?;
+                let name = entry.file_name();
+                if !name.as_encoded_bytes().iter().all(u8::is_ascii_digit) {
+                    continue;
+                }
+                let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
+                    continue; // The process exited during enumeration.
+                };
+                let Some(end) = stat.rfind(')') else { continue };
+                let mut fields = stat[end + 1..].split_whitespace();
+                let Some(state) = fields.next() else { continue };
+                let _ppid = fields.next();
+                let Some(group) = fields.next() else { continue };
+                if group == pgid.to_string() && state != "Z" && state != "X" {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let output = Command::new("/bin/ps")
+                .args(["-axo", "pgid=,stat="])
+                .output()?;
+            if !output.status.success() {
+                return Err(io::Error::other("Cannot inspect Unix process group"));
+            }
+            let text = String::from_utf8_lossy(&output.stdout);
+            for line in text.lines() {
+                let mut fields = line.split_whitespace();
+                let Some(group) = fields.next() else { continue };
+                let Some(state) = fields.next() else { continue };
+                if group == pgid.to_string() && !state.starts_with('Z') {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            group_exists(child)
+        }
     }
 
     fn group_exists(child: &Child) -> io::Result<bool> {
@@ -738,6 +919,7 @@ mod platform {
     impl Channel {
         pub(super) fn prepare(command: &mut Command) -> io::Result<PreparedChannel> {
             let (request_supervisor, request_host) = UnixStream::pair()?;
+            request_supervisor.set_nonblocking(true)?;
             let (reply_supervisor, reply_host) = UnixStream::pair()?;
             let request_fd = request_host.into_raw_fd();
             let reply_fd = reply_host.into_raw_fd();
@@ -767,7 +949,7 @@ mod platform {
         }
 
         pub(super) fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
-            self.requests.write_all(bytes)
+            write_deadline(&self.requests, bytes, Instant::now() + RETIRE_TIMEOUT)
         }
 
         pub(super) fn retirement_available(&self) -> io::Result<bool> {
@@ -808,6 +990,9 @@ mod platform {
                 packet.extend(length.to_le_bytes());
                 packet.extend(bytes);
             }
+            if packet.len() > 16 * 1024 * 1024 {
+                return Err(io::Error::other("Watch argument packet is too large"));
+            }
             self.write_all(&packet)
         }
     }
@@ -842,6 +1027,41 @@ mod platform {
             return Err(io::Error::last_os_error());
         }
         Ok(result == 1 && descriptor.revents & (events | libc::POLLHUP | libc::POLLERR) != 0)
+    }
+
+    fn write_deadline(
+        mut stream: &UnixStream,
+        mut bytes: &[u8],
+        deadline: Instant,
+    ) -> io::Result<()> {
+        while !bytes.is_empty() {
+            if interrupted() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Watch startup interrupted",
+                ));
+            }
+            let wait = remaining(deadline)?;
+            if !wait_fd(stream.as_raw_fd(), false, wait)? {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Watch host write timed out",
+                ));
+            }
+            match stream.write(bytes) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "Watch host disconnected",
+                    ));
+                }
+                Ok(count) => bytes = &bytes[count..],
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     fn read_deadline(
@@ -941,26 +1161,30 @@ mod platform {
 
     use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_PIPE_CONNECTED, HANDLE, WAIT_FAILED, WAIT_OBJECT_0,
+        CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, WAIT_FAILED, WAIT_OBJECT_0,
     };
-    use windows_sys::Win32::Storage::FileSystem::{PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    };
+    use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResultEx, OVERLAPPED};
     use windows_sys::Win32::System::JobObjects::{
-        JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
+        IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
     };
     use windows_sys::Win32::System::Pipes::PeekNamedPipe;
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
         PIPE_TYPE_BYTE, PIPE_WAIT,
     };
-    use windows_sys::Win32::System::Threading::WaitForSingleObject;
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+        CreateEventW, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ResetEvent,
+        TerminateProcess, WaitForSingleObject,
     };
 
     static PIPE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     pub(super) struct Channel {
         pipe: HANDLE,
+        event: HANDLE,
     }
 
     pub(super) struct PreparedChannel {
@@ -971,6 +1195,7 @@ mod platform {
         fn drop(&mut self) {
             unsafe {
                 CloseHandle(self.pipe);
+                CloseHandle(self.event);
             }
         }
     }
@@ -992,7 +1217,7 @@ mod platform {
             let pipe = unsafe {
                 CreateNamedPipeW(
                     wide.as_ptr(),
-                    PIPE_ACCESS_DUPLEX,
+                    PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
                     PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                     1,
                     64 * 1024,
@@ -1004,44 +1229,74 @@ mod platform {
             if pipe.is_null() {
                 return Err(io::Error::last_os_error());
             }
+            let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+            if event.is_null() {
+                let error = io::Error::last_os_error();
+                unsafe { CloseHandle(pipe) };
+                return Err(error);
+            }
             command.arg(format!("--watch-host={name}"));
             Ok(PreparedChannel {
-                channel: Some(Channel { pipe }),
+                channel: Some(Channel { pipe, event }),
             })
         }
 
         pub(super) fn connect(self) -> io::Result<Self> {
-            let connected = unsafe { ConnectNamedPipe(self.pipe, std::ptr::null_mut()) };
-            if connected == 0 {
-                let error = io::Error::last_os_error();
-                if error.raw_os_error() != Some(ERROR_PIPE_CONNECTED as i32) {
-                    return Err(error);
-                }
+            let channel = self;
+            let mut overlapped = channel.begin_operation()?;
+            let mut count = 0;
+            let connected = unsafe { ConnectNamedPipe(channel.pipe, &mut overlapped) } != 0;
+            if connected {
+                return Ok(channel);
             }
-            Ok(self)
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32) {
+                return Ok(channel);
+            }
+            if error.raw_os_error() != Some(ERROR_IO_PENDING as i32) {
+                return Err(error);
+            }
+            channel.finish_operation(
+                false,
+                &mut overlapped,
+                &mut count,
+                Instant::now() + RETIRE_TIMEOUT,
+            )?;
+            // The first H record is the host's proof that the connection is
+            // usable. The pending accept itself is bounded and cancellable.
+            Ok(channel)
         }
 
-        pub(super) fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
-            let mut written = 0;
-            if unsafe {
+        pub(super) fn write_all(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+            let deadline = Instant::now() + RETIRE_TIMEOUT;
+            while !bytes.is_empty() {
+                let count = self.write_some(bytes, deadline)?;
+                if count == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "Watch host disconnected",
+                    ));
+                }
+                bytes = &bytes[count..];
+            }
+            Ok(())
+        }
+
+        fn write_some(&self, bytes: &[u8], deadline: Instant) -> io::Result<usize> {
+            let mut overlapped = self.begin_operation()?;
+            let mut count = 0;
+            let length = bytes.len().min(1024 * 1024) as u32;
+            let succeeded = unsafe {
                 WriteFile(
                     self.pipe,
                     bytes.as_ptr() as _,
-                    bytes.len() as u32,
-                    &mut written,
-                    std::ptr::null_mut(),
+                    length,
+                    &mut count,
+                    &mut overlapped,
                 )
-            } == 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            if written as usize != bytes.len() {
-                return Err(io::Error::new(
-                    io::ErrorKind::WriteZero,
-                    "Short watch pipe write",
-                ));
-            }
-            Ok(())
+            } != 0;
+            self.finish_operation(succeeded, &mut overlapped, &mut count, deadline)?;
+            Ok(count as usize)
         }
 
         pub(super) fn retirement_available(&self) -> io::Result<bool> {
@@ -1084,35 +1339,19 @@ mod platform {
 
         fn read_deadline(&mut self, mut bytes: &mut [u8], deadline: Instant) -> io::Result<()> {
             while !bytes.is_empty() {
-                if !self.retirement_available()? {
-                    let Some(wait) = deadline.checked_duration_since(Instant::now()) else {
-                        return Err(io::Error::new(
-                            io::ErrorKind::TimedOut,
-                            "Watch host timed out",
-                        ));
-                    };
-                    if wait.is_zero() {
-                        return Err(io::Error::new(
-                            io::ErrorKind::TimedOut,
-                            "Watch host timed out",
-                        ));
-                    }
-                    thread::sleep(WAIT_SLICE.min(wait));
-                    continue;
-                }
+                let mut overlapped = self.begin_operation()?;
                 let mut count = 0;
-                if unsafe {
+                let length = bytes.len().min(1024 * 1024) as u32;
+                let succeeded = unsafe {
                     ReadFile(
                         self.pipe,
                         bytes.as_mut_ptr() as _,
-                        bytes.len() as u32,
+                        length,
                         &mut count,
-                        std::ptr::null_mut(),
+                        &mut overlapped,
                     )
-                } == 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
+                } != 0;
+                self.finish_operation(succeeded, &mut overlapped, &mut count, deadline)?;
                 if count == 0 {
                     return Err(io::Error::new(
                         io::ErrorKind::UnexpectedEof,
@@ -1122,6 +1361,46 @@ mod platform {
                 bytes = &mut bytes[count as usize..];
             }
             Ok(())
+        }
+
+        fn begin_operation(&self) -> io::Result<OVERLAPPED> {
+            if unsafe { ResetEvent(self.event) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+            overlapped.hEvent = self.event;
+            Ok(overlapped)
+        }
+
+        fn finish_operation(
+            &self,
+            succeeded: bool,
+            overlapped: &mut OVERLAPPED,
+            count: &mut u32,
+            deadline: Instant,
+        ) -> io::Result<()> {
+            if succeeded {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_IO_PENDING as i32) {
+                return Err(error);
+            }
+            let wait = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Watch pipe timed out"))?;
+            let millis = wait.as_millis().min(u32::MAX as u128) as u32;
+            if unsafe { GetOverlappedResultEx(self.pipe, overlapped, count, millis, 0) } != 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            unsafe {
+                CancelIoEx(self.pipe, overlapped);
+                // OVERLAPPED is stack-owned: never return until cancellation
+                // has completed or the original operation has finished.
+                GetOverlappedResultEx(self.pipe, overlapped, count, u32::MAX, 0);
+            }
+            Err(error)
         }
 
         pub(super) fn start(&mut self, command: &Command) -> io::Result<()> {
@@ -1187,46 +1466,68 @@ mod platform {
     }
 
     pub(super) fn cleanup_job_except(job: HANDLE, host_pid: u32) -> io::Result<()> {
-        let members = job_process_ids(job)?;
-        if !members.contains(&(host_pid as usize)) {
-            return Err(io::Error::other("Watch host left its Windows Job"));
-        }
-        for pid in members {
-            if pid == host_pid as usize {
-                continue;
-            }
-            unsafe {
-                let process = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid as u32);
-                if process.is_null() {
-                    return Err(io::Error::last_os_error());
-                }
-                let result = if TerminateProcess(process, 1) == 0 {
-                    Err(io::Error::last_os_error())
-                } else {
-                    match WaitForSingleObject(process, KILL_TIMEOUT.as_millis() as u32) {
-                        WAIT_OBJECT_0 => Ok(()),
-                        WAIT_FAILED => Err(io::Error::last_os_error()),
-                        _ => Err(io::Error::new(
-                            io::ErrorKind::TimedOut,
-                            "Windows game descendant did not exit",
-                        )),
-                    }
-                };
-                CloseHandle(process);
-                result?;
-            }
-        }
         let deadline = Instant::now() + KILL_TIMEOUT;
         loop {
-            let remaining = job_process_ids(job)?;
-            if remaining == [host_pid as usize] {
+            let members = job_process_ids(job)?;
+            if !members.contains(&(host_pid as usize)) {
+                return Err(io::Error::other("Watch host left its Windows Job"));
+            }
+            if members == [host_pid as usize] {
                 return Ok(());
+            }
+            for pid in members {
+                if pid == host_pid as usize {
+                    continue;
+                }
+                unsafe {
+                    let process =
+                        OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid as u32);
+                    if process.is_null() {
+                        return Err(io::Error::last_os_error());
+                    }
+                    let mut member = 0;
+                    // The opened handle, not a stale PID from enumeration, must
+                    // prove membership before termination to avoid PID-reuse kills.
+                    let verified = IsProcessInJob(process, job, &mut member) != 0 && member != 0;
+                    if !verified {
+                        CloseHandle(process);
+                        continue;
+                    }
+                    let result = if TerminateProcess(process, 1) == 0 {
+                        Err(io::Error::last_os_error())
+                    } else {
+                        let wait =
+                            deadline
+                                .checked_duration_since(Instant::now())
+                                .ok_or_else(|| {
+                                    io::Error::new(
+                                        io::ErrorKind::TimedOut,
+                                        "Windows Job cleanup timed out",
+                                    )
+                                })?;
+                        match WaitForSingleObject(
+                            process,
+                            wait.as_millis().min(u32::MAX as u128) as u32,
+                        ) {
+                            WAIT_OBJECT_0 => Ok(()),
+                            WAIT_FAILED => Err(io::Error::last_os_error()),
+                            _ => Err(io::Error::new(
+                                io::ErrorKind::TimedOut,
+                                "Windows game descendant did not exit",
+                            )),
+                        }
+                    };
+                    CloseHandle(process);
+                    result?;
+                }
             }
             if Instant::now() >= deadline {
                 return Err(io::Error::other(
                     "Retired Windows Job still has game members",
                 ));
             }
+            // Re-enumerate after every batch: a retiring member may have created
+            // another Job member while cleanup was in progress.
             thread::sleep(WAIT_SLICE);
         }
     }

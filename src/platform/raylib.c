@@ -839,7 +839,12 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     MvWindowMode mode = options->mode;
     int reuse = watch_resume_window && IsWindowReady();
     watch_resume_window = 0;
-    if (reuse && mode != MV_WINDOW_MODE_WINDOWED) return 0;
+    if (reuse && mode != MV_WINDOW_MODE_WINDOWED) {
+        /* Lua-authored modes are known only after the fresh chunk runs. Reopen
+         * the native window in this same generation; never execute Lua twice. */
+        malvado_watch_window_finish(0);
+        reuse = 0;
+    }
     if (width <= 0 || height <= 0 || !title || (IsWindowReady() && !reuse) ||
         (resizable != 0 && resizable != 1)) return 0;
     if (mode < MV_WINDOW_MODE_WINDOWED || mode > MV_WINDOW_MODE_FULLSCREEN) return 0;

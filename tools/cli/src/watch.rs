@@ -249,7 +249,7 @@ pub(crate) fn run(
                     }
                     if let Err(error) = running.start_generation(&command) {
                         eprintln!(
-                            "[watch] Cannot start retained generation ({error}); using a full process restart."
+                            "[watch] Cannot confirm retained generation start ({error}). The revision will not be replayed; waiting for a new change..."
                         );
                         if !running.stop() {
                             eprintln!(
@@ -258,7 +258,10 @@ pub(crate) fn run(
                             return Err(1);
                         }
                         child = None;
-                        reused_host = false;
+                        // START may have reached the host, and a late B or G
+                        // makes execution ambiguous. Do not spawn this revision
+                        // in a second host during the same debounce pass.
+                        reused_host = true;
                     }
                 }
                 Ok(false) => {

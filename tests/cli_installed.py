@@ -1575,7 +1575,16 @@ def check_graphical_watch_retained(cli, work, env):
     manifest = project / "malvado.toml"
     events = work / "retained graphical events"
     output = work / "retained graphical watch.log"
-    watch_env = dict(env, RETAINED_EVENTS=str(events))
+    worker_script = work / "retained-watch-worker.py"
+    worker_pids_file = work / "retained-watch-worker-pids"
+    write(worker_script, """import os, sys, time
+with open(os.environ["RETAINED_WORKER_PIDS"], "a", encoding="utf-8") as output:
+    output.write(f"{sys.argv[1]} {os.getpid()}\\n")
+time.sleep(120)
+""")
+    watch_env = dict(env, RETAINED_EVENTS=str(events),
+                     RETAINED_WORKER_PIDS=str(worker_pids_file),
+                     RETAINED_WORKER_PYTHON=sys.executable)
 
     def settings(width=420, mode="windowed"):
         write(manifest, f'''schema_version = 1
@@ -1589,7 +1598,7 @@ mode = "{mode}"
 resizable = true
 ''')
 
-    def source(label, behavior="loop", resize=False):
+    def source(label, behavior="loop", resize=False, lua_mode=None):
         if behavior == "loop":
             body = '''local game = mv.process(function()
     while true do
@@ -1612,7 +1621,10 @@ game()'''
                 placement = "mv.set_window_size(600, 360)\nmv.set_window_position(100, 150)"
         descendant = ""
         if behavior == "loop" and os.name == "posix":
-            descendant = 'os.execute("sleep 120 &")'
+            descendant = (
+                'os.execute("\\"" .. os.getenv("RETAINED_WORKER_PYTHON") .. '
+                f'"\\" \\"{worker_script}\\" {label} >/dev/null 2>&1 &")'
+            )
         elif behavior == "loop" and os.name == "nt":
             descendant = 'os.execute("start /b cmd /c ping -n 120 127.0.0.1 >NUL")'
         resources = ""
@@ -1623,6 +1635,7 @@ assert(mv.load_sound("silence.wav"))'''
             resources = '''local resources = mv.debug.stats().resources
 assert(resources.window.textures == 0)
 assert(resources.audio == nil)'''
+        start_options = f', {{window_mode = "{lua_mode}"}}' if lua_mode else ""
         return f'''local mv = require("malvado")
 assert(_G.retained_previous_generation == nil)
 _G.retained_previous_generation = "{label}"
@@ -1634,7 +1647,7 @@ mv.start(function()
     event:write("{label}\\n")
     event:close()
     {body}
-end)
+end{start_options})
 '''
 
     settings()
@@ -1714,6 +1727,68 @@ end)
             raise RuntimeError(f"Expected one retained host, found {children}: {read_log()}")
         return children[0]
 
+    def host_identity():
+        deadline = time.monotonic() + 5
+        while True:
+            children = [child for child, parent in process_rows() if parent == process.pid]
+            if len(children) == 1:
+                pid = children[0]
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Expected one settled watch host, found {children}: {read_log()}")
+            time.sleep(0.02)
+        if os.name == "nt":
+            # Windows process IDs can be reused between a full restart and its
+            # replacement. The parent PID alone is not a generation identity.
+            import ctypes
+            from ctypes import wintypes
+
+            kernel = ctypes.windll.kernel32
+            handle = kernel.OpenProcess(0x1000, False, pid)
+            if not handle:
+                raise ctypes.WinError()
+            try:
+                created = wintypes.FILETIME()
+                exited = wintypes.FILETIME()
+                kernel_time = wintypes.FILETIME()
+                user_time = wintypes.FILETIME()
+                if not kernel.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited),
+                                              ctypes.byref(kernel_time), ctypes.byref(user_time)):
+                    raise ctypes.WinError()
+                started = (created.dwHighDateTime << 32) | created.dwLowDateTime
+            finally:
+                kernel.CloseHandle(handle)
+        else:
+            started = subprocess.check_output(
+                ["ps", "-o", "lstart=", "-p", str(pid)], text=True,
+            ).strip()
+        return pid, started
+
+    def generation_workers(label):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if worker_pids_file.exists():
+                workers = {
+                    int(pid) for owner, pid in (
+                        line.split() for line in worker_pids_file.read_text().splitlines()
+                    ) if owner == label
+                }
+                if workers:
+                    return workers
+            time.sleep(0.02)
+        raise RuntimeError(f"No worker PID was published for generation {label!r}")
+
+    def live_process(pid):
+        if os.name == "nt":
+            return pid in {current for current, _ in process_rows()}
+        try:
+            state = subprocess.check_output(
+                ["ps", "-o", "stat=", "-p", str(pid)], text=True,
+            ).strip()
+        except subprocess.CalledProcessError:
+            return False
+        return bool(state) and not state.startswith("Z")
+
     def native_window(pid):
         if sys.platform == "darwin" and swift_probe:
             rows = subprocess.check_output([swift_probe, str(pid)], text=True).splitlines()
@@ -1781,11 +1856,13 @@ end)
             raise RuntimeError(f"Compatible edit replaced the native window: {before} -> {after}")
 
     final_descendants = set()
+    final_workers = set()
     try:
         wait_text(events, "initial\n")
         first_pid = host_pid()
         first_window = native_window(first_pid)
         first_descendants = descendants(first_pid)
+        first_workers = generation_workers("initial") if os.name == "posix" else set()
         save(source("second"))
         wait_text(events, "second\n")
         second_pid = host_pid()
@@ -1799,6 +1876,8 @@ end)
         survivors = (first_descendants - descendants(second_pid)) & live_pids
         if survivors:
             raise RuntimeError(f"Old-generation descendants survived retention: {survivors}")
+        if any(live_process(pid) for pid in first_workers):
+            raise RuntimeError(f"Old-generation worker PIDs survived retention: {first_workers}")
 
         settings(480)
         save(source("resized"))
@@ -1839,13 +1918,28 @@ end)
         wait_text(events, "after-natural\n")
         if host_pid() != replacement_pid:
             raise RuntimeError("Natural completion did not reuse the idle host")
+        replacement_identity = host_identity()
+
+        save(source("lua-full-mode", lua_mode="fullscreen"))
+        wait_text(events, "lua-full-mode\n")
+        if host_pid() != replacement_pid:
+            raise RuntimeError("Lua-authored fullscreen replaced the retained host")
+        if events.read_text(encoding="utf-8").count("lua-full-mode\n") != 1:
+            raise RuntimeError("Lua-authored fullscreen executed the generation twice")
+        save(source("lua-windowed-mode", lua_mode="windowed"))
+        wait_text(events, "lua-windowed-mode\n")
+        if host_pid() != replacement_pid:
+            raise RuntimeError("Lua-authored windowed mode replaced the retained host")
 
         settings(480, "fullscreen")
+        # macOS `ps lstart` has one-second resolution. Keep this identity check
+        # distinct even if the kernel immediately reuses the host PID.
+        time.sleep(1.1)
         save(source("full-mode"))
         wait_text(events, "full-mode\n")
         full_mode_pid = host_pid()
-        if full_mode_pid == replacement_pid:
-            raise RuntimeError("Incompatible window mode retained the old host")
+        if host_identity() == replacement_identity:
+            raise RuntimeError(f"Incompatible window mode retained the old host: {read_log()}")
         if events.read_text(encoding="utf-8").count("full-mode\n") != 1:
             raise RuntimeError("Full-restart fallback executed the Lua generation twice")
         if "Window mode is incompatible with retention" not in read_log():
@@ -1878,6 +1972,7 @@ end)
         wait_text(events, "after-crash\n")
         if host_pid() == windowed_pid:
             raise RuntimeError("Crashed host was reused")
+        final_workers = generation_workers("after-crash") if os.name == "posix" else set()
         final_descendants = descendants(host_pid())
     finally:
         if process.poll() is None:
@@ -1892,6 +1987,8 @@ end)
         live_pids = {pid for pid, _ in process_rows()}
         if final_descendants & live_pids:
             raise RuntimeError("A retained game descendant survived watcher interruption")
+        if any(live_process(pid) for pid in final_workers):
+            raise RuntimeError(f"A retained worker survived watcher interruption: {final_workers}")
 
 
 def check_native_projects(args, sdk, cli, work, env):

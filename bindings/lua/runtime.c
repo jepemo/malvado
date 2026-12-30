@@ -120,6 +120,8 @@ static MalvadoDebugHook debug_frame_hook;
 static void *debug_frame_user;
 static MalvadoWatchFrameHook watch_frame_hook;
 static void *watch_frame_user;
+static MalvadoWatchCloseHook watch_close_hook;
+static void *watch_close_user;
 static MvStepResult lua_process_step(MvContext *ctx, MvProcessId id, void *user);
 static void lua_process_destroy(void *user);
 static void update_cameras(lua_State *L);
@@ -480,6 +482,13 @@ malvado_watch_set_frame_hook(MalvadoWatchFrameHook hook, void *user)
 {
     watch_frame_hook = hook;
     watch_frame_user = user;
+}
+
+void
+malvado_watch_set_close_hook(MalvadoWatchCloseHook hook, void *user)
+{
+    watch_close_hook = hook;
+    watch_close_user = user;
 }
 
 /* Slots are compacted at tick boundaries; public IDs are never reused. */
@@ -11052,6 +11061,8 @@ malvado_run(int argc, char **argv)
     camera_stop_following(engine.L, &engine.main_camera);
     lua_close(engine.L);
     engine.L = NULL;
+    if (watch_close_hook)
+        watch_close_hook(engine.failed, watch_close_user);
     if (engine.audio)
         mv_audio_close();
     if (engine.window)
