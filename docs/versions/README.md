@@ -2,7 +2,7 @@
 
 | Version | Scope |
 | --- | --- |
-| [2.6.0](2.6.0.md) | Unpublished candidate with window controls, 2D camera zoom, vector drawing, mutable images, JSON, and Lua 5.5.1. |
+| [2.6.0](2.6.0.md) | Published stable release with window controls, 2D camera zoom, vector drawing, mutable images, JSON, and Lua 5.5.1. |
 | [2.5.0](2.5.0.md) | Published stable release with save files, game timers, spatial queries, and indexed sprite palettes. |
 | [2.4.0](2.4.0.md) | Unpublished candidate with process visual properties, asset reads, logical resolution, and color palettes. |
 | [2.3.0](2.3.0.md) | Published stable release with Lua watch and launch arguments, gameplay helpers, desktop window modes, and project metadata. |
