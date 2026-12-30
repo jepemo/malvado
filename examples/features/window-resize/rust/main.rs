@@ -29,10 +29,24 @@ fn main() -> Result<(), Error> {
     print_size(&window);
     show_window(&window)?;
     if !window.should_close() {
+        println!("focused: {:?}", window.focused());
+        if let Ok((x, y)) = window.position() {
+            if window.set_position(x + 24, y + 24).is_ok() {
+                let _ = window.center();
+            }
+        }
+        if window.maximize().is_ok() {
+            show_window(&window)?;
+            println!("state after maximize request: {:?}", window.state()?);
+            let _ = window.restore();
+            show_window(&window)?;
+        }
         // Each frame guard has ended before the request.
         window.set_size(640, 360)?;
         show_window(&window)?;
         print_size(&window);
+        window.input_tick();
+        println!("resized this tick: {}", window.resized());
     }
     Ok(())
 }

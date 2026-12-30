@@ -129,6 +129,10 @@ For initial window modes and desktop support limits, see the
 [window modes guide](window-modes.md). The startup options table accepts
 `window_mode` with `mv.WINDOW_MODE_WINDOWED`, `mv.WINDOW_MODE_BORDERLESS`, or
 `mv.WINDOW_MODE_FULLSCREEN`.
+The same options table accepts `resizable = false` to disable interactive
+resizing. The default is true, and programmatic size requests remain available.
+The setting is honored on supported desktop GLFW windows and desktop Lua
+exports. It is ignored in headless mode and is not supported on Android.
 
 Once startup begins, `window_size()` returns the current width and height as
 two integers in logical pixels. It works in the initializer and in processes.

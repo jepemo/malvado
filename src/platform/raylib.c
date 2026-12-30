@@ -437,6 +437,7 @@ malvado_platform_lua_log_level_reset(void)
  * shared window state from threads that do not own the window. */
 static _Thread_local GLFWwindow *owned_window;
 static GLFWjoystickfun previous_joystick_callback;
+static GLFWwindowsizefun previous_window_size_callback;
 static unsigned changed_pad_slots;
 static int saved_window_x, saved_window_y, saved_window_width, saved_window_height;
 static int saved_window_frame_top;
@@ -455,6 +456,15 @@ pad_hotplug(int slot, int event)
     }
     if (previous_joystick_callback)
         previous_joystick_callback(slot, event);
+}
+
+static void
+window_size_changed(GLFWwindow *window, int width, int height)
+{
+    if (window == owned_window)
+        mv_window_resize_sample(width, height);
+    if (previous_window_size_callback)
+        previous_window_size_callback(window, width, height);
 }
 #endif
 
@@ -781,17 +791,19 @@ mv_music_set_volume(MvMusic *music, float volume)
 }
 
 static int
-window_open_options_internal(const MvWindowOptions *options, const MvGameResolution *game)
+window_open_options_internal(const MvWindowOptions *options, const MvGameResolution *game,
+                             int resizable)
 {
     if (!options) return 0;
     if (game && !mv_game_resolution_valid(game)) return 0;
 #ifndef MV_DESKTOP_GLFW
-    if (game) return 0;
+    if (game || !resizable) return 0;
 #endif
     int width = options->width, height = options->height;
     const char *title = options->title;
     MvWindowMode mode = options->mode;
-    if (width <= 0 || height <= 0 || !title || IsWindowReady()) return 0;
+    if (width <= 0 || height <= 0 || !title || IsWindowReady() ||
+        (resizable != 0 && resizable != 1)) return 0;
     if (mode < MV_WINDOW_MODE_WINDOWED || mode > MV_WINDOW_MODE_FULLSCREEN) return 0;
 #ifndef MV_DESKTOP_GLFW
     if (mode != MV_WINDOW_MODE_WINDOWED) return 0;
@@ -806,7 +818,10 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
 #endif
     backend_log_configure();
 #ifdef MV_DESKTOP_GLFW
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIDDEN);
+    /* Raylib's SetConfigFlags only sets bits. Reconcile a stale resizable
+     * flag after InitWindow, when the new GLFW window exists. */
+    SetConfigFlags((resizable ? FLAG_WINDOW_RESIZABLE : 0) |
+                   FLAG_WINDOW_HIDDEN | FLAG_WINDOW_ALWAYS_RUN);
 #endif
     backend_startup_begin();
     InitWindow(width, height, title);
@@ -821,6 +836,9 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     if (!opened) {
         return 0;
     }
+#ifdef MV_DESKTOP_GLFW
+    if (!resizable) ClearWindowState(FLAG_WINDOW_RESIZABLE);
+#endif
     sdk_window_session = 1;
     window_end_calls = 0;
     mv_input_open();
@@ -859,6 +877,11 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
         mv_window_close();
         return 0;
     }
+    int startup_width, startup_height;
+    glfwGetWindowSize(owned_window, &startup_width, &startup_height);
+    previous_window_size_callback =
+        glfwSetWindowSizeCallback(owned_window, window_size_changed);
+    mv_window_resize_sample(startup_width, startup_height);
 #endif
     if (game) {
         configured_game = *game;
@@ -880,7 +903,13 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
 int
 mv_window_open_options(const MvWindowOptions *options)
 {
-    return window_open_options_internal(options, NULL);
+    return window_open_options_internal(options, NULL, 1);
+}
+
+int
+mv_window_open_options_resizable(const MvWindowOptions *options, int resizable)
+{
+    return window_open_options_internal(options, NULL, resizable);
 }
 
 int mv_window_open(int width, int height, const char *title)
@@ -892,7 +921,14 @@ int mv_window_open(int width, int height, const char *title)
 int
 mv_window_open_game(const MvWindowOptions *window, const MvGameResolution *game)
 {
-    return window_open_options_internal(window, game);
+    return window_open_options_internal(window, game, 1);
+}
+
+int
+mv_window_open_game_resizable(const MvWindowOptions *window, const MvGameResolution *game,
+                              int resizable)
+{
+    return window_open_options_internal(window, game, resizable);
 }
 
 int
@@ -1216,6 +1252,119 @@ mv_window_size(int *width, int *height)
 }
 
 int
+mv_window_position(int *x, int *y)
+{
+    if (!x || !y) return 0;
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || glfwGetCurrentContext() != owned_window ||
+        glfwGetPlatform() == GLFW_PLATFORM_WAYLAND ||
+        glfwGetWindowMonitor(owned_window)) return 0;
+    glfwGetWindowPos(owned_window, x, y);
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int
+mv_window_set_position(int x, int y)
+{
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || drawing_active ||
+        glfwGetCurrentContext() != owned_window || glfwGetPlatform() == GLFW_PLATFORM_WAYLAND ||
+        glfwGetWindowMonitor(owned_window))
+        return 0;
+    (void)glfwGetError(NULL);
+    glfwSetWindowPos(owned_window, x, y);
+    return glfwGetError(NULL) == GLFW_NO_ERROR;
+#else
+    (void)x; (void)y; return 0;
+#endif
+}
+
+#ifdef MV_DESKTOP_GLFW
+static GLFWmonitor *monitor_select(GLFWmonitor **monitors, int count, MvWindowRect window,
+                                   GLFWmonitor *attached, int require_workarea,
+                                   MvWindowRect *selected_bounds,
+                                   MvWindowRect *selected_workarea);
+#endif
+
+int
+mv_window_center(void)
+{
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || drawing_active ||
+        glfwGetCurrentContext() != owned_window || glfwGetPlatform() == GLFW_PLATFORM_WAYLAND ||
+        glfwGetWindowMonitor(owned_window)) return 0;
+    int count = 0, x = 0, y = 0, width = 0, height = 0;
+    GLFWmonitor **monitors = glfwGetMonitors(&count);
+    glfwGetWindowPos(owned_window, &x, &y);
+    glfwGetWindowSize(owned_window, &width, &height);
+    MvWindowRect workarea;
+    if (!monitor_select(monitors, count, (MvWindowRect){x, y, width, height},
+                        NULL, 1, NULL, &workarea)) return 0;
+    return mv_window_set_position(workarea.x + (workarea.width - width) / 2,
+                                  workarea.y + (workarea.height - height) / 2);
+#else
+    return 0;
+#endif
+}
+
+int
+mv_window_state(MvWindowState *state)
+{
+    if (!state) return 0;
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || glfwGetCurrentContext() != owned_window) return 0;
+    *state = glfwGetWindowAttrib(owned_window, GLFW_ICONIFIED) ? MV_WINDOW_STATE_MINIMIZED :
+             glfwGetWindowAttrib(owned_window, GLFW_MAXIMIZED) ? MV_WINDOW_STATE_MAXIMIZED :
+             MV_WINDOW_STATE_NORMAL;
+    return 1;
+#else
+    return 0;
+#endif
+}
+int mv_window_focused(void) {
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || glfwGetCurrentContext() != owned_window)
+        return -1;
+    return glfwGetWindowAttrib(owned_window, GLFW_FOCUSED) ? 1 : 0;
+#else
+    return -1;
+#endif
+}
+int mv_window_minimize(void) {
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || drawing_active || glfwGetCurrentContext() != owned_window) return 0;
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND || glfwGetWindowMonitor(owned_window)) return 0;
+    (void)glfwGetError(NULL);
+    glfwIconifyWindow(owned_window); return glfwGetError(NULL) == GLFW_NO_ERROR;
+#else
+    return 0;
+#endif
+}
+int mv_window_maximize(void) {
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || drawing_active || glfwGetCurrentContext() != owned_window) return 0;
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND || glfwGetWindowMonitor(owned_window)) return 0;
+    (void)glfwGetError(NULL);
+    glfwMaximizeWindow(owned_window); return glfwGetError(NULL) == GLFW_NO_ERROR;
+#else
+    return 0;
+#endif
+}
+int mv_window_restore(void) {
+#ifdef MV_DESKTOP_GLFW
+    if (!owned_window || !IsWindowReady() || drawing_active || glfwGetCurrentContext() != owned_window) return 0;
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND || glfwGetWindowMonitor(owned_window)) return 0;
+    (void)glfwGetError(NULL);
+    glfwRestoreWindow(owned_window); return glfwGetError(NULL) == GLFW_NO_ERROR;
+#else
+    return 0;
+#endif
+}
+
+int
 mv_game_size(int *width, int *height)
 {
     if (!width || !height) return 0;
@@ -1281,6 +1430,7 @@ void mv_window_close(void)
             UnloadShader(multiply_shader);
 #ifdef MV_DESKTOP_GLFW
         owned_window = NULL;
+        previous_window_size_callback = NULL;
         window_restore_pending = 0;
         previous_monitor_bounds_valid = 0;
         glfwSetJoystickCallback(previous_joystick_callback);
@@ -3815,6 +3965,9 @@ void mv_window_end(void)
     capture_mouse();
 #endif
     capture_pads();
+    int resize_width = 0, resize_height = 0;
+    if (mv_window_size(&resize_width, &resize_height))
+        mv_window_resize_sample(resize_width, resize_height);
 }
 
 MvResult

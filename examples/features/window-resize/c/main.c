@@ -42,6 +42,22 @@ main(void)
     print_size();
     show_window();
     if (!mv_window_should_close()) {
+        MvWindowState state;
+        int x, y;
+        if (mv_window_state(&state))
+            printf("state: %d, focused: %s\n", state, mv_window_focused() ? "yes" : "no");
+        if (mv_window_position(&x, &y)) {
+            if (mv_window_set_position(x + 24, y + 24))
+                (void)mv_window_center();
+        }
+        if (mv_window_maximize()) {
+            show_window();
+            if (mv_window_state(&state))
+                printf("maximized state observed: %s\n",
+                       state == MV_WINDOW_STATE_MAXIMIZED ? "yes" : "no");
+            (void)mv_window_restore();
+            show_window();
+        }
         /* Request the resize between draw frames. */
         if (!mv_window_set_size(640, 360)) {
             mv_window_close();
@@ -49,6 +65,8 @@ main(void)
         }
         show_window();
         print_size();
+        mv_input_tick();
+        printf("resized this tick: %s\n", mv_window_resized() ? "yes" : "no");
     }
     mv_window_close();
     return 0;

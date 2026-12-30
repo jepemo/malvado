@@ -17,10 +17,14 @@ malvado run
 malvado run --watch --windowed
 ```
 
-The window opens at 320 × 240, requests 640 × 360 after about one second,
-then closes after another second. The program prints the initial and effective
-dimensions. The window system can constrain the requested size.
-Use the close control to exit early.
+The window opens at 320 × 240. The program reads focus and state, requests a
+desktop position and centering where supported, then requests maximize and
+restore. It requests 640 × 360 and prints the effective size and resize event.
+Each version runs a bounded window exercise and exits. The Lua observer also
+stops when the resize process ends, including when a resize request is not
+available. The window system can constrain or defer a request. Position and
+centering are not available on Wayland. State controls depend on the desktop
+window manager.
 
 There are no assets. The sources use the project
 [Apache 2.0 license](../../../LICENSE).

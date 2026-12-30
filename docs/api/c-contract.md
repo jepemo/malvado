@@ -143,6 +143,15 @@ size. Read the current dimensions with `mv_window_size`. The OS can constrain
 the request or apply it after processing window events. The same window and
 resources stay live.
 
+`mv_window_set_position` accepts signed logical desktop coordinates. Centering,
+position queries, minimization, maximization and restoration use desktop GLFW
+and run on the owner thread outside a draw frame. Wayland does not support
+position or centering. These setters report an accepted OS request; query
+`mv_window_position` or `mv_window_state` for observed state. Focus is queried
+with `mv_window_focused`; it never pauses processes. `mv_window_resized` is a
+non-consuming, coalesced logical-tick snapshot. Headless C window operations
+remain unsupported.
+
 The resize returns 0 for invalid dimensions, no window, a different thread,
 an active frame, or a backend rejection. Use a regular window that is neither
 minimized nor maximized. Headless, Android, and graphical backends without

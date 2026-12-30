@@ -19,6 +19,7 @@
 /* Backend-owned window lifetime and per-render event capture. */
 void mv_input_open(void);
 void mv_input_reset(void);
+void mv_window_resize_sample(int width, int height);
 void mv_keyboard_sample(MvKey key, int pressed, int released);
 /* Derive observed edges when a backend cannot supply reliable edge state. */
 void mv_keyboard_sample_held(MvKey key, int down);

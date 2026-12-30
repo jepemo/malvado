@@ -6,15 +6,33 @@ unsafe extern "C" {
     pub fn mv_platform_diagnostic_snapshot(out: *mut crate::MvPlatformDiagnosticSnapshot) -> c_int;
     pub fn mv_window_open(width: c_int, height: c_int, title: *const c_char) -> c_int;
     pub fn mv_window_open_options(options: *const MvWindowOptions) -> c_int;
+    pub fn mv_window_open_options_resizable(
+        options: *const MvWindowOptions,
+        resizable: c_int,
+    ) -> c_int;
     pub fn mv_window_open_game(
         options: *const MvWindowOptions,
         game: *const MvGameResolution,
+    ) -> c_int;
+    pub fn mv_window_open_game_resizable(
+        options: *const MvWindowOptions,
+        game: *const MvGameResolution,
+        resizable: c_int,
     ) -> c_int;
     pub fn mv_window_set_mode(mode: MvWindowMode) -> c_int;
     pub fn mv_window_mode(mode: *mut MvWindowMode) -> c_int;
     pub fn mv_window_set_title(title: *const c_char) -> c_int;
     pub fn mv_window_set_size(width: c_int, height: c_int) -> c_int;
     pub fn mv_window_size(width: *mut c_int, height: *mut c_int) -> c_int;
+    pub fn mv_window_resized() -> c_int;
+    pub fn mv_window_position(x: *mut c_int, y: *mut c_int) -> c_int;
+    pub fn mv_window_set_position(x: c_int, y: c_int) -> c_int;
+    pub fn mv_window_center() -> c_int;
+    pub fn mv_window_state(state: *mut c_int) -> c_int;
+    pub fn mv_window_focused() -> c_int;
+    pub fn mv_window_minimize() -> c_int;
+    pub fn mv_window_maximize() -> c_int;
+    pub fn mv_window_restore() -> c_int;
     pub fn mv_game_size(width: *mut c_int, height: *mut c_int) -> c_int;
     pub fn mv_window_to_game(x: f64, y: f64, game_x: *mut f64, game_y: *mut f64) -> c_int;
     pub fn mv_mouse_game_position(game_x: *mut f64, game_y: *mut f64) -> c_int;
@@ -27,6 +45,10 @@ pub type MvWindowMode = c_int;
 pub const MV_WINDOW_MODE_WINDOWED: MvWindowMode = 0;
 pub const MV_WINDOW_MODE_BORDERLESS: MvWindowMode = 1;
 pub const MV_WINDOW_MODE_FULLSCREEN: MvWindowMode = 2;
+pub type MvWindowState = c_int;
+pub const MV_WINDOW_STATE_NORMAL: MvWindowState = 0;
+pub const MV_WINDOW_STATE_MINIMIZED: MvWindowState = 1;
+pub const MV_WINDOW_STATE_MAXIMIZED: MvWindowState = 2;
 #[repr(C)]
 pub struct MvWindowOptions {
     pub width: c_int,

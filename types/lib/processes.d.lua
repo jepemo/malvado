@@ -114,6 +114,7 @@
 ---@field height integer? Initial window height in logical pixels. Default 600.
 ---@field title string? Window title. Default "Malvado".
 ---@field window_mode MvWindowMode? Initial mode. Defaults to windowed.
+---@field resizable boolean? Allow user resizing. Defaults to true.
 ---@field game_width integer? Logical game width; set together with game_height (max 4096 axes, 4194304 pixels).
 ---@field game_height integer? Logical game height; set together with game_width.
 ---@field scale_mode MvScaleMode? "integer" (default) or "fit"; desktop GLFW only.

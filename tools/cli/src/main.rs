@@ -728,6 +728,13 @@ fn validate_android_window_mode(loaded: Option<&manifest::Loaded>) -> Result<(),
     {
         return Err("Android export does not support authored non-windowed modes yet; set window.mode = 'windowed' or omit it".to_owned());
     }
+    if loaded
+        .and_then(|loaded| loaded.manifest.window.as_ref())
+        .and_then(|window| window.resizable)
+        == Some(false)
+    {
+        return Err("Android export does not support window.resizable = false".to_owned());
+    }
     if loaded.is_some_and(|loaded| {
         loaded
             .manifest
@@ -1160,6 +1167,17 @@ mod tests {
             validate_android_window_mode(Some(&loaded))
                 .unwrap_err()
                 .contains("virtual game resolutions")
+        );
+        let loaded = manifest::Loaded {
+            manifest: toml::from_str("[window]\nresizable=false").unwrap(),
+            path: PathBuf::from("malvado.toml"),
+            root: PathBuf::from("."),
+            entry: None,
+        };
+        assert!(
+            validate_android_window_mode(Some(&loaded))
+                .unwrap_err()
+                .contains("resizable")
         );
     }
 

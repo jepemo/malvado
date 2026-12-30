@@ -185,6 +185,15 @@ See [instance methods](lua-instance-methods.md) for optional handle syntax.
 | `mv.window.set_title` | Set the live window title | [window modes](window-modes.md) |
 | `mv.window.size` | Read the live window size | [window modes](window-modes.md) |
 | `mv.window.set_size` | Request a live window size | [window modes](window-modes.md) |
+| `mv.window.resized` | Read the logical-tick resize snapshot | [window modes](window-modes.md#window-controls) |
+| `mv.window.position` | Read signed desktop coordinates | [window modes](window-modes.md#window-controls) |
+| `mv.window.set_position` | Request a desktop position | [window modes](window-modes.md#window-controls) |
+| `mv.window.center` | Center in the monitor work area | [window modes](window-modes.md#window-controls) |
+| `mv.window.minimize` | Request minimization | [window modes](window-modes.md#window-controls) |
+| `mv.window.maximize` | Request maximization | [window modes](window-modes.md#window-controls) |
+| `mv.window.restore` | Restore normal window state | [window modes](window-modes.md#window-controls) |
+| `mv.window.state` | Read observed window state | [window modes](window-modes.md#window-controls) |
+| `mv.window.focused` | Read observed window focus | [window modes](window-modes.md#window-controls) |
 | `mv.window.to_game` | Convert window coordinates to game coordinates | [window modes](window-modes.md#logical-game-resolution) |
 | `mv.collision.circle` | Create a circle shape from a table with `radius` and optional offsets | [collision](collision.md) |
 | `mv.collision.rect` | Create a rectangle shape from a table with `width`, `height`, and optional offsets | [collision](collision.md) |

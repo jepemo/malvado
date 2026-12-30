@@ -247,6 +247,15 @@
 ---@field set_title fun(title: string)
 ---@field size fun():integer, integer
 ---@field set_size fun(width: integer, height: integer)
+---@field resized fun():boolean Resize snapshot for the current logical tick.
+---@field position fun():integer, integer Read signed logical desktop coordinates.
+---@field set_position fun(x: integer, y: integer) Request signed logical coordinates.
+---@field center fun() Request centering in the monitor work area.
+---@field minimize fun() Request minimization.
+---@field maximize fun() Request maximization.
+---@field restore fun() Request restoration.
+---@field state fun():"normal"|"minimized"|"maximized" Read observed state.
+---@field focused fun():boolean Read observed focus without pausing processes.
 ---@field to_game fun(x: number, y: number):number|nil, number|nil Convert window coordinates to game coordinates.
 ---@alias MvWindowMode "windowed"|"borderless"|"fullscreen"
 ---@alias MvScaleMode "integer"|"fit"
@@ -288,6 +297,15 @@
 ---@field SCALE_FIT "fit"
 ---@field set_window_mode fun(mode: MvWindowMode)
 ---@field window_mode fun():MvWindowMode
+---@field window_resized fun():boolean
+---@field window_position fun():integer, integer
+---@field set_window_position fun(x: integer, y: integer)
+---@field window_center fun()
+---@field window_minimize fun()
+---@field window_maximize fun()
+---@field window_restore fun()
+---@field window_state fun():"normal"|"minimized"|"maximized"
+---@field window_focused fun():boolean
 ---@field WINDOW_MODE_WINDOWED "windowed"
 ---@field WINDOW_MODE_BORDERLESS "borderless"
 ---@field WINDOW_MODE_FULLSCREEN "fullscreen"
@@ -1355,6 +1373,24 @@ function malvado.set_window_size(width, height) end
 ---@return integer width
 ---@return integer height
 function malvado.window_size() end
+--- True for a logical window-size change committed to the current tick.
+function malvado.window_resized() end
+--- Read the signed logical desktop position of a desktop GLFW window.
+function malvado.window_position() end
+--- Request a signed logical desktop position.
+function malvado.set_window_position(x, y) end
+--- Request centering in the monitor work area.
+function malvado.window_center() end
+--- Request minimization.
+function malvado.window_minimize() end
+--- Request maximization.
+function malvado.window_maximize() end
+--- Restore a minimized or maximized window.
+function malvado.window_restore() end
+--- Return "normal", "minimized", or "maximized".
+function malvado.window_state() end
+--- Return whether the window has focus.
+function malvado.window_focused() end
 
 ---Read the configured game canvas size; returns the window size if unconfigured.
 ---@return integer width

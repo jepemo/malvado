@@ -151,6 +151,15 @@ void test_context_destroy(MvContext *ctx) { mv_context_destroy(ctx); }
 int test_window_open(int w, int h, const char *title) { return mv_window_open(w, h, title); }
 int test_window_open_options(const MvWindowOptions *options) { return mv_window_open_options(options); }
 int test_window_open_game(const MvWindowOptions *options, const MvGameResolution *game) { return mv_window_open_game(options, game); }
+int test_window_open_options_resizable(const MvWindowOptions *options, int resizable)
+{
+    return mv_window_open_options_resizable(options, resizable);
+}
+int test_window_open_game_resizable(const MvWindowOptions *options,
+                                    const MvGameResolution *game, int resizable)
+{
+    return mv_window_open_game_resizable(options, game, resizable);
+}
 void test_window_close(void) { mv_window_close(); }
 
 int

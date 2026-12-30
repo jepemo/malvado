@@ -35,6 +35,8 @@ static struct {
     unsigned char held[MV_KEY_BACKSPACE + 1];
 } keyboard;
 static ButtonSnapshot mouse;
+static int resize_pending, resize_committed;
+static int resize_width, resize_height;
 static struct {
     int connected;
     ButtonSnapshot buttons;
@@ -52,6 +54,8 @@ void
 mv_input_reset(void)
 {
     input_open = 0;
+    resize_pending = resize_committed = 0;
+    resize_width = resize_height = 0;
     memset(&keyboard, 0, sizeof(keyboard));
     memset(&mouse, 0, sizeof(mouse));
     memset(pads, 0, sizeof(pads));
@@ -148,6 +152,8 @@ mv_pad_sample(int slot, int connected, unsigned held)
 void
 mv_input_tick(void)
 {
+    resize_committed = resize_pending;
+    resize_pending = 0;
     memcpy(keyboard.pressed, keyboard.pending_pressed, sizeof(keyboard.pressed));
     memcpy(keyboard.released, keyboard.pending_released, sizeof(keyboard.released));
     memset(keyboard.pending_pressed, 0, sizeof(keyboard.pending_pressed));
@@ -155,6 +161,22 @@ mv_input_tick(void)
     commit_buttons(&mouse);
     for (int slot = 0; slot < MV_INPUT_PAD_SLOTS; ++slot)
         commit_buttons(&pads[slot].buttons);
+}
+
+void
+mv_window_resize_sample(int width, int height)
+{
+    if (!input_open || width <= 0 || height <= 0) return;
+    if (resize_width && (width != resize_width || height != resize_height))
+        resize_pending = 1;
+    resize_width = width;
+    resize_height = height;
+}
+
+int
+mv_window_resized(void)
+{
+    return input_open && resize_committed;
 }
 
 int

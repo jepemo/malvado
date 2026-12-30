@@ -31,8 +31,10 @@ def run(command, cwd, env=None):
 
 
 def check_trace(output, expected):
-    prefixes = tuple(line.split(':')[0] for line in expected)
-    trace = [line for line in output.splitlines() if line.startswith(prefixes)]
+    prefixes = {line.partition(':')[0] + ':' for line in expected if ':' in line}
+    literals = {line for line in expected if ':' not in line}
+    trace = [line for line in output.splitlines()
+             if line.startswith(tuple(prefixes)) or line in literals]
     if trace != expected:
         raise RuntimeError(f'Expected {expected}, got {trace}\n{output}')
 
@@ -76,10 +78,12 @@ def check_pixels(player, cwd, env):
                 game.kill()
 
 
-def verify(sdk, work, pixels):
+def verify(sdk, work, pixels, topics=None):
     cli = sdk / 'bin' / 'malvado'
     player_env = dict(os.environ, PATH=str(work / 'no-toolchain'))
-    for topic, trace in TRACES.items():
+    selected = topics or TRACES.keys()
+    for topic in selected:
+        trace = TRACES[topic]
         for language, options in LANGUAGES.items():
             lesson = EXAMPLES / topic
             project = work / f'{topic}-{language}'
@@ -108,9 +112,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sdk', type=Path, required=True)
     parser.add_argument('--pixels', action='store_true', help='check pixels on Linux X11')
+    parser.add_argument('--topic', action='append', choices=TRACES,
+                        help='verify one lesson topic; can be repeated')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='malvado beta examples ') as directory:
-        verify(args.sdk.resolve(), Path(directory), args.pixels)
+        verify(args.sdk.resolve(), Path(directory), args.pixels, args.topic)
 
 
 if __name__ == '__main__':

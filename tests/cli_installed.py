@@ -1849,6 +1849,15 @@ mv.start(function() end)
         check_windows_interruption(cli, project, env)
     check_watch(cli, work, env)
     if args.graphics:
+        if (args.native_projects and sys.platform.startswith("linux") and
+                all(shutil.which(command)
+                    for command in ("xvfb-run", "openbox", "xdotool", "xprop"))):
+            fixtures = Path(__file__).resolve().parent
+            subprocess.run(
+                ["sh", fixtures / "run_window_resize_wm.sh", sys.executable,
+                 fixtures / "export_window_policy.py", cli],
+                cwd=work, env=dict(env, PATH=os.environ["PATH"]), check=True, timeout=60,
+            )
         write(project / "main.lua", """
 local mv = require("malvado")
 local expected = os.getenv("EXPECTED_CONTEXT_LEVEL") or "info"

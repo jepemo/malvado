@@ -19,6 +19,12 @@ pub enum WindowMode {
     Fullscreen = ffi::MV_WINDOW_MODE_FULLSCREEN,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowState {
+    Normal,
+    Minimized,
+    Maximized,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScaleMode {
     Integer,
     Fit,
@@ -48,7 +54,26 @@ impl Window {
         title: &str,
         mode: WindowMode,
     ) -> Result<Self, Error> {
-        Self::open_configured(width, height, title, mode, None)
+        Self::open_configured(width, height, title, mode, None, true)
+    }
+    /// Open with an explicit user-resizing policy.
+    pub fn open_resizable(
+        width: i32,
+        height: i32,
+        title: &str,
+        resizable: bool,
+    ) -> Result<Self, Error> {
+        Self::open_configured(width, height, title, WindowMode::Windowed, None, resizable)
+    }
+    /// Open with an explicit mode and user-resizing policy.
+    pub fn open_with_mode_resizable(
+        width: i32,
+        height: i32,
+        title: &str,
+        mode: WindowMode,
+        resizable: bool,
+    ) -> Result<Self, Error> {
+        Self::open_configured(width, height, title, mode, None, resizable)
     }
     /// Open a window with an optional virtual game resolution.
     pub fn open_with_game_resolution(
@@ -58,7 +83,18 @@ impl Window {
         mode: WindowMode,
         game: Option<GameResolution>,
     ) -> Result<Self, Error> {
-        Self::open_configured(width, height, title, mode, game)
+        Self::open_configured(width, height, title, mode, game, true)
+    }
+    /// Open with an optional virtual game resolution and explicit resize policy.
+    pub fn open_with_game_resolution_resizable(
+        width: i32,
+        height: i32,
+        title: &str,
+        mode: WindowMode,
+        game: Option<GameResolution>,
+        resizable: bool,
+    ) -> Result<Self, Error> {
+        Self::open_configured(width, height, title, mode, game, resizable)
     }
     fn open_configured(
         width: i32,
@@ -66,6 +102,7 @@ impl Window {
         title: &str,
         mode: WindowMode,
         game: Option<GameResolution>,
+        resizable: bool,
     ) -> Result<Self, Error> {
         sys::check_abi().map_err(Error::Abi)?;
         if width <= 0 || height <= 0 {
@@ -107,8 +144,12 @@ impl Window {
                 mode: mode as i32,
             };
             // SAFETY: this thread owns the lease; both options and game remain valid for the call.
-            unsafe { ffi::mv_window_open_game(&options, game) }
-        } else if mode == WindowMode::Windowed {
+            if resizable {
+                unsafe { ffi::mv_window_open_game(&options, game) }
+            } else {
+                unsafe { ffi::mv_window_open_game_resizable(&options, game, 0) }
+            }
+        } else if mode == WindowMode::Windowed && resizable {
             // Keep the established entry point for the ordinary window path.
             unsafe { ffi::mv_window_open(width, height, title.as_ptr()) }
         } else {
@@ -119,7 +160,11 @@ impl Window {
                 mode: mode as i32,
             };
             // SAFETY: this thread owns the lease. C copies the title.
-            unsafe { ffi::mv_window_open_options(&options) }
+            if resizable {
+                unsafe { ffi::mv_window_open_options(&options) }
+            } else {
+                unsafe { ffi::mv_window_open_options_resizable(&options, 0) }
+            }
         };
         if opened == 0 {
             WINDOW_OWNED.store(false, Ordering::Release);
@@ -181,6 +226,79 @@ impl Window {
             ffi::mv_window_size(&mut width, &mut height);
         }
         (width, height)
+    }
+    pub fn position(&self) -> Result<(i32, i32), Error> {
+        let (mut x, mut y) = (0, 0);
+        if unsafe { ffi::mv_window_position(&mut x, &mut y) } == 0 {
+            return Err(Error::Platform("window position is unavailable"));
+        }
+        Ok((x, y))
+    }
+    pub fn set_position(&self, x: i32, y: i32) -> Result<(), Error> {
+        if self.drawing.get() {
+            return Err(Error::Busy);
+        }
+        if unsafe { ffi::mv_window_set_position(x, y) } == 0 {
+            return Err(Error::Platform("window position request failed"));
+        }
+        Ok(())
+    }
+    pub fn center(&self) -> Result<(), Error> {
+        if self.drawing.get() {
+            return Err(Error::Busy);
+        }
+        if unsafe { ffi::mv_window_center() } == 0 {
+            return Err(Error::Platform("window centering is unsupported"));
+        }
+        Ok(())
+    }
+    pub fn state(&self) -> Result<WindowState, Error> {
+        let mut state = ffi::MV_WINDOW_STATE_NORMAL;
+        if unsafe { ffi::mv_window_state(&mut state) } == 0 {
+            return Err(Error::Platform("window state is unavailable"));
+        }
+        match state {
+            ffi::MV_WINDOW_STATE_NORMAL => Ok(WindowState::Normal),
+            ffi::MV_WINDOW_STATE_MINIMIZED => Ok(WindowState::Minimized),
+            ffi::MV_WINDOW_STATE_MAXIMIZED => Ok(WindowState::Maximized),
+            _ => Err(Error::Platform("window returned an invalid state")),
+        }
+    }
+    pub fn focused(&self) -> Result<bool, Error> {
+        match unsafe { ffi::mv_window_focused() } {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(Error::Platform("window focus is unsupported")),
+        }
+    }
+    pub fn minimize(&self) -> Result<(), Error> {
+        self.request_state(0)
+    }
+    pub fn maximize(&self) -> Result<(), Error> {
+        self.request_state(1)
+    }
+    pub fn restore(&self) -> Result<(), Error> {
+        self.request_state(2)
+    }
+    fn request_state(&self, operation: u8) -> Result<(), Error> {
+        if self.drawing.get() {
+            return Err(Error::Busy);
+        }
+        let accepted = unsafe {
+            match operation {
+                0 => ffi::mv_window_minimize(),
+                1 => ffi::mv_window_maximize(),
+                _ => ffi::mv_window_restore(),
+            }
+        };
+        if accepted == 0 {
+            Err(Error::Platform("window state request failed"))
+        } else {
+            Ok(())
+        }
+    }
+    pub fn resized(&self) -> bool {
+        unsafe { ffi::mv_window_resized() != 0 }
     }
     /// Configured virtual dimensions, or the logical window size when unset.
     pub fn game_size(&self) -> (i32, i32) {

@@ -854,6 +854,24 @@ function set_window_size(width, height) end
 ---@return integer width
 ---@return integer height
 function window_size() end
+--- True for a logical window-size change committed to the current tick.
+function window_resized() end
+--- Read the signed logical desktop position.
+function window_position() end
+--- Request a signed logical desktop position.
+function set_window_position(x, y) end
+--- Request centering in the monitor work area.
+function window_center() end
+--- Request minimization.
+function window_minimize() end
+--- Request maximization.
+function window_maximize() end
+--- Restore a minimized or maximized window.
+function window_restore() end
+--- Return "normal", "minimized", or "maximized".
+function window_state() end
+--- Return whether the window has focus.
+function window_focused() end
 
 ---@return integer width
 ---@return integer height

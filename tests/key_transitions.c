@@ -45,6 +45,32 @@ main(void)
     mv_input_tick();
     assert(!mv_key_pressed(MV_KEY_SPACE) && !mv_key_released(MV_KEY_SPACE));
     mv_input_open();
+    mv_window_resize_sample(800, 600);
+    mv_input_tick();
+    assert(!mv_window_resized());
+    mv_window_resize_sample(900, 600);
+    mv_window_resize_sample(900, 600);
+    assert(!mv_window_resized());
+    mv_input_tick();
+    assert(mv_window_resized() && mv_window_resized());
+    mv_input_tick();
+    assert(!mv_window_resized());
+    mv_window_resize_sample(900, 600);
+    mv_input_tick();
+    assert(!mv_window_resized());
+    mv_window_resize_sample(900, 700);
+    mv_input_tick();
+    assert(mv_window_resized());
+    /* A resize followed by a return to the baseline before a tick is still
+     * one observed resize event. */
+    mv_window_resize_sample(1000, 700);
+    mv_window_resize_sample(900, 700);
+    mv_input_tick();
+    assert(mv_window_resized());
+    mv_input_tick();
+    assert(!mv_window_resized());
+    mv_input_open();
+    assert(!mv_window_resized());
     mv_keyboard_sample(MV_KEY_SPACE, 1, 0);
     mv_mouse_sample(MV_MOUSE_LEFT, 1, 0);
     mv_pad_sample(0, 1, 1u << MV_PAD_A);

@@ -27,6 +27,9 @@ text. Use `game.audio()` before `run()` to open a shared audio service on demand
 The runner services that device once per render iteration. Exit occurs on
 window close, Escape, `p.quit()`, or when no processes remain. All remaining
 processes are cancelled before the window lease is released.
+Set `GameOptions::resizable` to `Some(false)` before calling
+`Game::windowed_with_options` to disable user resizing. `None` and `Some(true)`
+keep the default resizable window.
 
 Use `p.key_down(Key::Left)`, `p.key_pressed(Key::Space)`, and the corresponding
 release, mouse, controller and text methods from any process with a managed
@@ -83,7 +86,19 @@ Use `window.set_size(640, 360)?` on a desktop GLFW window between frames.
 while a frame guard is active, or `Platform` if the backend rejects the
 request. Read the current logical dimensions with `size`. The window system
 can constrain the requested size or apply the change after processing events.
+Use `Window::open_resizable` or `Window::open_with_mode_resizable` for an
+explicit startup policy. `Window::open_with_game_resolution_resizable` also
+supports a virtual game resolution. Existing open methods remain resizable.
 See the [runtime resize example](../../examples/features/window-resize/README.md).
+
+`Window::position()` reads signed logical desktop coordinates, while
+`set_position(x, y)` requests a position. `center`, `minimize`, `maximize` and
+`restore` submit operating-system requests; `state()` and `focused()` query
+observed state. Calls that request changes return `Busy` during a frame and
+`Platform` when unsupported or rejected. Position and centering are unsupported
+on Wayland. State operations require a desktop GLFW window manager. `resized()`
+reads the non-consuming tick snapshot after `input_tick()`; it does not consume
+the event. Focus changes do not pause processes.
 
 `frame` begins drawing with a background color. Its borrowed guard ends drawing
 and captures platform events on drop, including during unwind. Nested frames

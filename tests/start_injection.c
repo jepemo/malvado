@@ -33,6 +33,8 @@ static int contexts_created, contexts_destroyed, states_created, states_closed;
 static int windows_opened, windows_closed;
 static int options_window_attempts;
 static int game_window_attempts;
+static int resizable_window_attempts;
+static int last_resizable;
 
 MvResult test_process_spawn_prepared(MvContext *ctx, MvProcessId creator, MvProcessId owner,
                                     int64_t priority, MvProcessStep step, MvProcessDestroy destroy,
@@ -90,6 +92,7 @@ int test_window_open(int width, int height, const char *title)
 int test_window_open_options(const MvWindowOptions *options)
 {
     options_window_attempts++;
+    last_resizable = 1;
     if (failure == WINDOW) return 0;
     int opened = mv_window_open_options(options);
     if (opened) windows_opened++;
@@ -99,8 +102,30 @@ int test_window_open_options(const MvWindowOptions *options)
 int test_window_open_game(const MvWindowOptions *options, const MvGameResolution *game)
 {
     game_window_attempts++;
+    last_resizable = 1;
     if (failure == WINDOW) return 0;
     int opened = mv_window_open_game(options, game);
+    if (opened) windows_opened++;
+    return opened;
+}
+
+int test_window_open_options_resizable(const MvWindowOptions *options, int resizable)
+{
+    resizable_window_attempts++;
+    last_resizable = resizable;
+    if (failure == WINDOW) return 0;
+    int opened = mv_window_open_options_resizable(options, resizable);
+    if (opened) windows_opened++;
+    return opened;
+}
+
+int test_window_open_game_resizable(const MvWindowOptions *options,
+                                    const MvGameResolution *game, int resizable)
+{
+    resizable_window_attempts++;
+    last_resizable = resizable;
+    if (failure == WINDOW) return 0;
+    int opened = mv_window_open_game_resizable(options, game, resizable);
     if (opened) windows_opened++;
     return opened;
 }
@@ -113,7 +138,7 @@ void test_window_close(void)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 3);
+    assert(argc == 4);
     char *headless[] = {"malvado-run", "--headless", argv[1]};
     char *windowed[] = {"malvado-run", argv[1]};
     for (int i = CONTEXT; i <= WINDOW; i++) {
@@ -141,6 +166,29 @@ int main(int argc, char **argv)
     failure = NONE;
     assert(malvado_run(3, headless) == 0);
     assert(contexts_created == contexts_destroyed && states_created == states_closed);
+
+    static const char *const startup_resizable_packets[] = {"v1", "v1;z=0", "v1;z=1"};
+    static const int expected_resizable[] = {1, 0, 1};
+    for (size_t i = 0; i < sizeof(startup_resizable_packets) /
+                            sizeof(startup_resizable_packets[0]); ++i) {
+        char startup[64];
+        char *args[] = {"malvado-run", startup, argv[2]};
+        snprintf(startup, sizeof(startup), "--project-startup=%s",
+                 startup_resizable_packets[i]);
+        resizable_window_attempts = options_window_attempts = 0;
+        failure = WINDOW;
+        assert(malvado_run(3, args) == 1);
+        assert(last_resizable == expected_resizable[i]);
+        assert(options_window_attempts + resizable_window_attempts == 1);
+    }
+    {
+        char *override[] = {"malvado-run", "--project-startup=v1;z=0", argv[3]};
+        options_window_attempts = resizable_window_attempts = 0;
+        failure = WINDOW;
+        assert(malvado_run(3, override) == 1);
+        assert(last_resizable == 1);
+        assert(options_window_attempts + resizable_window_attempts == 1);
+    }
 
 #ifndef __ANDROID__
     char *caught_game[] = {"malvado-run", "--project-startup=v1;q=80,60,i", argv[2]};
