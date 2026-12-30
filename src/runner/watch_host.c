@@ -271,11 +271,10 @@ watch_u32(uint32_t *value)
 }
 
 static char **
-watch_start_arguments(int *argc)
+watch_start_arguments(int *argc, unsigned char marker)
 {
-    unsigned char marker;
     uint32_t count, total = 0;
-    if (!watch_read_exact(&marker, 1) || marker != 'S' || !watch_u32(&count) ||
+    if (marker != 'S' || !watch_u32(&count) ||
         count > WATCH_ARG_LIMIT) return NULL;
     char **arguments = calloc((size_t)count + 2, sizeof(*arguments));
     if (!arguments) return NULL;
@@ -323,10 +322,9 @@ watch_retire(int result, int retain)
 }
 
 int
-malvado_watch_host_run(int argc, char **argv, int host_argument)
+malvado_watch_host_run(int argc, char **argv, const char *endpoint)
 {
-    const char *prefix = "--watch-host=";
-    if (!watch_connect(argv[host_argument] + strlen(prefix))) {
+    if (!watch_connect(endpoint)) {
         fprintf(stderr, "malvado: cannot open private watch transport\n");
         return 1;
     }
@@ -336,9 +334,6 @@ malvado_watch_host_run(int argc, char **argv, int host_argument)
         watch_close();
         return 1;
     }
-    memmove(&argv[host_argument], &argv[host_argument + 1],
-            (size_t)(argc - host_argument) * sizeof(*argv));
-    --argc;
     int status = 0;
     int retained = 0;
     char *program = argv[0];
@@ -367,7 +362,16 @@ malvado_watch_host_run(int argc, char **argv, int host_argument)
                 if (transport_failed) break;
                 continue;
             }
-            next = watch_start_arguments(&argc);
+            unsigned char marker;
+            if (!watch_read_exact(&marker, 1)) {
+                transport_failed = 1;
+                break;
+            }
+            /* R can arrive after the previous generation has already retired.
+             * Consume it here, then return to the window/event loop. Do not
+             * block the owner thread waiting for an S that validation may defer. */
+            if (marker == 'R') continue;
+            next = watch_start_arguments(&argc, marker);
             break;
         }
         if (!next) {

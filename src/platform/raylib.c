@@ -841,7 +841,9 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     watch_resume_window = 0;
     if (reuse && mode != MV_WINDOW_MODE_WINDOWED) {
         /* Lua-authored modes are known only after the fresh chunk runs. Reopen
-         * the native window in this same generation; never execute Lua twice. */
+         * only the native window in this same generation; replaying the chunk
+         * would duplicate top-level side effects. The retained host and its
+         * process containment remain unchanged. */
         malvado_watch_window_finish(0);
         reuse = 0;
     }

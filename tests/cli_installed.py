@@ -1567,7 +1567,7 @@ end }
         raise RuntimeError(f"Relocated export did not use authored fullscreen mode: {stdout}{stderr}")
 
 
-def check_graphical_watch_retained(cli, work, env):
+def check_graphical_watch_retained(cli, runner, work, env):
     """Exercise retained-window generations through the installed CLI."""
     project = work / "retained graphical watch"
     project.mkdir()
@@ -1584,7 +1584,8 @@ time.sleep(120)
 """)
     watch_env = dict(env, RETAINED_EVENTS=str(events),
                      RETAINED_WORKER_PIDS=str(worker_pids_file),
-                     RETAINED_WORKER_PYTHON=sys.executable)
+                     RETAINED_WORKER_PYTHON=sys.executable,
+                     RETAINED_WORKER_SCRIPT=str(worker_script))
 
     def settings(width=420, mode="windowed"):
         write(manifest, f'''schema_version = 1
@@ -1598,7 +1599,8 @@ mode = "{mode}"
 resizable = true
 ''')
 
-    def source(label, behavior="loop", resize=False, lua_mode=None):
+    def source(label, behavior="loop", resize=False, lua_mode=None, lua_title=None,
+               worker_count=1):
         if behavior == "loop":
             body = '''local game = mv.process(function()
     while true do
@@ -1609,6 +1611,13 @@ end)
 game()'''
         elif behavior == "blocked":
             body = "while true do end"
+        elif behavior == "initializer-error":
+            body = 'error("retained initializer failure")'
+        elif behavior == "tick-error":
+            body = '''local game = mv.process(function()
+    error("retained tick failure")
+end)
+game()'''
         else:
             body = ""
         placement = ""
@@ -1620,13 +1629,20 @@ game()'''
             else:
                 placement = "mv.set_window_size(600, 360)\nmv.set_window_position(100, 150)"
         descendant = ""
-        if behavior == "loop" and os.name == "posix":
+        if behavior in ("loop", "blocked") and os.name == "posix":
             descendant = (
-                'os.execute("\\"" .. os.getenv("RETAINED_WORKER_PYTHON") .. '
-                f'"\\" \\"{worker_script}\\" {label} >/dev/null 2>&1 &")'
+                f'''local command = string.format('"%s" "%s" {label} >/dev/null 2>&1 &',
+    os.getenv("RETAINED_WORKER_PYTHON"), os.getenv("RETAINED_WORKER_SCRIPT"))
+os.execute(command)'''
             )
-        elif behavior == "loop" and os.name == "nt":
-            descendant = 'os.execute("start /b cmd /c ping -n 120 127.0.0.1 >NUL")'
+        elif behavior in ("loop", "blocked") and os.name == "nt":
+            descendant = (
+                f'''for index = 1, {worker_count} do
+    local command = string.format('start /b "" "%s" "%s" {label} >NUL 2>&1',
+    os.getenv("RETAINED_WORKER_PYTHON"), os.getenv("RETAINED_WORKER_SCRIPT"))
+os.execute(command)'''
+                + "\nend"
+            )
         resources = ""
         if label == "initial":
             resources = '''assert(mv.load_image("red.png"))
@@ -1635,7 +1651,12 @@ assert(mv.load_sound("silence.wav"))'''
             resources = '''local resources = mv.debug.stats().resources
 assert(resources.window.textures == 0)
 assert(resources.audio == nil)'''
-        start_options = f', {{window_mode = "{lua_mode}"}}' if lua_mode else ""
+        option_fields = []
+        if lua_mode:
+            option_fields.append(f'window_mode = "{lua_mode}"')
+        if lua_title:
+            option_fields.append(f'title = "{lua_title}"')
+        start_options = f', {{{", ".join(option_fields)}}}' if option_fields else ""
         return f'''local mv = require("malvado")
 assert(_G.retained_previous_generation == nil)
 _G.retained_previous_generation = "{label}"
@@ -1654,7 +1675,10 @@ end{start_options})
     fixtures = Path(__file__).resolve().parent / "fixtures"
     shutil.copyfile(fixtures / "red.png", project / "red.png")
     shutil.copyfile(fixtures / "silence.wav", project / "silence.wav")
-    write(entry, source("initial", resize=True))
+    write(
+        entry,
+        source("initial", resize=True, worker_count=18 if os.name == "nt" else 1),
+    )
     with output.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
             [cli, "run", "--watch", str(project)], cwd=work, env=watch_env,
@@ -1764,7 +1788,7 @@ end{start_options})
             ).strip()
         return pid, started
 
-    def generation_workers(label):
+    def generation_workers(label, expected=1):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             if worker_pids_file.exists():
@@ -1773,10 +1797,12 @@ end{start_options})
                         line.split() for line in worker_pids_file.read_text().splitlines()
                     ) if owner == label
                 }
-                if workers:
+                if len(workers) >= expected:
                     return workers
             time.sleep(0.02)
-        raise RuntimeError(f"No worker PID was published for generation {label!r}")
+        raise RuntimeError(
+            f"Expected {expected} worker PIDs for generation {label!r}"
+        )
 
     def live_process(pid):
         if os.name == "nt":
@@ -1789,7 +1815,7 @@ end{start_options})
             return False
         return bool(state) and not state.startswith("Z")
 
-    def native_window(pid):
+    def native_window(pid, allow_absent=False):
         if sys.platform == "darwin" and swift_probe:
             rows = subprocess.check_output([swift_probe, str(pid)], text=True).splitlines()
             if len(rows) != 1:
@@ -1814,13 +1840,21 @@ end{start_options})
                 return True
 
             user.EnumWindows(visit, 0)
+            if not found and allow_absent:
+                return None
             if len(found) != 1:
                 raise RuntimeError(f"Expected one retained Windows window: {found}")
             return found[0]
         if os.name == "posix" and shutil.which("xdotool") and shutil.which("xwininfo"):
-            rows = subprocess.check_output(
-                ["xdotool", "search", "--onlyvisible", "--pid", str(pid)], text=True,
-            ).splitlines()
+            result = subprocess.run(
+                ["xdotool", "search", "--onlyvisible", "--pid", str(pid)],
+                text=True, capture_output=True,
+            )
+            if result.returncode == 1:
+                return None
+            if result.returncode != 0:
+                raise RuntimeError(f"xdotool could not search for PID {pid}: {result.stderr}")
+            rows = result.stdout.splitlines()
             if len(rows) == 1:
                 details = subprocess.check_output(["xwininfo", "-id", rows[0]], text=True)
                 geometry = []
@@ -1829,6 +1863,8 @@ end{start_options})
                         if label in line:
                             geometry.append(float(line.split()[-1]))
                 return int(rows[0]), tuple(geometry)
+            if len(rows) > 1:
+                raise RuntimeError(f"Expected one retained X11 window for PID {pid}: {rows}")
         # Native identity is unavailable only on a graphical host without the
         # platform probe tools. PID and all behavioral checks still run.
         return None
@@ -1862,7 +1898,9 @@ end{start_options})
         first_pid = host_pid()
         first_window = native_window(first_pid)
         first_descendants = descendants(first_pid)
-        first_workers = generation_workers("initial") if os.name == "posix" else set()
+        first_workers = generation_workers(
+            "initial", 18 if os.name == "nt" else 1,
+        )
         save(source("second"))
         wait_text(events, "second\n")
         second_pid = host_pid()
@@ -1887,20 +1925,72 @@ end{start_options})
         if third_window is not None and second_window is not None and third_window[1] == second_window[1]:
             raise RuntimeError("Changed authored dimensions did not resize the retained window")
 
-        save('error("retained post-teardown failure")')
-        wait_text(output, "retained post-teardown failure")
+        save(source("initializer-failure", behavior="initializer-error"))
+        wait_text(events, "initializer-failure\n")
+        wait_text(output, "retained initializer failure")
         failed_window = native_window(host_pid())
         same_window(third_window, failed_window)
-        save(source("recovered"))
-        wait_text(events, "recovered\n")
+        if sys.platform == "darwin" and swift_probe and failed_window is None:
+            raise RuntimeError("Initializer failure did not leave its neutral native window open")
+        save(source("recovered-from-initializer"))
+        wait_text(events, "recovered-from-initializer\n")
         recovered_pid = host_pid()
         if recovered_pid != first_pid:
-            raise RuntimeError("Post-teardown Lua failure replaced the retained host")
+            raise RuntimeError("Initializer failure replaced the retained host")
         same_window(failed_window, native_window(recovered_pid))
+
+        save(source("tick-failure", behavior="tick-error"))
+        wait_text(events, "tick-failure\n")
+        wait_text(output, "retained tick failure")
+        tick_failed_window = native_window(host_pid())
+        same_window(failed_window, tick_failed_window)
+        if sys.platform == "darwin" and swift_probe and tick_failed_window is None:
+            raise RuntimeError("Tick failure did not leave its neutral native window open")
+        if os.name == "nt" and tick_failed_window is not None:
+            neutral_pid = host_pid()
+            if neutral_pid != first_pid:
+                raise RuntimeError("Neutral-window identity changed before WM_CLOSE")
+            neutral_window = native_window(neutral_pid)
+            if neutral_window is None or neutral_window[0] != tick_failed_window[0]:
+                raise RuntimeError(
+                    f"Neutral window identity changed before WM_CLOSE: "
+                    f"{tick_failed_window} -> {neutral_window}"
+                )
+            import ctypes
+            from ctypes import wintypes
+
+            user = ctypes.windll.user32
+            if not user.PostMessageW(
+                wintypes.HWND(neutral_window[0]), 0x0010, 0, 0,
+            ):
+                raise ctypes.WinError()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if native_window(host_pid(), allow_absent=True) is None:
+                    break
+                time.sleep(0.03)
+            else:
+                raise RuntimeError("Neutral retained window did not close on WM_CLOSE")
+            if host_pid() != first_pid or process.poll() is not None:
+                raise RuntimeError("Closing the neutral window also stopped the watcher")
+        save(source("recovered-from-tick"))
+        wait_text(events, "recovered-from-tick\n")
+        recovered_host_pid = host_pid()
+        if recovered_host_pid != first_pid:
+            raise RuntimeError("Tick failure replaced the retained host")
+        recovered_window = native_window(first_pid)
+        if os.name == "nt" and tick_failed_window is not None:
+            if recovered_window is None:
+                raise RuntimeError("A later save did not create a visible replacement window")
+            if recovered_window[0] == tick_failed_window[0]:
+                raise RuntimeError("A later save reused the destroyed neutral HWND")
+        else:
+            same_window(tick_failed_window, recovered_window)
 
         save(source("blocked", behavior="blocked"))
         wait_text(events, "blocked\n")
         blocked_pid = host_pid()
+        blocked_workers = generation_workers("blocked")
         save(source("after-blocked"))
         wait_text(events, "after-blocked\n", timeout=20)
         replacement_pid = host_pid()
@@ -1908,6 +1998,8 @@ end{start_options})
             raise RuntimeError("Blocked generation did not use a full host restart")
         if "Retained-window retirement timed out or failed" not in read_log():
             raise RuntimeError("Blocked fallback was not reported")
+        if any(live_process(pid) for pid in blocked_workers):
+            raise RuntimeError(f"Blocked-generation worker survived fallback: {blocked_workers}")
 
         save(source("natural", behavior="natural"))
         wait_text(events, "natural\n")
@@ -1930,6 +2022,19 @@ end{start_options})
         wait_text(events, "lua-windowed-mode\n")
         if host_pid() != replacement_pid:
             raise RuntimeError("Lua-authored windowed mode replaced the retained host")
+        for label, title in (
+            ("lua-borderless", None),
+            ("lua-borderless-retitled", "Retitled borderless"),
+        ):
+            save(source(label, lua_mode="borderless", lua_title=title))
+            wait_text(events, f"{label}\n")
+            if host_pid() != replacement_pid:
+                raise RuntimeError(f"Lua-authored borderless mode replaced the host for {label}")
+            if events.read_text(encoding="utf-8").count(f"{label}\n") != 1:
+                raise RuntimeError(f"Lua-authored borderless generation {label} ran more than once")
+        for label in ("lua-full-mode", "lua-borderless", "lua-borderless-retitled"):
+            if events.read_text(encoding="utf-8").count(f"{label}\n") != 1:
+                raise RuntimeError(f"Lua-authored mode generation {label} ran more than once")
 
         settings(480, "fullscreen")
         # macOS `ps lstart` has one-second resolution. Keep this identity check
@@ -1972,7 +2077,7 @@ end{start_options})
         wait_text(events, "after-crash\n")
         if host_pid() == windowed_pid:
             raise RuntimeError("Crashed host was reused")
-        final_workers = generation_workers("after-crash") if os.name == "posix" else set()
+        final_workers = generation_workers("after-crash")
         final_descendants = descendants(host_pid())
     finally:
         if process.poll() is None:
@@ -1989,6 +2094,287 @@ end{start_options})
             raise RuntimeError("A retained game descendant survived watcher interruption")
         if any(live_process(pid) for pid in final_workers):
             raise RuntimeError(f"A retained worker survived watcher interruption: {final_workers}")
+
+    loose_root = work / "explicit loose script"
+    loose_root.mkdir()
+    loose_script = loose_root / "nivel café.lua"
+    loose_events = work / "explicit retained events"
+    loose_log = work / "explicit retained watch.log"
+
+    def loose_source(label):
+        return f'''local mv = require("malvado")
+assert(_G.explicit_previous_generation == nil)
+_G.explicit_previous_generation = "{label}"
+local expected = {{"two words", "", "--", "--watch-host=literal", "café 🐈"}}
+local actual = mv.game_args()
+assert(#actual == #expected)
+for index, value in ipairs(expected) do assert(actual[index] == value) end
+local function mark()
+    local event = assert(io.open(os.getenv("RETAINED_EVENTS"), "a"))
+    event:write("{label}\\n")
+    event:close()
+end
+local game = mv.process(function()
+    mv.frame()
+    mark()
+    while true do mv.frame() end
+end)
+mv.start(function() game() end)
+'''
+
+    write(loose_script, loose_source("loose-one"))
+    loose_env = dict(env, RETAINED_EVENTS=str(loose_events))
+    with loose_log.open("w", encoding="utf-8") as log:
+        loose_process = subprocess.Popen(
+            [cli, "run", "--watch", str(loose_script), "--",
+             "two words", "", "--", "--watch-host=literal", "café 🐈"],
+            cwd=work, env=loose_env, stdout=log, stderr=subprocess.STDOUT,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
+        )
+
+    def loose_host_pid():
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            children = [child for child, parent in process_rows() if parent == loose_process.pid]
+            if len(children) == 1:
+                return children[0]
+            if loose_process.poll() is not None:
+                break
+            time.sleep(0.02)
+        raise RuntimeError(
+            f"Expected one explicit-script watch host: "
+            f"{loose_log.read_text(encoding='utf-8', errors='replace')}"
+        )
+
+    def wait_loose(label):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if loose_events.exists() and f"{label}\n" in loose_events.read_text(encoding="utf-8"):
+                return
+            if loose_process.poll() is not None:
+                break
+            time.sleep(0.03)
+        raise RuntimeError(
+            f"Explicit-script watch did not run {label}: "
+            f"{loose_log.read_text(encoding='utf-8', errors='replace')}"
+        )
+
+    def wait_loose_window(pid):
+        deadline = time.monotonic() + 5
+        x11_probe = (
+            os.name == "posix"
+            and shutil.which("xdotool")
+            and shutil.which("xwininfo")
+        )
+        while time.monotonic() < deadline:
+            try:
+                window = native_window(pid)
+            except RuntimeError as error:
+                if "Expected one retained macOS window: []" not in str(error):
+                    raise
+                window = None
+            if window is not None or not (
+                (sys.platform == "darwin" and swift_probe) or x11_probe
+            ):
+                return window
+            time.sleep(0.03)
+        raise RuntimeError("Explicit-script retained window did not appear")
+
+    try:
+        wait_loose("loose-one")
+        loose_pid = loose_host_pid()
+        loose_window = wait_loose_window(loose_pid)
+        save_loose = loose_script.with_suffix(".tmp")
+        write(save_loose, loose_source("loose-two"))
+        os.replace(save_loose, loose_script)
+        wait_loose("loose-two")
+        if loose_host_pid() != loose_pid:
+            raise RuntimeError(
+                "Explicit Unicode script restart replaced the retained host: "
+                + loose_log.read_text(encoding="utf-8", errors="replace")
+            )
+        same_window(loose_window, wait_loose_window(loose_pid))
+        if loose_events.read_text(encoding="utf-8").count("loose-two\n") != 1:
+            raise RuntimeError("Explicit-script generation ran more than once")
+    finally:
+        if loose_process.poll() is None:
+            loose_process.send_signal(
+                signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT
+            )
+            try:
+                loose_process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                loose_process.kill()
+                loose_process.wait(timeout=5)
+        if loose_process.returncode != 0:
+            raise RuntimeError(
+                f"Explicit-script watch did not stop cleanly: "
+                f"{loose_log.read_text(encoding='utf-8', errors='replace')}"
+            )
+
+    if (
+        sys.platform.startswith("linux")
+        and shutil.which("xdotool")
+        and shutil.which("xwininfo")
+    ):
+        import socket
+
+        late_root = work / "real host late retirement"
+        late_root.mkdir()
+        late_script = late_root / "main.lua"
+        late_events = late_root / "events"
+        late_log = late_root / "host.log"
+        write(late_script, '''local mv = require("malvado")
+local function mark()
+    local event = assert(io.open(os.getenv("LATE_HOST_EVENTS"), "a"))
+    event:write("started\\n")
+    event:close()
+end
+local game = mv.process(function()
+    mv.frame()
+    mark()
+    while true do mv.frame() end
+end)
+mv.start(function()
+    mv.set_window_size(440, 260)
+    game()
+end)
+''')
+        request_parent, request_host = socket.socketpair()
+        reply_parent, reply_host = socket.socketpair()
+        host_env = dict(
+            env,
+            LATE_HOST_EVENTS=str(late_events),
+            MALVADO_INTERNAL_WATCH_CHANNEL=(
+                f"{request_host.fileno()},{reply_host.fileno()}"
+            ),
+        )
+        with late_log.open("w", encoding="utf-8") as log:
+            host = subprocess.Popen(
+                [str(runner), str(late_script)],
+                cwd=late_root,
+                env=host_env,
+                pass_fds=(request_host.fileno(), reply_host.fileno()),
+                process_group=0,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+        request_host.close()
+        reply_host.close()
+
+        def receive(channel, length, timeout=5):
+            deadline = time.monotonic() + timeout
+            data = bytearray()
+            while len(data) < length:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError(f"Timed out reading real-host IPC: {late_log.read_text()}")
+                channel.settimeout(remaining)
+                chunk = channel.recv(length - len(data))
+                if not chunk:
+                    raise RuntimeError(f"Real watch host disconnected: {late_log.read_text()}")
+                data.extend(chunk)
+            return bytes(data)
+
+        def visible_window():
+            result = subprocess.run(
+                ["xdotool", "search", "--onlyvisible", "--pid", str(host.pid)],
+                text=True, capture_output=True,
+            )
+            if result.returncode == 1:
+                return None
+            if result.returncode != 0:
+                raise RuntimeError(f"xdotool failed: {result.stderr}")
+            rows = result.stdout.splitlines()
+            if len(rows) > 1:
+                raise RuntimeError(f"Real watch host has multiple visible windows: {rows}")
+            return int(rows[0]) if rows else None
+
+        def wait_for_window(expected, timeout=5):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                window = visible_window()
+                if (window is not None) == expected:
+                    return window
+                if host.poll() is not None:
+                    break
+                time.sleep(0.03)
+            raise RuntimeError(
+                f"Real watch host window visibility did not become {expected}: "
+                f"{late_log.read_text(encoding='utf-8', errors='replace')}"
+            )
+
+        def wait_for_event(count):
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                if (
+                    late_events.exists()
+                    and late_events.read_text(encoding="utf-8").count("started\n") >= count
+                ):
+                    return
+                if host.poll() is not None:
+                    break
+                time.sleep(0.03)
+            raise RuntimeError(
+                f"Real watch host did not start generation {count}: "
+                f"{late_log.read_text(encoding='utf-8', errors='replace')}"
+            )
+
+        host_sheltered = False
+        try:
+            if receive(reply_parent, 1) != b"H":
+                raise RuntimeError("Real watch host did not send H")
+            request_parent.sendall(b"A")
+            wait_for_event(1)
+            window_id = wait_for_window(True)
+            request_parent.sendall(b"R")
+            if receive(reply_parent, 1) != b"R":
+                raise RuntimeError("Real watch host did not acknowledge retirement")
+            retired = receive(reply_parent, 3)
+            host_sheltered = True
+            if retired[0] != ord("C") or retired[2] != 1:
+                raise RuntimeError(f"Real watch host did not retain its window: {retired!r}")
+
+            # Model a retirement byte that was already in flight when C won the
+            # supervisor race. No S is sent during this interval.
+            request_parent.sendall(b"R")
+            time.sleep(0.15)
+            subprocess.run(["xdotool", "windowclose", str(window_id)], check=True, timeout=3)
+            wait_for_window(False, timeout=2)
+
+            argument = os.fsencode(late_script)
+            request_parent.sendall(b"S" + (1).to_bytes(4, "little")
+                                   + len(argument).to_bytes(4, "little") + argument)
+            if receive(reply_parent, 1) != b"B":
+                raise RuntimeError("Real watch host did not become ready after the deferred S")
+            host_sheltered = False
+            request_parent.sendall(b"G")
+            wait_for_event(2)
+            replacement_window = wait_for_window(True)
+            if replacement_window == window_id:
+                raise RuntimeError("Real watch host reused the closed X11 window")
+        finally:
+            request_parent.close()
+            reply_parent.close()
+            if host.poll() is None:
+                if host_sheltered:
+                    host.terminate()
+                else:
+                    try:
+                        os.killpg(host.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        host.terminate()
+                try:
+                    host.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    if host_sheltered:
+                        host.kill()
+                    else:
+                        try:
+                            os.killpg(host.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            host.kill()
+                    host.wait(timeout=5)
 
 
 def check_native_projects(args, sdk, cli, work, env):
@@ -2338,7 +2724,7 @@ mv.start(function() game() end)
                          env=dict(env, MALVADO_LOG_LEVEL="error"))
             if "AUDIO:" not in output.stderr:
                 raise RuntimeError(f"The null-audio test did not log audio startup:\n{output.stderr}")
-        check_graphical_watch_retained(cli, work, env)
+        check_graphical_watch_retained(cli, runner, work, env)
         if sys.platform == "darwin":
             check_graphical_cli_modes(cli, work, env)
 

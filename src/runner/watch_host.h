@@ -17,6 +17,6 @@
 #define MALVADO_WATCH_HOST_H
 
 /* Private entry point used only by the installed development companion. */
-int malvado_watch_host_run(int argc, char **argv, int host_argument);
+int malvado_watch_host_run(int argc, char **argv, const char *endpoint);
 
 #endif

@@ -248,8 +248,14 @@ pub(crate) fn run(
                         return Ok(0);
                     }
                     if let Err(error) = running.start_generation(&command) {
+                        let may_have_executed = error.may_have_executed;
                         eprintln!(
-                            "[watch] Cannot confirm retained generation start ({error}). The revision will not be replayed; waiting for a new change..."
+                            "[watch] Cannot confirm retained generation start ({error}). {}",
+                            if may_have_executed {
+                                "The revision will not be replayed; waiting for a new change..."
+                            } else {
+                                "The generation was not authorized; using a full process restart."
+                            }
                         );
                         if !running.stop() {
                             eprintln!(
@@ -258,10 +264,10 @@ pub(crate) fn run(
                             return Err(1);
                         }
                         child = None;
-                        // START may have reached the host, and a late B or G
-                        // makes execution ambiguous. Do not spawn this revision
-                        // in a second host during the same debounce pass.
-                        reused_host = true;
+                        // Only a failed G write is ambiguous. A packet or B
+                        // failure is known to precede authorization and is safe
+                        // to retry after the old host's containment is confirmed.
+                        reused_host = may_have_executed;
                     }
                 }
                 Ok(false) => {

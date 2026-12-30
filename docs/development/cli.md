@@ -169,11 +169,16 @@ On compatible desktop windowed builds, the development companion keeps the
 native window and its host process while it retires the old generation. The
 window keeps its position, monitor and user-adjusted size when the authored
 size is unchanged. A changed authored size is applied explicitly. Focus remains
-under window-manager control. Borderless or fullscreen modes, an unavailable
-retained host, or a blocked retirement use the bounded full process restart
-workflow instead. A failed replacement leaves a responsive neutral waiting
-window; closing it or ordinary game completion leaves the watcher idle until a
-watched change.
+under window-manager control.
+
+Manifest and CLI modes that select borderless or fullscreen use a bounded full
+process restart. Lua `mv.start` options are known only after Lua top-level code
+has run. If those options select borderless or fullscreen during a retained
+restart, the companion closes and recreates the native window in the same host
+and generation. It does not evaluate Lua a second time. This path does not
+promise native-window identity for either mode. A failed replacement leaves a
+responsive neutral waiting window; closing it or ordinary game completion
+leaves the watcher idle until a watched change.
 
 Syntax validation and project resolution happen before the current generation
 is stopped; passing validation does not confirm that the new game initialized
