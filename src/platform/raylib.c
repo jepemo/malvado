@@ -799,6 +799,15 @@ malvado_watch_window_retain(void)
     if (IsWindowReady()) watch_suspend_window = 1;
 }
 
+static void
+watch_reuse_window_failure(const char *operation)
+{
+    TraceLog(LOG_ERROR, "Cannot %s on the retained window; keeping it for the next save",
+             operation);
+    malvado_watch_window_retain();
+    mv_window_close();
+}
+
 void
 malvado_watch_window_finish(int retain)
 {
@@ -930,23 +939,35 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     }
     if (reuse) {
         MvWindowMode actual;
+        int authored_size_changed =
+            width != watch_authored_width || height != watch_authored_height;
+        int mode_ready = 0;
         /* Lua-authored modes are known only after top-level Lua runs. Apply
          * them to this retained window; only restore windowed placement when
          * leaving a non-windowed mode, then apply any authored resize below. */
-        if (!mv_window_mode(&actual) ||
-            (actual != MV_WINDOW_MODE_WINDOWED && !mv_window_set_mode(MV_WINDOW_MODE_WINDOWED))) {
-            mv_window_close();
+        if (!mv_window_mode(&actual)) {
+            watch_reuse_window_failure("inspect Lua-authored window mode");
             return 0;
         }
-        /* An authored size change is explicit. If the authored dimensions are
-         * unchanged, preserve the size the user or window manager selected. */
-        if ((width != watch_authored_width || height != watch_authored_height) &&
-            !mv_window_set_size(width, height)) {
-            mv_window_close();
+        mode_ready = actual == mode && !authored_size_changed;
+        if (!mode_ready) {
+            if (actual != MV_WINDOW_MODE_WINDOWED &&
+                !mv_window_set_mode(MV_WINDOW_MODE_WINDOWED)) {
+                watch_reuse_window_failure("restore the retained windowed placement");
+                return 0;
+            }
+            /* An authored size change is explicit. If the authored dimensions
+             * are unchanged, preserve the size the user or window manager chose. */
+            if (authored_size_changed && !mv_window_set_size(width, height)) {
+                watch_reuse_window_failure("apply the authored retained-window size");
+                return 0;
+            }
+        }
+        if (!mode_ready && mode != MV_WINDOW_MODE_WINDOWED && !mv_window_set_mode(mode)) {
+            watch_reuse_window_failure("apply the Lua-authored window mode");
             return 0;
         }
-    }
-    if (mode != MV_WINDOW_MODE_WINDOWED && !mv_window_set_mode(mode)) {
+    } else if (mode != MV_WINDOW_MODE_WINDOWED && !mv_window_set_mode(mode)) {
         mv_window_close();
         return 0;
     }

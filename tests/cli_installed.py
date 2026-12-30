@@ -1891,6 +1891,20 @@ end{start_options})
         if before is not None and after is not None and before[0] != after[0]:
             raise RuntimeError(f"Compatible edit replaced the native window: {before} -> {after}")
 
+    def same_geometry(before, after, label):
+        if before is not None and after is not None and before[1] != after[1]:
+            raise RuntimeError(f"{label} changed native geometry: {before} -> {after}")
+
+    def native_dimensions(window):
+        if window is None:
+            return None
+        if os.name == "nt":
+            x1, y1, x2, y2 = window[1]
+            return x2 - x1, y2 - y1
+        if sys.platform == "darwin" or (os.name == "posix" and shutil.which("xdotool")):
+            return window[1][2], window[1][3]
+        return None
+
     final_descendants = set()
     final_workers = set()
     try:
@@ -2011,7 +2025,17 @@ end{start_options})
         if host_pid() != replacement_pid:
             raise RuntimeError("Natural completion did not reuse the idle host")
         replacement_identity = host_identity()
+        default_mode_window = native_window(replacement_pid)
+        save(source("lua-window-geometry", resize=True))
+        wait_text(events, "lua-window-geometry\n")
         retained_mode_window = native_window(replacement_pid)
+        same_window(default_mode_window, retained_mode_window)
+        if (
+            default_mode_window is not None
+            and retained_mode_window is not None
+            and native_dimensions(default_mode_window) == native_dimensions(retained_mode_window)
+        ):
+            raise RuntimeError("The Lua fixture did not establish nondefault windowed geometry")
 
         save(source("lua-full-mode", lua_mode="fullscreen"))
         wait_text(events, "lua-full-mode\n")
@@ -2020,11 +2044,53 @@ end{start_options})
         same_window(retained_mode_window, native_window(replacement_pid))
         if events.read_text(encoding="utf-8").count("lua-full-mode\n") != 1:
             raise RuntimeError("Lua-authored fullscreen executed the generation twice")
+        if sys.platform.startswith("linux") and shutil.which("xdotool"):
+            fullscreen_window = native_window(replacement_pid)
+            if fullscreen_window is None:
+                raise RuntimeError("Fullscreen window was not visible before iconifying it")
+            subprocess.run(
+                ["xdotool", "windowminimize", str(fullscreen_window[0])],
+                check=True, timeout=3,
+            )
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline and native_window(replacement_pid) is not None:
+                time.sleep(0.03)
+            if native_window(replacement_pid) is not None:
+                raise RuntimeError("Window manager did not iconify the fullscreen window")
+            save(source("lua-full-mode-iconified", lua_mode="fullscreen"))
+            wait_text(events, "lua-full-mode-iconified\n")
+            if host_pid() != replacement_pid or native_window(replacement_pid) is not None:
+                raise RuntimeError("An unchanged fullscreen save disturbed its iconified window")
+            subprocess.run(
+                ["xdotool", "windowactivate", "--sync", str(fullscreen_window[0])],
+                check=True, timeout=3,
+            )
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline and native_window(replacement_pid) is None:
+                time.sleep(0.03)
+            restored_fullscreen_window = native_window(replacement_pid)
+            if restored_fullscreen_window is None:
+                raise RuntimeError("Window manager did not deiconify the fullscreen window")
+            same_window(fullscreen_window, restored_fullscreen_window)
         save(source("lua-windowed-mode", lua_mode="windowed"))
         wait_text(events, "lua-windowed-mode\n")
         if host_pid() != replacement_pid:
             raise RuntimeError("Lua-authored windowed mode replaced the retained host")
-        same_window(retained_mode_window, native_window(replacement_pid))
+        windowed_mode_window = native_window(replacement_pid)
+        same_window(retained_mode_window, windowed_mode_window)
+        same_geometry(retained_mode_window, windowed_mode_window, "Fullscreen-to-windowed restore")
+        settings(520)
+        save(source("lua-windowed-authored-resize"))
+        wait_text(events, "lua-windowed-authored-resize\n")
+        resized_mode_window = native_window(replacement_pid)
+        same_window(retained_mode_window, resized_mode_window)
+        if (
+            windowed_mode_window is not None
+            and resized_mode_window is not None
+            and native_dimensions(windowed_mode_window) == native_dimensions(resized_mode_window)
+        ):
+            raise RuntimeError("Changed authored size was not applied after windowed restore")
+        settings(480)
         for label, title in (
             ("lua-borderless", None),
             ("lua-borderless-retitled", "Retitled borderless"),
