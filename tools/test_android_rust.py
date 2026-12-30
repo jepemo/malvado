@@ -24,13 +24,13 @@ def diagnostics(log, work, prefix, linker, target, env, config):
     header = (ROOT / 'src/main.c').read_text().split('*/', 1)[0] + '*/\n'
     cases = [('previous ABI', 1, None, 'incompatible Malvado native ABI revision'),
              ('ABI mismatch', 999, None, 'incompatible Malvado native ABI revision'),
-             ('release mismatch', 2, 'wrong-release', 'incompatible Malvado native release')]
+             ('release mismatch', 'MV_ABI_VERSION', 'wrong-release', 'incompatible Malvado native release')]
     for label, abi, release, expected in cases:
         body = 'abort();' if release is None else f'return "{release}";'
-        source.write_text(header + '#include <stdint.h>\n#include <stdlib.h>\n'
+        source.write_text(header + '#include <malvado/malvado.h>\n#include <stdlib.h>\n'
                           + f'uint32_t mv_abi_version(void) {{ return {abi}; }}\n'
                           + f'const char *mv_version_string(void) {{ {body} }}\n')
-        run(log, [linker, '-c', source, '-o', fake / 'version.o'])
+        run(log, [linker, '-I', fake / 'include', '-c', source, '-o', fake / 'version.o'])
         archive.unlink()
         run(log, [linker.parent / 'llvm-ar', 'rcs', archive, fake / 'version.o'])
         rejected_env = dict(env, MALVADO_SDK_PREFIX=str(fake))

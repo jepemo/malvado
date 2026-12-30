@@ -25,8 +25,8 @@
 #include <stdio.h>
 #include <string.h>
 
-static void
-pin_test_providers(void)
+void
+malvado_test_pin_providers(void)
 {
     static int pinned;
     if (pinned || !getenv("MALVADO_PIN_TEST_PROVIDERS"))
@@ -61,7 +61,7 @@ malvado_test_pixel(int x, int y, int r, int g, int b)
         return 0;
     mv_window_flush();
 #ifdef __linux__
-    pin_test_providers();
+    malvado_test_pin_providers();
 #endif
     Image screen = LoadImageFromScreen();
     if (!screen.data)
@@ -76,7 +76,7 @@ malvado_test_frame_hash(int *light)
 {
     mv_window_flush();
 #ifdef __linux__
-    pin_test_providers();
+    malvado_test_pin_providers();
 #endif
     Image screen = LoadImageFromScreen();
     if (!screen.data)

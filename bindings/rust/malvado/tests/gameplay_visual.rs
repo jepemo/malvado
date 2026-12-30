@@ -12,6 +12,8 @@ unsafe extern "C" {
     fn mv_keyboard_sample(key: i32, pressed: i32, released: i32);
     fn malvado_test_frame_hash(light: *mut i32) -> u64;
     fn malvado_test_pixel(x: i32, y: i32, r: i32, g: i32, b: i32) -> i32;
+    #[cfg(target_os = "linux")]
+    fn malvado_test_pin_providers();
 }
 
 fn press(key: Key) {
@@ -300,6 +302,12 @@ fn managed_images() -> Result<(), Error> {
     let output = std::env::temp_dir().join(format!("malvado managed {}.png", std::process::id()));
     let path = output.clone();
     let mut game = Game::windowed(160, 120, "Managed images")?;
+    // This test runs before pixel readback, which normally pins the drivers.
+    // SAFETY: the live graphics context is on this thread.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        malvado_test_pin_providers();
+    }
     game.set_assets_dir(fixtures)?;
     let before = game.load_mutable_image(game.window()?, "red.png")?;
     let actor = game.spawn(move |p| async move {
