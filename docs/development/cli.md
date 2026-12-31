@@ -147,6 +147,33 @@ startup-gate byte on stdin, then that pipe closes. Compatible graphical
 restarts instead use a private acknowledged channel that is not inherited by
 game descendants. Use `--headless` only for games that can run without a window.
 
+Use `malvado run --watch=assets [PATH]` for an opt-in graphical desktop Lua
+workflow. Lua edits and mixed file changes keep the ordinary validated restart
+policy. A changed, simple file-backed PNG can instead update live references at
+the rendered-frame boundary. The existing image handle, processes, custom
+process state, suspended coroutines, audio and native window remain in place.
+Whole-image process graphs and retained whole-image draws follow new dimensions.
+Explicit regions stay fixed when they still fit. A symbolic `pivot = "center"`
+follows a whole-image resize; numeric pivots stay fixed. Graph-derived colliders
+follow accepted whole-image dimensions. Explicit and disabled colliders keep
+their existing behavior.
+
+The candidate PNG is read completely, decoded, checked against device limits and
+uploaded before it replaces the live texture. Missing, partial, malformed,
+unsupported or incompatible candidates leave the prior image and game unchanged,
+with a diagnostic. Save a valid version again to recover. Atlas-backed,
+indexed, mutable, animated or otherwise complex live consumers are not supported;
+their PNG change is rejected rather than silently leaving stale metadata.
+Sounds, music, fonts, shaders, data and scene files are not live-reloaded.
+`--watch=assets` requires an installed graphical desktop SDK and cannot be used
+with `--headless`. Plain `--watch` keeps its existing restart behavior.
+
+This image workflow is separate from the live-editing roadmap milestones:
+E0 watches and restarts standalone Lua games; E0.1 retains a compatible
+graphical host/window across fresh game generations; this option adds the
+bounded E2 simple-PNG replacement. E4 scene reconciliation and selective code
+reload are not implemented by this option.
+
 For a project, the watcher follows the selected Lua entry and project files,
 including Lua modules, plus the asset directory selected by the manifest. For a
 loose script, it follows that script and Lua files in its containing directory.
@@ -163,8 +190,9 @@ Put generated files in an excluded directory such as `output`. External assets
 and Lua modules can still load as usual, but edits outside the watched root do
 not trigger a restart. Native C and Rust projects do not support `--watch`.
 
-Each accepted change creates a fresh Lua VM, context, process identities and
-resource set. Runtime state is not preserved and code is not reloaded in place.
+Each accepted restart change creates a fresh Lua VM, context, process identities
+and resource set. Runtime state is not preserved and code is not reloaded in
+place. The supported PNG-only changes described above do not restart the game.
 On compatible desktop windowed builds, the development companion keeps the
 native window and its host process while it retires the old generation. The
 window keeps its position, monitor and user-adjusted size when the authored
@@ -173,8 +201,8 @@ window before resizing it. If the backend cannot restore it promptly, the
 watcher keeps the window available: restore it manually and save again. Focus
 remains under window-manager control.
 
-Manifest and CLI modes that select borderless or fullscreen use a bounded full
-process restart. Lua `mv.start` options are known only after Lua top-level code
+CLI modes that select borderless or fullscreen cannot retain the host. The
+watcher reports this fallback and uses a bounded full process restart. Lua `mv.start` options are known only after Lua top-level code
 has run. If those options select borderless or fullscreen during a retained
 restart, the companion applies the mode to the retained native window in the
 same host and generation. It does not evaluate Lua a second time. When it leaves

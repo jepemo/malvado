@@ -17,7 +17,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include "../core/process.h"
+#include "../core/process_graphics.h"
 #include "malvado/platform.h"
+#include "render_internal.h"
 
 /* Implemented by the selected image backend. */
 int malvado_image_indexed_palette_size(const MvImage *image, size_t *out);
@@ -50,6 +52,7 @@ typedef struct {
     size_t count;
     MvCollisionShape shape;
     MvPalette *palette;
+    int whole, dynamic_center;
     MvImageGraphic frames[];
 } OwnedImageGraph;
 
@@ -80,9 +83,9 @@ release_image_graph(void *data)
     free(graph);
 }
 
-MvResult
-mv_process_image_set_owned(MvContext *ctx, MvProcessRef process, MvImageGraphic graphic,
-                           void *owner, MvResourceDestroy release)
+static MvResult
+process_image_set(MvContext *ctx, MvProcessRef process, MvImageGraphic graphic,
+                  void *owner, MvResourceDestroy release, int whole, int dynamic_center)
 {
     if ((owner != NULL) != (release != NULL)) return MV_INVALID_ARGUMENT;
     void *previous;
@@ -97,7 +100,8 @@ mv_process_image_set_owned(MvContext *ctx, MvProcessRef process, MvImageGraphic 
     OwnedImageGraph *owned = malloc(sizeof(*owned));
     if (!owned) return MV_OUT_OF_MEMORY;
     if (!mv_image_retain(graphic.image)) { free(owned); return MV_OVERFLOW; }
-    *owned = (OwnedImageGraph){.graphic = graphic, .owner = owner, .release = release};
+    *owned = (OwnedImageGraph){.graphic = graphic, .owner = owner, .release = release,
+        .whole = whole, .dynamic_center = dynamic_center};
     result = malvado_process_visual_set(ctx, process, shape, owned, release_image_graph);
     if (result != MV_OK) {
         /* A failed assignment does not take the lifetime owner. */
@@ -105,6 +109,20 @@ mv_process_image_set_owned(MvContext *ctx, MvProcessRef process, MvImageGraphic 
         free(owned);
     }
     return result;
+}
+
+MvResult
+mv_process_image_set_owned(MvContext *ctx, MvProcessRef process, MvImageGraphic graphic,
+                           void *owner, MvResourceDestroy release)
+{
+    return process_image_set(ctx, process, graphic, owner, release, 0, 0);
+}
+
+MvResult
+malvado_process_image_set_reloadable(MvContext *ctx, MvProcessRef process,
+                                     MvImageGraphic graphic, int dynamic_center)
+{
+    return process_image_set(ctx, process, graphic, NULL, NULL, 1, dynamic_center != 0);
 }
 
 MvResult
@@ -123,6 +141,54 @@ mv_process_image_get(MvContext *ctx, MvProcessRef process, MvImageGraphic *out, 
     if (data) *out = ((OwnedImageGraph *)data)->graphic;
     *present = data != NULL;
     return MV_OK;
+}
+
+int
+malvado_process_image_reload_dynamic(MvContext *ctx, MvProcessRef process, int *dynamic_center)
+{
+    if (!dynamic_center) return 0;
+    void *data;
+    if (malvado_process_visual_get(ctx, process, &data) != MV_OK || !data) return 0;
+    *dynamic_center = ((OwnedImageGraph *)data)->dynamic_center;
+    return 1;
+}
+
+/* Validate every descriptor before changing any graph. Whole-image descriptors
+ * follow accepted dimensions; explicit regions remain fixed when still valid. */
+const char *
+malvado_image_graph_reload(void *data, MvImage *image, int old_width, int old_height,
+                           int width, int height, MvCollisionShape *shape, int apply)
+{
+    OwnedImageGraph *graph = data;
+    (void)old_width;
+    (void)old_height;
+    if (graph->count) {
+        for (size_t i = 0; i < graph->count; ++i)
+            if (graph->frames[i].image == image)
+                return "image animations are not supported by live image reload";
+        return NULL;
+    }
+    MvImageGraphic *graphic = &graph->graphic;
+    if (graphic->image != image) return NULL;
+    int whole = graph->whole;
+    if (!whole && (graphic->region.x < 0 || graphic->region.y < 0 ||
+        graphic->region.x >= width || graphic->region.y >= height ||
+        graphic->region.width > width - graphic->region.x ||
+        graphic->region.height > height - graphic->region.y))
+        return "an explicit image region is outside the replacement dimensions";
+    if (!apply) return NULL;
+    if (whole) {
+        graphic->region.width = width;
+        graphic->region.height = height;
+    }
+    if (graph->dynamic_center && whole) {
+        graphic->pivot_x = width / 2.0;
+        graphic->pivot_y = height / 2.0;
+    }
+    if (!mv_graphic_sprite(graphic->region.width, graphic->region.height,
+                           graphic->pivot_x, graphic->pivot_y, shape))
+        return "replacement image geometry is invalid";
+    return NULL;
 }
 
 MvResult
@@ -289,13 +355,28 @@ mv_process_image_animation_set(MvContext *ctx, MvProcessRef process,
 }
 
 
-typedef struct {
+typedef struct ImageCommand {
     MvImage *image;
     MvImageRegion region;
     MvImageTransform transform;
     void *owner;
     MvResourceDestroy release;
+    MvContext *ctx;
+    int whole, dynamic_center;
+    struct ImageCommand *next_reload;
+    struct ImageCommand **previous_reload;
 } ImageCommand;
+
+/* Weak index of Lua image commands. Commands own themselves and unlink
+ * on process/command/context cleanup; this index never pins an image/context. */
+static ImageCommand *reload_commands;
+static int reload_tracking;
+
+void
+malvado_image_reload_tracking(int enabled)
+{
+    reload_tracking = enabled != 0;
+}
 
 static int
 draw_image_command(const void *data)
@@ -308,15 +389,20 @@ static void
 release_image_command(void *data)
 {
     ImageCommand *command = data;
+    if (command->previous_reload) {
+        *command->previous_reload = command->next_reload;
+        if (command->next_reload)
+            command->next_reload->previous_reload = command->previous_reload;
+    }
     mv_image_destroy(command->image);
     if (command->release) command->release(command->owner);
     free(command);
 }
 
-MvResult
-mv_process_draw_image_region_owned(MvContext *ctx, MvProcessRef process,
+static MvResult
+process_draw_image(MvContext *ctx, MvProcessRef process,
     MvImage *image, MvImageRegion region, MvImageTransform transform,
-    void *owner, MvResourceDestroy release)
+    void *owner, MvResourceDestroy release, int whole, int dynamic_center)
 {
     if ((owner != NULL) != (release != NULL) || !mv_image_region_valid(image, region, transform))
         return MV_INVALID_ARGUMENT;
@@ -326,7 +412,16 @@ mv_process_draw_image_region_owned(MvContext *ctx, MvProcessRef process,
     ImageCommand *command = malloc(sizeof(*command));
     if (!command) return MV_OUT_OF_MEMORY;
     if (!mv_image_retain(image)) { free(command); return MV_OVERFLOW; }
-    *command = (ImageCommand){image, region, transform, owner, release};
+    *command = (ImageCommand){.image = image, .region = region, .transform = transform,
+        .owner = owner, .release = release, .ctx = reload_tracking ? ctx : NULL,
+        .whole = whole, .dynamic_center = dynamic_center};
+    if (command->ctx) {
+        command->next_reload = reload_commands;
+        command->previous_reload = &reload_commands;
+        if (reload_commands)
+            reload_commands->previous_reload = &command->next_reload;
+        reload_commands = command;
+    }
     result = malvado_process_draw_owned(ctx, process, (MvStoredDraw){
         .kind = MV_STORED_CUSTOM, .data = command,
         .destroy = release_image_command, .draw = draw_image_command});
@@ -335,6 +430,77 @@ mv_process_draw_image_region_owned(MvContext *ctx, MvProcessRef process,
         release_image_command(command);
     }
     return result;
+}
+
+MvResult
+mv_process_draw_image_region_owned(MvContext *ctx, MvProcessRef process,
+    MvImage *image, MvImageRegion region, MvImageTransform transform,
+    void *owner, MvResourceDestroy release)
+{
+    return process_draw_image(ctx, process, image, region, transform, owner, release, 0, 0);
+}
+
+MvResult
+malvado_process_draw_image_reloadable(MvContext *ctx, MvProcessRef process,
+    MvImage *image, MvImageRegion region, MvImageTransform transform,
+    int whole, int dynamic_center)
+{
+    return process_draw_image(ctx, process, image, region, transform, NULL, NULL,
+        whole != 0, dynamic_center != 0);
+}
+
+const char *
+malvado_image_commands_reload(MvContext *ctx, MvImage *image,
+    int old_width, int old_height, int width, int height, int apply)
+{
+    (void)old_width;
+    (void)old_height;
+    for (ImageCommand *command = reload_commands; command; command = command->next_reload) {
+        if (command->ctx != ctx || command->image != image) continue;
+        if (!apply) {
+            if (!command->whole &&
+                (command->region.x < 0 || command->region.y < 0 ||
+                 command->region.x >= width || command->region.y >= height ||
+                 command->region.width > width - command->region.x ||
+                 command->region.height > height - command->region.y))
+                return "an explicit retained draw region is outside the replacement dimensions";
+            continue;
+        }
+        if (command->whole) {
+            command->region.width = width;
+            command->region.height = height;
+        }
+        if (command->whole && command->dynamic_center) {
+            command->transform.pivot_x = width / 2.0f;
+            command->transform.pivot_y = height / 2.0f;
+        }
+    }
+    return NULL;
+}
+
+typedef struct {
+    MvContext *ctx;
+    MvImage *image;
+    int old_width, old_height, width, height, apply;
+} ImageReloadConsumers;
+
+static const char *
+visit_image_graph(void *data, MvCollisionShape *shape, void *user)
+{
+    ImageReloadConsumers *reload = user;
+    return malvado_image_graph_reload(data, reload->image, reload->old_width,
+        reload->old_height, reload->width, reload->height, shape, reload->apply);
+}
+
+const char *
+malvado_image_consumers_reload(MvContext *ctx, MvImage *image,
+    int old_width, int old_height, int width, int height, int apply)
+{
+    ImageReloadConsumers reload = {ctx, image, old_width, old_height, width, height, apply};
+    const char *error = malvado_graphics_visual_visit(ctx, visit_image_graph, &reload);
+    if (error) return error;
+    return malvado_image_commands_reload(ctx, image, old_width, old_height,
+        width, height, apply);
 }
 
 MvResult

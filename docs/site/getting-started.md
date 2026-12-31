@@ -120,6 +120,12 @@ across saves. Each restart creates a fresh game session, so runtime positions an
 other state reset. Press **Ctrl+C** in the terminal to stop the game and watcher. `malvado run --watch --headless` is available for games that
 do not need a window.
 
+For a graphical desktop Lua game, `malvado run --watch=assets` also reloads
+supported simple PNG images in place. Processes and their state continue to run.
+Malformed or incomplete PNG saves keep the old image; save a valid PNG to retry.
+See the [CLI reference](https://github.com/jepemo/malvado/blob/main/docs/development/cli.md#command-name)
+for supported consumers and limits.
+
 The watcher monitors project Lua files and the manifest-selected asset
 directory. A loose script watches its file and Lua files in its directory.
 It does not follow links or monitor arbitrary external assets/modules. See the

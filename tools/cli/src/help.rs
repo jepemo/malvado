@@ -49,6 +49,7 @@ Options:
   --borderless         Start in a borderless window (Lua, graphical SDK only)
   --fullscreen         Start in fullscreen (Lua, graphical SDK only)
   --watch             Restart Lua games when project files change
+  --watch=assets      Reload simple PNG images in a graphical desktop Lua game
   --debug[=LAYERS]    Enable visual debugging (Lua only)
   --no-debug          Disable visual debugging (Lua only)
   --log-level <LEVEL> Set initial logging (Lua only); also --log-level=LEVEL

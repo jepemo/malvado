@@ -1567,6 +1567,161 @@ end }
         raise RuntimeError(f"Relocated export did not use authored fullscreen mode: {stdout}{stderr}")
 
 
+def check_graphical_asset_reload(cli, work, env):
+    """Exercise selective PNG replacement through the installed watch channel."""
+    import struct
+    import zlib
+
+    project = work / "live image watch"
+    project.mkdir()
+    entry = project / "main.lua"
+    events = work / "live image events.log"
+    output = work / "live image watch.log"
+    fixtures = Path(__file__).resolve().parent / "fixtures"
+    shutil.copyfile(fixtures / "silence.wav", project / "silence.wav")
+
+    def png(red, green, blue, width=2, height=3, name="sprite.png"):
+        def chunk(name, data):
+            return (struct.pack(">I", len(data)) + name + data
+                    + struct.pack(">I", zlib.crc32(name + data)))
+        rows = b"".join(b"\0" + bytes((red, green, blue, 255)) * width
+                        for _ in range(height))
+        encoded = (b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+        temporary = project / (name + ".tmp")
+        temporary.write_bytes(encoded)
+        os.replace(temporary, project / name)
+
+    write(entry, '''local mv = require("malvado")
+local image
+local second = mv.process(function(self)
+    while true do
+        assert(self.graph == image and self.marker == "shared")
+        mv.frame()
+    end
+end)
+local actor = mv.process(function(self)
+    local ticks = 0
+    mv.draw_image {image = image, x = 50, y = 20, pivot = "center"}
+    while true do
+        ticks = ticks + 1
+        assert(self.graph == image and self.custom == "kept")
+        if ticks % 3 == 0 then
+            local width, height = mv.image_size(self.graph)
+            local copy = assert(mv.image_clone(image))
+            local pixel = mv.image_get_pixel(copy, 0, 0)
+            local event = assert(io.open(os.getenv("LIVE_IMAGE_EVENTS"), "a"))
+            event:write(string.format("state:%d:%d:%d:%d:%d:%d:%d:%s\\n",
+                self.id, ticks, width, height, pixel[1], pixel[2], pixel[3], self.custom))
+            event:close()
+        end
+        mv.frame()
+    end
+end)
+mv.start(function()
+    image = assert(mv.load_asset("sprite.png", {pivot = "center"}))
+    _G.live_image = image
+    local sound = assert(mv.load_sound("silence.wav"))
+    mv.play_sound(sound)
+    second {x = 20, y = 20, graph = image, marker = "shared"}
+    actor {x = 100, y = 20, graph = image, custom = "kept"}
+end, {width = 160, height = 100, title = "Live image watch"})
+''')
+    png(255, 0, 0)
+    watch_env = dict(env, LIVE_IMAGE_EVENTS=str(events))
+    with output.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            [cli, "run", "--watch=assets", str(project)], cwd=work, env=watch_env,
+            stdout=log, stderr=subprocess.STDOUT,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}),
+        )
+
+    def read(path):
+        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+    def wait(path, text, timeout=15):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if text in read(path):
+                return
+            if process.poll() is not None:
+                raise RuntimeError(f"Live image watch exited before {text!r}: {read(output)}")
+            time.sleep(0.04)
+        raise RuntimeError(f"Timed out waiting for {text!r}: {read(output)}")
+
+    def states():
+        lines = [line for line in read(events).splitlines() if line.startswith("state:")]
+        return [line.split(":") for line in lines]
+
+    try:
+        wait(events, ":2:3:255:0:0:kept\n")
+        first = states()[0]
+        png(0, 0, 255, 5, 4)
+        wait(events, ":5:4:0:0:255:kept\n")
+        resized = states()[-1]
+        if resized[1] != first[1] or int(resized[2]) <= int(first[2]):
+            raise RuntimeError(f"Live image edit replaced process/coroutine state: {first} -> {resized}")
+        # Repeated atomic saves with distinct contents stay in place.
+        before = read(output).count("Image reload accepted")
+        png(255, 255, 0, 5, 4)
+        wait(events, ":5:4:255:255:0:kept\n")
+        png(0, 0, 255, 5, 4)
+        wait(events, ":5:4:0:0:255:kept\n")
+        deadline = time.monotonic() + 10
+        while read(output).count("Image reload accepted") < before + 2:
+            if time.monotonic() >= deadline or process.poll() is not None:
+                raise RuntimeError(f"Repeated image saves were not handled: {read(output)}")
+            time.sleep(0.04)
+        (project / "sprite.png").write_bytes(b"partial PNG")
+        wait(output, "Image reload rejected")
+        rejected_count = read(output).count("Image reload rejected")
+        (project / "sprite.png").unlink()
+        wait(output, "cannot open the replacement PNG")
+        png(0, 255, 0, 5, 4)
+        wait(events, ":5:4:0:255:0:kept\n")
+        recovered = states()[-1]
+        if recovered[1] != first[1] or int(recovered[2]) <= int(resized[2]):
+            raise RuntimeError(f"Recovery restarted the game: {resized} -> {recovered}")
+        if read(output).count("Image reload rejected") <= rejected_count:
+            raise RuntimeError("Deleted image did not produce an additional rejection")
+        if "Restarted game process" in read(output) or "Restarting game" in read(output):
+            raise RuntimeError(f"A selective PNG edit used the restart policy: {read(output)}")
+        # A watched PNG with no loaded cache entry is not reported as a
+        # successful replacement and does not restart the running generation.
+        png(200, 30, 180, 3, 2, "orphan.png")
+        wait(output, "Image reload no live consumer")
+        if "Restarting game" in read(output):
+            raise RuntimeError(f"An unused PNG caused a restart: {read(output)}")
+        # A mixed source/PNG save must keep restart intent through validation
+        # and cannot be consumed as a PNG-only update.
+        source = read(entry).replace('self.custom == "kept"', 'self.custom == "restarted"')
+        source = source.replace('custom = "kept"', 'custom = "restarted"')
+        write(entry, source)
+        png(11, 12, 13, 4, 4)
+        wait(output, "Restarting game")
+        wait(events, ":4:4:11:12:13:restarted\n")
+        if states()[-1][8] != "restarted":
+            raise RuntimeError("A mixed Lua/PNG edit did not restart the process")
+        mixed = states()[-1]
+        png(14, 15, 16, 4, 4)
+        wait(events, ":4:4:14:15:16:restarted\n")
+        retained = states()[-1]
+        if retained[1] != mixed[1] or int(retained[2]) <= int(mixed[2]):
+            raise RuntimeError(f"A PNG-only edit after retained restart did not stay live: {mixed} -> {retained}")
+    finally:
+        if process.poll() is None:
+            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+        try:
+            result = process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+            raise
+        if result != 0:
+            raise RuntimeError(f"Live image watch did not stop cleanly: {read(output)}")
+
+
 def check_graphical_watch_retained(cli, runner, work, env):
     """Exercise retained-window generations through the installed CLI."""
     import struct
@@ -2728,6 +2883,11 @@ def check_sdk(args, work):
     metadata = sdk / args.datadir / "malvado" / "malvado-sdk-info.txt"
 
     env = dict(os.environ, PATH="", MALVADO_INSTALLED_CLI_TEST="inherited")
+    if args.asset_reload_only:
+        if not args.graphics:
+            raise RuntimeError("The live image reload fixture requires --graphics")
+        check_graphical_asset_reload(cli, work, env)
+        return
     project = check_scaffolding(args, work, sdk, cli, env)
     if not args.graphics:
         check_diagnostics(args, sdk, cli, work, env)
@@ -2938,6 +3098,7 @@ def main():
     parser.add_argument("--has-graphics", action="store_true")
     parser.add_argument("--fpg-fixture", type=Path)
     parser.add_argument("--graphics", action="store_true")
+    parser.add_argument("--asset-reload-only", action="store_true")
     parser.add_argument("--null-audio", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="malvado-cli-") as directory:

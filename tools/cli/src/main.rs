@@ -40,6 +40,7 @@ enum Request {
     Run {
         path: Option<PathBuf>,
         watch: bool,
+        watch_assets: bool,
         headless: bool,
         window_mode: Option<WindowMode>,
         debug: Option<DebugSetting>,
@@ -94,7 +95,7 @@ impl Request {
         if matches!(
             args.first().and_then(|arg| arg.to_str()),
             Some("build" | "check")
-        ) && args.iter().any(|arg| arg == "--watch")
+        ) && args.iter().any(|arg| arg == "--watch" || arg == "--watch=assets")
         {
             return None;
         }
@@ -165,6 +166,7 @@ impl Request {
         };
         let mut path = None;
         let mut watch = false;
+        let mut watch_assets = false;
         let mut headless = false;
         let mut window_mode = None;
         let mut debug = None;
@@ -176,6 +178,9 @@ impl Request {
             let option = &options[index];
             if option == "--watch" && !watch {
                 watch = true;
+            } else if option == "--watch=assets" && !watch {
+                watch = true;
+                watch_assets = true;
             } else if option == "--headless" && !headless {
                 headless = true;
             } else if let Some(mode) = option.to_str().and_then(|value| match value {
@@ -254,12 +259,13 @@ impl Request {
             }
             index += 1;
         }
-        if window_mode.is_some() && headless {
+        if (window_mode.is_some() || watch_assets) && headless {
             return Err(ParseError::WindowModeHeadless);
         }
         Ok(Self::Run {
             path,
             watch,
+            watch_assets,
             headless,
             window_mode,
             debug,
@@ -317,7 +323,7 @@ struct RunOptions<'a> {
     game_args: &'a [OsString],
 }
 
-fn run(sdk: &Sdk, path: Option<PathBuf>, watch: bool, options: RunOptions<'_>) -> Result<i32, i32> {
+fn run(sdk: &Sdk, path: Option<PathBuf>, watch: bool, watch_assets: bool, options: RunOptions<'_>) -> Result<i32, i32> {
     let RunOptions {
         headless,
         window_mode,
@@ -338,10 +344,14 @@ fn run(sdk: &Sdk, path: Option<PathBuf>, watch: bool, options: RunOptions<'_>) -
             "Window mode options require a graphical Lua game; remove --headless",
         ));
     }
-    if window_mode.is_some() && !sdk::DESKTOP_GLFW {
+    if (window_mode.is_some() || watch_assets) && !sdk::DESKTOP_GLFW {
         return Err(fail(
             2,
-            "Window mode options require an installed graphical SDK",
+            if watch_assets {
+                "--watch=assets requires an installed graphical desktop SDK"
+            } else {
+                "Window mode options require an installed graphical SDK"
+            },
         ));
     }
     if watch {
@@ -357,6 +367,7 @@ fn run(sdk: &Sdk, path: Option<PathBuf>, watch: bool, options: RunOptions<'_>) -
             &project_root,
             script,
             directory.is_some() || implicit,
+            watch_assets,
             options,
         );
     }
@@ -437,6 +448,7 @@ fn run(sdk: &Sdk, path: Option<PathBuf>, watch: bool, options: RunOptions<'_>) -
                 log_level,
                 game_args,
                 watch_gate: false,
+                watch_asset_root: None,
             },
         )
         .map_err(|error| fail(2, error))?,
@@ -455,11 +467,17 @@ fn lua_launch_command(sdk: &Sdk, options: LaunchOptions<'_>) -> Result<Command, 
         log_level,
         game_args,
         watch_gate,
+        watch_asset_root,
     } = options;
     let mut command = sdk.runner();
     if let Some(loaded) = &startup_manifest {
         let root = sdk::canonical_path(&loaded.root).map_err(|error| error.to_string())?;
         let mut argument = OsString::from("--project-root=");
+        argument.push(root);
+        command.arg(argument);
+    }
+    if let Some(root) = watch_asset_root {
+        let mut argument = OsString::from("--watch-assets-root=");
         argument.push(root);
         command.arg(argument);
     }
@@ -520,6 +538,7 @@ pub(crate) struct LaunchOptions<'a> {
     pub(crate) log_level: Option<&'a str>,
     pub(crate) game_args: &'a [OsString],
     pub(crate) watch_gate: bool,
+    pub(crate) watch_asset_root: Option<&'a Path>,
 }
 
 fn explicit_script_manifest(script: &Path) -> Result<Option<manifest::Loaded>, i32> {
@@ -830,6 +849,7 @@ fn execute(request: Request) -> Result<i32, i32> {
         Request::Run {
             path,
             watch,
+            watch_assets,
             headless,
             window_mode,
             debug,
@@ -841,6 +861,7 @@ fn execute(request: Request) -> Result<i32, i32> {
                 &sdk,
                 path,
                 watch,
+                watch_assets,
                 RunOptions {
                     headless,
                     window_mode,
@@ -881,7 +902,7 @@ fn main() {
         )),
         Err(ParseError::WindowModeHeadless) => process::exit(fail(
             2,
-            "Window mode options require a graphical Lua game; remove --headless or omit the window mode option",
+            "Window mode options and --watch=assets require a graphical Lua game; remove --headless or omit the incompatible option",
         )),
     };
     match execute(request) {
@@ -935,6 +956,31 @@ mod tests {
         }
         assert!(Request::parse(&args(&["run", "--debug", "--no-debug"])).is_err());
         assert!(Request::parse(&args(&["run", "--debug=fps", "--debug=stats"])).is_err());
+    }
+
+    #[test]
+    fn asset_watch_is_opt_in_and_requires_graphics() {
+        assert!(matches!(
+            Request::parse(&args(&["run", "--watch=assets", "game"])),
+            Ok(Request::Run {
+                watch: true,
+                watch_assets: true,
+                ..
+            })
+        ));
+        assert!(matches!(
+            Request::parse(&args(&["run", "--watch", "game"])),
+            Ok(Request::Run {
+                watch: true,
+                watch_assets: false,
+                ..
+            })
+        ));
+        assert!(matches!(
+            Request::parse(&args(&["run", "--watch=assets", "--headless"])),
+            Err(ParseError::WindowModeHeadless)
+        ));
+        assert!(Request::parse(&args(&["run", "--watch", "--watch=assets"])).is_err());
     }
 
     #[test]
@@ -1001,6 +1047,7 @@ mod tests {
                     log_level: None,
                     game_args: &[],
                     watch_gate,
+                    watch_asset_root: None,
                 },
             )
             .unwrap();
@@ -1023,6 +1070,40 @@ mod tests {
                 watch_gate
             );
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn asset_watch_metadata_precedes_forwarded_game_arguments() {
+        let root = std::env::temp_dir().join(format!("malvado-watch-assets-{}", process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let sdk = Sdk::locate().unwrap();
+        let game_args = args(&["--watch-assets-root=game-value", "plain-value"]);
+        let command = lua_launch_command(
+            &sdk,
+            LaunchOptions {
+                startup_manifest: None,
+                directory: Some(&root),
+                script: Path::new("main.lua"),
+                implicit: true,
+                headless: false,
+                window_mode: None,
+                debug: None,
+                log_level: None,
+                game_args: &game_args,
+                watch_gate: false,
+                watch_asset_root: Some(&root),
+            },
+        )
+        .unwrap();
+        let arguments: Vec<_> = command
+            .get_args()
+            .map(|value| value.to_string_lossy().into_owned())
+            .collect();
+        let metadata = arguments.iter().position(|arg| arg.starts_with("--watch-assets-root=")).unwrap();
+        let separator = arguments.iter().position(|arg| arg == "--").unwrap();
+        assert!(metadata < separator);
+        assert_eq!(&arguments[separator + 1..], &["--watch-assets-root=game-value", "plain-value"]);
         std::fs::remove_dir_all(root).unwrap();
     }
 

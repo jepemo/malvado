@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "malvado/platform.h"
+#include "../src/platform/render_internal.h"
 #include "raylib.h"
 
 static unsigned process_ticks;
@@ -42,6 +43,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     assert(mv_window_open(64, 64, "Shared PNG textures"));
+    malvado_image_reload_tracking(1);
     MvImage *first = mv_image_load("tests/fixtures/red.png");
     MvImage *second = mv_image_load("./tests/fixtures/red.png");
     char absolute[4096];
@@ -106,6 +108,69 @@ int main(int argc, char **argv)
     UnloadImage(source);
     MvImage *retained = mv_image_load(argv[1]);
     assert(retained == old && mv_image_width(retained) == 2);
+    assert(mv_process_set_position(game, process_ref, 12, 12) == MV_OK);
+    MvImageGraphic whole = {old, {0, 0, 2, 3}, 1, 1.5};
+    assert(malvado_process_image_set_reloadable(game, process_ref, whole, 1) == MV_OK);
+    assert(malvado_process_draw_image_reloadable(game, process_ref, old,
+        (MvImageRegion){0, 0, 2, 3}, (MvImageTransform){30, 30, 1, 1.5, 1, 0},
+        1, 1) == MV_OK);
+    MvProcessId shared_id;
+    MvProcessRef shared;
+    assert(mv_process_spawn(game, 0, 0, count_ticks, NULL, NULL, &shared_id) == MV_OK);
+    assert(mv_process_ref_create(game, shared_id, &shared) == MV_OK);
+    assert(mv_process_set_position(game, shared, 24, 12) == MV_OK);
+    assert(mv_process_image_set(game, shared, whole) == MV_OK); /* Explicit whole rectangle. */
+    assert(malvado_process_draw_image_reloadable(game, shared, old,
+        (MvImageRegion){0, 0, 2, 3}, (MvImageTransform){42, 30, 0, 0, 1, 0},
+        0, 0) == MV_OK);
+    const char *diagnostic = NULL;
+    malvado_image_reload_complex(old, 1);
+    assert(!malvado_image_reload(game, argv[1], &diagnostic) && diagnostic);
+    assert(mv_image_width(old) == 2 && mv_image_height(old) == 3);
+    malvado_image_reload_complex(old, 0);
+    assert(malvado_image_reload(game, argv[1], &diagnostic));
+    assert(diagnostic == NULL && old == retained);
+    assert(mv_image_width(old) == 5 && mv_image_height(old) == 4);
+    MvImageGraphic selected;
+    int present = 0;
+    assert(mv_process_image_get(game, process_ref, &selected, &present) == MV_OK && present);
+    assert(selected.image == old && selected.region.width == 5 && selected.region.height == 4);
+    assert(selected.pivot_x == 2.5 && selected.pivot_y == 2);
+    assert(mv_process_image_get(game, shared, &selected, &present) == MV_OK && present);
+    assert(selected.region.width == 2 && selected.region.height == 3); /* Explicit stays fixed. */
+    mv_window_begin((MvColor){0, 0, 0, 255});
+    assert(mv_window_draw_process_graphics(game));
+    mv_window_flush();
+    Image changed = LoadImageFromScreen();
+    assert(changed.data);
+    Color blue = GetImageColor(changed, 12 * changed.width / 64, 12 * changed.height / 64);
+    Color command = GetImageColor(changed, 30 * changed.width / 64, 30 * changed.height / 64);
+    Color explicit_draw = GetImageColor(changed, 42 * changed.width / 64, 30 * changed.height / 64);
+    assert(blue.b > 240 && blue.r < 10 && command.b > 240 && command.r < 10);
+    assert(explicit_draw.b > 240 && explicit_draw.r < 10);
+    UnloadImage(changed);
+    mv_window_end();
+    FILE *invalid = fopen(argv[1], "wb");
+    assert(invalid && fwrite("partial", 1, 7, invalid) == 7 && fclose(invalid) == 0);
+    assert(!malvado_image_reload(game, argv[1], &diagnostic) && diagnostic);
+    assert(mv_image_width(old) == 5 && mv_image_height(old) == 4);
+    assert(remove(argv[1]) == 0);
+    diagnostic = NULL;
+    assert(!malvado_image_reload(game, argv[1], &diagnostic) && diagnostic);
+    source = GenImageColor(5, 4, GREEN);
+    assert(ExportImage(source, argv[1]));
+    UnloadImage(source);
+    assert(malvado_image_reload(game, argv[1], &diagnostic));
+    assert(mv_image_width(old) == 5 && mv_image_height(old) == 4);
+    source = GenImageColor(1, 1, WHITE);
+    assert(ExportImage(source, argv[1]));
+    UnloadImage(source);
+    assert(mv_process_graphic_clear(game, shared) == MV_OK);
+    assert(!malvado_image_reload(game, argv[1], &diagnostic) && diagnostic);
+    assert(strstr(diagnostic, "explicit retained draw region"));
+    assert(mv_image_width(old) == 5 && mv_image_height(old) == 4);
+    assert(mv_process_signal(game, shared_id, MV_SIGNAL_KILL, 0) == MV_OK);
+    assert(mv_process_tick(game) == MV_OK);
     mv_image_destroy(old);
     mv_image_destroy(retained);
     MvImage *fresh = mv_image_load(argv[1]);
@@ -113,6 +178,9 @@ int main(int argc, char **argv)
     mv_image_destroy(fresh);
     assert(remove(argv[1]) == 0);
     assert(!mv_image_load("tests/fixtures/no-such-image.png"));
+    mv_context_destroy(game);
+    frames = platform_stats();
+    assert(frames.textures == 0);
     mv_window_close();
     assert(mv_window_open(32, 32, "New image cache lifetime"));
     frames = platform_stats();
@@ -120,7 +188,7 @@ int main(int argc, char **argv)
     fresh = mv_image_load("tests/fixtures/red.png");
     assert(fresh && mv_image_width(fresh) == 8);
     mv_image_destroy(fresh);
-    mv_context_destroy(game);
+    malvado_image_reload_tracking(0);
     mv_window_close();
     return 0;
 }

@@ -23,6 +23,11 @@ MvProcessGraphics **malvado_process_graphics_slot(MvContext *ctx);
 void malvado_graphics_retire(MvProcessGraphics *service, MvProcessId id);
 void malvado_graphics_destroy(MvProcessGraphics *service);
 MvResult malvado_graphics_advance(MvProcessGraphics *service, MvContext *ctx, uint64_t tick);
+/* Two-phase visual update used only by the private graphical development watcher. */
+typedef const char *(*MalvadoGraphicsVisualVisitor)(void *visual,
+    MvCollisionShape *shape, void *user);
+const char *malvado_graphics_visual_visit(MvContext *ctx,
+    MalvadoGraphicsVisualVisitor visitor, void *user);
 /* Resolve the same effective collider as the queries, from a current live copy. */
 int malvado_process_collider_geometry(MvContext *ctx, MvLiveProcess live,
                                       MvCollisionGeometry *out);

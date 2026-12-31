@@ -22,6 +22,12 @@ inside this project, so it is included in the watched scope; external assets
 are not watched. See the [CLI reference](../../docs/development/cli.md#command-name)
 for exclusions and headless behavior.
 
+For simple file-backed PNG edits, use `malvado run --watch=assets .` instead.
+This example cycles between six separate whole-image handles held by the Lua
+frame table. Editing one PNG updates the shared image handle without restarting
+the game. A frame that is not active still has a live consumer through that
+table, so its replacement appears the next time the animation uses it.
+
 The frames in `cat/` are from **Shepardskin**’s
 [Cat Sprites](https://lpc.opengameart.org/content/cat-sprites) and use
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The PNG frames

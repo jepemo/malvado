@@ -3,6 +3,7 @@
 #[cfg(unix)]
 use std::io::Read;
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -244,6 +245,29 @@ impl ManagedChild {
                 eprintln!("[watch] Retained host did not retire cleanly: {error}");
                 Ok(false)
             }
+        }
+    }
+
+    pub(crate) fn request_image(&mut self, path: &Path) -> io::Result<bool> {
+        let host = self.host.as_mut().ok_or_else(|| io::Error::other("Not a retained watch host"))?;
+        if host.sheltered {
+            return Err(io::Error::other("Cannot reload an image without a live game"));
+        }
+        let bytes = path.as_os_str().as_encoded_bytes();
+        if bytes.is_empty() || bytes.len() > 4096 {
+            return Err(io::Error::other("Watch image path is too long"));
+        }
+        let length = u32::try_from(bytes.len()).unwrap();
+        let mut packet = Vec::with_capacity(5 + bytes.len());
+        packet.push(b'I');
+        packet.extend(length.to_le_bytes());
+        packet.extend(bytes);
+        host.channel.write_all(&packet)?;
+        match host.channel.read_response(Instant::now() + RETIRE_TIMEOUT)? {
+            b'I' => Ok(true),
+            b'N' => Ok(false),
+            b'U' => Ok(false),
+            _ => Err(io::Error::other("Unexpected watch image response")),
         }
     }
 
