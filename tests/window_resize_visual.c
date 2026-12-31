@@ -34,6 +34,7 @@
 #include "raylib.h"
 #include "rlgl.h"
 #include "runner/runtime.h"
+#include "runner/watch_host.h"
 
 static void
 expect_size(int width, int height)
@@ -419,6 +420,32 @@ resize_outside_runner(void *user)
     }
 }
 
+static void
+sentinel_joystick_callback(int joystick, int event)
+{
+    (void)joystick;
+    (void)event;
+}
+
+static void
+check_retained_joystick_callback(void)
+{
+    assert(mv_window_open(320, 240, "Retained callback"));
+    GLFWwindow *window = glfwGetCurrentContext();
+    assert(window);
+    malvado_watch_window_finish(1);
+    glfwSetJoystickCallback(sentinel_joystick_callback);
+    for (int generation = 0; generation < 2; ++generation) {
+        assert(mv_window_open(320, 240, "Retained callback"));
+        assert(glfwGetCurrentContext() == window);
+        malvado_watch_window_retain();
+        mv_window_close();
+        malvado_watch_window_finish(1);
+        assert(glfwSetJoystickCallback(sentinel_joystick_callback) == sentinel_joystick_callback);
+    }
+    malvado_watch_window_finish(0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -426,6 +453,7 @@ main(int argc, char **argv)
     if (strcmp(argv[1], "native") == 0) {
         assert(argc == 2);
         check_native_resize();
+        check_retained_joystick_callback();
         return 0;
     }
     if (strcmp(argv[1], "fullscreen") == 0) {

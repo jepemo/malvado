@@ -142,9 +142,10 @@ validation or project resolution fails. A game that exits is not restarted
 until a later watched change. Ctrl+C stops the game and exits the watcher.
 Without `--headless`, the watched game opens its normal window; with
 `--headless`, it uses the ordinary headless Lua runner. The watcher itself does
-not use stdin as a control channel; the child gets a private startup-gate byte
-on stdin, then that pipe closes. Use `--headless` only for games that can run
-without a window.
+not use stdin as a control channel. Ordinary full-restart children get a private
+startup-gate byte on stdin, then that pipe closes. Compatible graphical
+restarts instead use a private acknowledged channel that is not inherited by
+game descendants. Use `--headless` only for games that can run without a window.
 
 For a project, the watcher follows the selected Lua entry and project files,
 including Lua modules, plus the asset directory selected by the manifest. For a
@@ -162,15 +163,35 @@ Put generated files in an excluded directory such as `output`. External assets
 and Lua modules can still load as usual, but edits outside the watched root do
 not trigger a restart. Native C and Rust projects do not support `--watch`.
 
-Each accepted change stops and starts the whole game process. Runtime state is
-not preserved and code is not reloaded in place. Syntax validation and project
-resolution happen before the current game is stopped; passing validation does
-not confirm that the new game initialized successfully. If the game exits,
-watch mode stays idle until a watched change. Closing a game window is not a
-watcher exit signal. Press Ctrl+C in the terminal to stop the game and watcher.
-The child receives a private startup-gate byte on stdin, then that pipe closes;
-stdin is not a watcher control channel. The Lua syntax checker has a five-second
-deadline per file.
+Each accepted change creates a fresh Lua VM, context, process identities and
+resource set. Runtime state is not preserved and code is not reloaded in place.
+On compatible desktop windowed builds, the development companion keeps the
+native window and its host process while it retires the old generation. The
+window keeps its position, monitor and user-adjusted size when the authored
+size is unchanged. A changed authored size restores a minimized or maximized
+window before resizing it. If the backend cannot restore it promptly, the
+watcher keeps the window available: restore it manually and save again. Focus
+remains under window-manager control.
+
+Manifest and CLI modes that select borderless or fullscreen use a bounded full
+process restart. Lua `mv.start` options are known only after Lua top-level code
+has run. If those options select borderless or fullscreen during a retained
+restart, the companion applies the mode to the retained native window in the
+same host and generation. It does not evaluate Lua a second time. When it leaves
+a non-windowed mode, it restores the saved windowed placement before it applies
+any changed authored size. This in-place path preserves native-window identity
+on supported desktop backends. Wayland does not support non-windowed modes.
+Closing the neutral waiting window or ordinary game completion leaves the
+watcher idle until a watched change.
+
+Syntax validation and project resolution happen before the current generation
+is stopped; passing validation does not confirm that the new game initialized
+successfully. Press Ctrl+C in the terminal to stop the game and watcher. The
+watcher confirms retirement and contained descendant cleanup before starting a
+compatible generation. Processes that escape the platform process group or
+Windows Job are outside that containment guarantee. The Lua syntax checker has
+a five-second deadline per file. Retained-window retirement has a two-second
+acknowledgment and teardown deadline before full process cleanup.
 
 A native desktop build with Lua and the authoring CLI enabled requires Cargo
 and rustc. Run `cmake --install build --prefix /path/to/sdk` to install the

@@ -10,13 +10,12 @@ inventory. Live editing can reuse the local opt-in [DBG3 protocol](runtime-proto
 through [DBG6 GUI integration](diagnostics.md#dbg6--gui-integration). The DBG3
 CLI console does not depend on these editing milestones.
 
-Status: planning. E0's standalone CLI watcher is implemented and locally
-verified with an installed SDK in headless mode. Its graphical full-restart
-workflow also has the bounded macOS baseline recorded below. It is not a runtime
-editing service. E0.1 and E1–E7 below remain future milestones. E0.1's
-persistent-window and window-lifetime acceptance, including normal window close
-and idle behavior, is not implemented. Milestones are dependency units, not
-assigned releases, alphas or gates. Apply the
+Status: planning. E0's standalone CLI watcher and E0.1 compatible graphical
+retained-window workflow are implemented and verified with installed SDKs on
+macOS, Linux/X11 under Xvfb, and a Windows runner with software OpenGL. The
+Linux and Windows runs do not establish physical display or focus behavior.
+This is not a runtime editing service. E1–E7 below remain future milestones.
+Milestones are dependency units, not assigned releases, alphas or gates. Apply the
 [roadmap reevaluation rule](../README.md#promotion-into-a-release) before
 promoting each unit. The first 2.0 release gates remain unchanged.
 
@@ -78,20 +77,21 @@ The watcher polls/debounces files, handles Ctrl+C, and runs headless through the
 ordinary Lua runner when requested. Its exact source and asset scope and
 exclusions are documented in the [CLI reference](../../development/cli.md).
 
-## E0.1: window lifetime and iteration workflow — future
+## E0.1: window lifetime and iteration workflow — implemented
 
-- **Goal:** define how a useful windowed development session starts, stays
-  responsive, and exits while the CLI supervises a game. The persistent-window
-  goal is to preserve the native window during normal compatible restarts,
-  including its position, monitor and user-adjusted size when compatible. Each
-  generation still starts with fresh gameplay state. Do not deliberately
-  activate the window; no focus or other window-manager result is guaranteed by
-  the OS. This is a possible iteration improvement, not a delivered E0
-  capability.
+- **Goal:** keep a useful windowed development session responsive while the CLI
+  supervises fresh game generations. Compatible restarts preserve the native
+  window, including its position, monitor and user-adjusted size when compatible.
+  Each generation starts with fresh gameplay state. The implementation does not
+  deliberately activate the window; no focus or other window-manager result is
+  guaranteed by the OS.
 - **Delivered workflow:** launch from the CLI, make and save a source or
-  in-project asset edit, observe a clean full restart with a new native window,
-  then stop from the terminal with Ctrl+C. Headless mode remains available for
-  games that do not need a window.
+  in-project asset edit, and observe a clean restart in the same native window
+  for compatible desktop Lua sessions. CLI- or manifest-selected fullscreen
+  and borderless modes use a full process restart, as does blocked retirement.
+  A mode selected by Lua can change on the existing window. Stop from the terminal
+  with Ctrl+C. Headless mode remains available for games that do not need a
+  window.
 - **Dependencies:** E0 process supervision and installed SDK behavior; platform
   window lifecycle and child cleanup must be verified before expanding the
   workflow. The feasibility gate below must pass before a persistent window can
@@ -102,12 +102,14 @@ exclusions are documented in the [CLI reference](../../development/cli.md).
   one gate byte, and subsequent stdin reads see EOF. Keep Ctrl+C as the explicit
   terminal exit path. No new public control surface or stdin protocol is part of
   this investigation.
-- **Acceptance:** demonstrate repeated save/restart, syntax-failure recovery,
-  normal window close, Ctrl+C cleanup, and headless operation using the installed
-  SDK on supported hosts. Confirm that no child remains after exit. For a
-  persistent-window variant, also require the resource, recovery and two-session
-  checks below. Ordinary, headless, native and export behavior must remain
-  unchanged.
+- **Acceptance:** the installed macOS SDK check demonstrates repeated compatible
+  save/restart with the same PID and native window ID, unchanged user geometry,
+  authored resize, fresh Lua globals and texture/audio diagnostics, descendant
+  cleanup, post-teardown failure, blocked and crashed host recovery,
+  incompatible full restart, natural completion, and Ctrl+C cleanup. Installed
+  checks also ran in Linux/X11 under Xvfb and on a Windows runner with software
+  OpenGL. Those runs do not establish physical display, monitor, or focus
+  behavior. X11 checks use both PID and XID because an XID can be recycled.
 
 ### Delivered graphical restart baseline
 
@@ -193,16 +195,55 @@ Ctrl+C. Treat these as manual graphical smoke steps until automated graphics
 checks actually run; do not infer pixel correctness or universal focus behavior
 from the marker.
 
-Linux and Windows interactive baselines were not measured. PR #134's installed
-CLI checks passed on Linux and Windows CI, but those are not desktop lifecycle
-measurements.
+A Debian bookworm Linux aarch64 baseline used base `ec0494e3`, the same
+installed 2.6.0 420×240 rectangle fixture, Xvfb at 1280×900, Openbox and software
+Mesa. Six atomic replacements took 395–399 ms to the post-frame marker (median
+396.5 ms). Every replacement changed the owner PID. X11 recycled XID 6291463,
+so an XID alone cannot prove retention. Focus moved from the xmessage probe to
+each new game window. The adjusted 600×360 window at approximately `(101, 150)`
+returned to 420×240 at `(431, 350)`. Ctrl+C returned 0 and all seven game PIDs
+exited. This was a virtual display and window manager, not a physical Linux
+focus test. The ephemeral Docker image and container were removed.
+
+A native Windows Server 2022 x64 GitHub runner used app-local Mesa 26.3.3
+llvmpipe because the default WGL lacked the required OpenGL support. Six atomic
+replacements took 500–546 ms (median 500 ms), changed HWND and PID, and restored
+the adjusted outer bounds `(100, 130, 600, 360)` to decorated bounds
+`(294, 213, 436, 279)`. Replacement windows became foreground, but the external
+focus probe could not be activated before saves, so this is not an editor-focus
+assertion. Ctrl+Break returned 0 and all seven game processes exited. The Linux
+and Windows cleanup probes also passed in that separate experiment CI run.
+These are virtual desktop/software-renderer results, not production
+retained-window results, and the experiment workflow is not part of this branch.
+
+### Retained-window measurements
+
+The same small graphical fixture ran through six atomic saves on each platform.
+The marker follows the first resumed `frame()`. These are save-to-marker
+measurements, including the watcher delay and validation, rather than timings
+of compositor presentation.
+
+| Test environment | E0 range (median) | Retained range (median) |
+| --- | --- | --- |
+| macOS 26.6.2 arm64, Cocoa | 557–636 ms (592 ms) | 301–366 ms (311.5 ms) |
+| Debian arm64, Xvfb, Openbox and software Mesa | 395–399 ms (396.5 ms) | 322–361 ms (346.5 ms) |
+| Windows Server 2022 x64 runner, Mesa llvmpipe | 500–546 ms (500 ms) | 344–375 ms (344 ms) |
+
+All three runs kept the native window ID and owner PID. The macOS foreground
+application stayed the same in the samples. Linux kept the adjusted client size
+and position and the external focus probe stayed focused; the test also checked
+changed pixels and a normal close followed by a save that reopened the window.
+Windows kept the adjusted outer bounds and exited cleanly on Ctrl+Break. Its
+external focus probe was not reliable, so that run does not verify editor focus.
+See the [Windows run](https://github.com/jepemo/malvado/actions/runs/52839557776).
 
 ### Persistent-window feasibility record (#135)
 
-The investigation does not establish that persistence is impossible. It does
-show that a safe implementation needs more than retaining the existing native
-window, and must not weaken E0's generation isolation. Keep issue #135 open;
-do not present the following candidate as approved architecture or implemented
+This historical investigation established that safe persistence needs more than
+retaining the existing native window and must not weaken E0's generation
+isolation. The production companion now uses the acknowledged retirement,
+containment cleanup and bounded fallback evaluated below. These source references
+record the original design constraints; the CLI reference describes current
 behavior.
 
 | Source evidence | Feasibility consequence |
@@ -272,14 +313,14 @@ evaluation, without committing to it:
 - Preserve validation-before-stop, Ctrl+C cleanup and the existing headless,
   native, ordinary and export workflows. Add no persistent state guarantee.
 
-Outstanding checks are: descendant equivalence on Unix and Windows; two-session
-resource counts for textures, render targets, shaders, audio, callbacks and
-input; repeated compatible and incompatible settings changes; startup failure
-after teardown; syntax failure before teardown; normal close and completion;
-Ctrl+C during initialization, play and cleanup; moved/resized/multi-monitor
-geometry; focus behavior; and interactive macOS, Linux and Windows runs. The
-spike must also document ownership and exact safe points before proposing a
-runtime change.
+The separate spike recorded contained-descendant and resource-count evidence on
+macOS, Linux and Windows. Production installed checks cover repeated compatible
+and incompatible settings, startup failure, natural completion, normal native
+close where probed, blocked and crashed recovery, and descendant cleanup. The
+Linux and Windows graphical runs use virtual displays. Physical multi-monitor
+behavior and Ctrl+C during every blocked phase were not measured. Do not generalize the
+spike's contained-child or resource cases to descendants that escape their
+process group or Job.
 
 ## Future shared development interface (optional)
 
