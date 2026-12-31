@@ -42,10 +42,6 @@ static int reload_requested;
 static int transport_failed;
 static int retained_before_close;
 
-void malvado_watch_window_retain(void);
-void malvado_watch_window_finish(int retain);
-int malvado_watch_window_idle(void);
-
 #ifdef _WIN32
 static HANDLE channel;
 

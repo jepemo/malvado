@@ -11,8 +11,9 @@ through [DBG6 GUI integration](diagnostics.md#dbg6--gui-integration). The DBG3
 CLI console does not depend on these editing milestones.
 
 Status: planning. E0's standalone CLI watcher and E0.1 compatible graphical
-retained-window workflow are implemented and locally verified with an installed
-macOS SDK. Linux and Windows retained-window acceptance remains outstanding.
+retained-window workflow are implemented and verified with installed SDKs on
+macOS, Linux/X11 under Xvfb, and a Windows runner with software OpenGL. The
+Linux and Windows runs do not establish physical display or focus behavior.
 This is not a runtime editing service. E1–E7 below remain future milestones.
 Milestones are dependency units, not assigned releases, alphas or gates. Apply the
 [roadmap reevaluation rule](../README.md#promotion-into-a-release) before

@@ -64,6 +64,36 @@ struct HostControl {
     sheltered: bool,
 }
 
+#[derive(Debug)]
+pub(crate) enum SpawnError {
+    Recoverable(io::Error),
+    CleanupUnconfirmed(io::Error),
+}
+
+impl From<io::Error> for SpawnError {
+    fn from(error: io::Error) -> Self {
+        Self::Recoverable(error)
+    }
+}
+
+impl std::fmt::Display for SpawnError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Recoverable(error) | Self::CleanupUnconfirmed(error) => error.fmt(formatter),
+        }
+    }
+}
+
+fn failed_start(error: io::Error, cleanup: impl FnOnce() -> bool) -> SpawnError {
+    if cleanup() {
+        SpawnError::Recoverable(error)
+    } else {
+        SpawnError::CleanupUnconfirmed(io::Error::other(format!(
+            "{error}; child cleanup could not be confirmed"
+        )))
+    }
+}
+
 pub(crate) struct GenerationStartError {
     pub(crate) error: io::Error,
     pub(crate) may_have_executed: bool,
@@ -76,15 +106,19 @@ impl std::fmt::Display for GenerationStartError {
 }
 
 impl ManagedChild {
-    pub(crate) fn spawn(command: &mut Command, gated: bool) -> io::Result<Self> {
+    pub(crate) fn spawn(command: &mut Command, gated: bool) -> Result<Self, SpawnError> {
         Self::spawn_internal(command, gated, false)
     }
 
-    pub(crate) fn spawn_retained(command: &mut Command) -> io::Result<Self> {
+    pub(crate) fn spawn_retained(command: &mut Command) -> Result<Self, SpawnError> {
         Self::spawn_internal(command, false, true)
     }
 
-    fn spawn_internal(command: &mut Command, gated: bool, retained: bool) -> io::Result<Self> {
+    fn spawn_internal(
+        command: &mut Command,
+        gated: bool,
+        retained: bool,
+    ) -> Result<Self, SpawnError> {
         let prepared = if retained {
             Some(platform::Channel::prepare(command)?)
         } else {
@@ -105,14 +139,13 @@ impl ManagedChild {
             Ok(job) => job,
             Err(error) => {
                 let mut child = child;
-                let kill_error = child.kill().err();
-                return match child.wait() {
-                    Ok(_) => Err(error),
-                    Err(wait_error) => Err(io::Error::other(format!(
-                        "Could not confirm cleanup after job assignment failed ({error}); wait failed: {wait_error}; kill result: {}",
-                        kill_error.map_or_else(|| "success".to_owned(), |error| error.to_string())
-                    ))),
-                };
+                return Err(failed_start(error, || {
+                    let _ = child.kill();
+                    wait_until(KILL_TIMEOUT, || {
+                        child.try_wait().map(|status| status.is_some())
+                    })
+                    .unwrap_or(false)
+                }));
             }
         };
         let host = match prepared {
@@ -130,12 +163,7 @@ impl ManagedChild {
                         #[cfg(windows)]
                         job: Some(job),
                     };
-                    if !managed.stop() {
-                        return Err(io::Error::other(format!(
-                            "Watch transport failed ({error}) and child cleanup could not be confirmed"
-                        )));
-                    }
-                    return Err(error);
+                    return Err(failed_start(error, || managed.stop()));
                 }
             },
             None => None,
@@ -153,15 +181,10 @@ impl ManagedChild {
                 .child
                 .stdin
                 .take()
-                .ok_or_else(|| io::Error::other("Startup gate has no pipe"))?
-                .write_all(b"1");
+                .ok_or_else(|| io::Error::other("Startup gate has no pipe"))
+                .and_then(|mut pipe| pipe.write_all(b"1"));
             if let Err(error) = result {
-                if managed.stop() {
-                    return Err(error);
-                }
-                return Err(io::Error::other(format!(
-                    "Startup gate failed ({error}) and child cleanup could not be confirmed"
-                )));
+                return Err(failed_start(error, || managed.stop()));
             }
         } else if retained {
             // The host sends H before parsing its launch arguments. A is sent
@@ -173,12 +196,7 @@ impl ManagedChild {
                 host.channel.write_all(b"A")
             })();
             if let Err(error) = authorization {
-                if managed.stop() {
-                    return Err(error);
-                }
-                return Err(io::Error::other(format!(
-                    "Retained startup authorization failed ({error}) and child cleanup could not be confirmed"
-                )));
+                return Err(failed_start(error, || managed.stop()));
             }
         }
         Ok(managed)
@@ -616,6 +634,19 @@ impl Drop for ManagedChild {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn failed_spawn_distinguishes_unconfirmed_cleanup() {
+        let error = || std::io::Error::other("injected startup handshake failure");
+        assert!(matches!(
+            super::failed_start(error(), || false),
+            super::SpawnError::CleanupUnconfirmed(_)
+        ));
+        assert!(matches!(
+            super::failed_start(error(), || true),
+            super::SpawnError::Recoverable(_)
+        ));
+    }
+
     use super::*;
     #[cfg(unix)]
     use std::sync::Mutex;
@@ -1034,10 +1065,18 @@ mod platform {
         let pgid = child.id();
         #[cfg(target_os = "linux")]
         {
+            if !group_exists(child)? {
+                return Ok(false);
+            }
             for entry in fs::read_dir("/proc")? {
                 let entry = entry?;
                 let name = entry.file_name();
-                if !name.as_encoded_bytes().iter().all(u8::is_ascii_digit) {
+                let Ok(pid) = name.to_string_lossy().parse::<libc::pid_t>() else {
+                    continue;
+                };
+                // getpgid is independent of procfs hidepid permissions. Only
+                // inspect a stat record for an actual member of our own group.
+                if !pid_in_group(pid, pgid)? {
                     continue;
                 }
                 let stat = match fs::read(entry.path().join("stat")) {
@@ -1099,6 +1138,19 @@ mod platform {
         {
             group_exists(child)
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn pid_in_group(pid: libc::pid_t, group: u32) -> io::Result<bool> {
+        let actual = unsafe { libc::getpgid(pid) };
+        if actual >= 0 {
+            return Ok(actual as u32 == group);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(false);
+        }
+        Err(error)
     }
 
     fn group_exists(child: &Child) -> io::Result<bool> {

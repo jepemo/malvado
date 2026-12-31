@@ -330,6 +330,10 @@ pub(crate) fn run(
                 Ok(running) => {
                     child = Some(running);
                 }
+                Err(error @ watch_child::SpawnError::CleanupUnconfirmed(_)) => {
+                    eprintln!("[watch] Cannot spawn game process: {error}. Stopping watcher.");
+                    return Err(1);
+                }
                 Err(error) => {
                     eprintln!("[watch] Cannot spawn game process: {error}. Waiting for changes...")
                 }
@@ -493,6 +497,9 @@ fn check_generation(sdk: &Sdk, files: Vec<PathBuf>) -> Result<bool, String> {
             .stdout(Stdio::null());
         let mut check = match ManagedChild::spawn(&mut command, true) {
             Ok(check) => check,
+            Err(error @ watch_child::SpawnError::CleanupUnconfirmed(_)) => {
+                return Err(format!("Cannot start Lua syntax checker: {error}"));
+            }
             Err(error) => {
                 eprintln!("[watch] Cannot start Lua syntax checker: {error}");
                 return Ok(false);

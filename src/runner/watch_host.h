@@ -18,5 +18,8 @@
 
 /* Private entry point used only by the installed development companion. */
 int malvado_watch_host_run(int argc, char **argv, const char *endpoint);
+void malvado_watch_window_retain(void);
+void malvado_watch_window_finish(int retain);
+int malvado_watch_window_idle(void);
 
 #endif

@@ -437,6 +437,7 @@ malvado_platform_lua_log_level_reset(void)
  * shared window state from threads that do not own the window. */
 static _Thread_local GLFWwindow *owned_window;
 static GLFWjoystickfun previous_joystick_callback;
+static int watch_session_callbacks_installed;
 static GLFWwindowsizefun previous_window_size_callback;
 static unsigned changed_pad_slots;
 static int saved_window_x, saved_window_y, saved_window_width, saved_window_height;
@@ -811,6 +812,8 @@ watch_reuse_window_failure(const char *operation)
 void
 malvado_watch_window_finish(int retain)
 {
+    /* A retired session has already detached its callbacks and resources. */
+    if (retain && watch_resume_window) return;
     if (retain && IsWindowReady()) watch_suspend_window = 1;
     if (!retain) {
         watch_suspend_window = 0;
@@ -818,6 +821,24 @@ malvado_watch_window_finish(int retain)
     }
     mv_window_close();
 }
+
+#ifdef MV_DESKTOP_GLFW
+static int
+watch_restore_for_authored_resize(void)
+{
+    if (!IsWindowMinimized() && !IsWindowMaximized()) return 1;
+    if (!mv_window_restore()) return 0;
+    /* Some window managers acknowledge restore asynchronously. Do not wait
+     * indefinitely or run game code before the authored settings apply. */
+    double deadline = glfwGetTime() + 0.25;
+    while (IsWindowMinimized() || IsWindowMaximized()) {
+        double remaining = deadline - glfwGetTime();
+        if (remaining <= 0 || WindowShouldClose()) return 0;
+        glfwWaitEventsTimeout(remaining < 0.01 ? remaining : 0.01);
+    }
+    return 1;
+}
+#endif
 
 int
 malvado_watch_window_idle(void)
@@ -918,6 +939,9 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     }
     changed_pad_slots = 0;
     previous_joystick_callback = glfwSetJoystickCallback(pad_hotplug);
+    previous_window_size_callback =
+        glfwSetWindowSizeCallback(owned_window, window_size_changed);
+    watch_session_callbacks_installed = 1;
 #endif
 #ifdef __ANDROID__
     mv_android_window_attach();
@@ -958,7 +982,8 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
             }
             /* An authored size change is explicit. If the authored dimensions
              * are unchanged, preserve the size the user or window manager chose. */
-            if (authored_size_changed && !mv_window_set_size(width, height)) {
+            if (authored_size_changed &&
+                (!watch_restore_for_authored_resize() || !mv_window_set_size(width, height))) {
                 watch_reuse_window_failure("apply the authored retained-window size");
                 return 0;
             }
@@ -975,8 +1000,6 @@ window_open_options_internal(const MvWindowOptions *options, const MvGameResolut
     watch_authored_height = height;
     int startup_width, startup_height;
     glfwGetWindowSize(owned_window, &startup_width, &startup_height);
-    previous_window_size_callback =
-        glfwSetWindowSizeCallback(owned_window, window_size_changed);
     mv_window_resize_sample(startup_width, startup_height);
 #endif
     if (game) {
@@ -1525,13 +1548,16 @@ void mv_window_close(void)
         if (multiply_shader.locs && multiply_shader.id != rlGetShaderIdDefault())
             UnloadShader(multiply_shader);
 #ifdef MV_DESKTOP_GLFW
-        if (watch_suspend_window && owned_window)
-            glfwSetWindowSizeCallback(owned_window, previous_window_size_callback);
+        if (owned_window && watch_session_callbacks_installed) {
+            if (watch_suspend_window)
+                glfwSetWindowSizeCallback(owned_window, previous_window_size_callback);
+            glfwSetJoystickCallback(previous_joystick_callback);
+        }
+        watch_session_callbacks_installed = 0;
         owned_window = NULL;
         previous_window_size_callback = NULL;
         window_restore_pending = 0;
         previous_monitor_bounds_valid = 0;
-        glfwSetJoystickCallback(previous_joystick_callback);
         previous_joystick_callback = NULL;
 #endif
         if (watch_suspend_window) {

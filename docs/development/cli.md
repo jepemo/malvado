@@ -168,8 +168,10 @@ resource set. Runtime state is not preserved and code is not reloaded in place.
 On compatible desktop windowed builds, the development companion keeps the
 native window and its host process while it retires the old generation. The
 window keeps its position, monitor and user-adjusted size when the authored
-size is unchanged. A changed authored size is applied explicitly. Focus remains
-under window-manager control.
+size is unchanged. A changed authored size restores a minimized or maximized
+window before resizing it. If the backend cannot restore it promptly, the
+watcher keeps the window available: restore it manually and save again. Focus
+remains under window-manager control.
 
 Manifest and CLI modes that select borderless or fullscreen use a bounded full
 process restart. Lua `mv.start` options are known only after Lua top-level code

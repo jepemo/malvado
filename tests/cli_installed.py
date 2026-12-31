@@ -1569,6 +1569,9 @@ end }
 
 def check_graphical_watch_retained(cli, runner, work, env):
     """Exercise retained-window generations through the installed CLI."""
+    import struct
+    import zlib
+
     project = work / "retained graphical watch"
     project.mkdir()
     entry = project / "main.lua"
@@ -1644,14 +1647,37 @@ os.execute(command)'''
                 + "\nend"
             )
         resources = ""
-        if label == "initial":
-            resources = '''assert(mv.load_image("red.png"))
-assert(mv.load_sound("silence.wav"))'''
-        elif label == "second":
+        if label in ("initial", "resized", "asset-replaced"):
+            expected = "local red, blue = 255, 0"
+            if label == "asset-replaced":
+                expected += '''
+local events = assert(io.open(os.getenv("RETAINED_EVENTS"), "r"))
+if events:read("a"):find("asset-replaced", 1, true) then red, blue = 0, 255 end
+events:close()'''
+            resources = f'''local resources = mv.debug.stats().resources
+assert(resources.window.textures == 0 and resources.window.fonts == 0)
+assert(resources.audio == nil)
+_G.watch_image = assert(mv.load_image("red.png"))
+_G.watch_sound = assert(mv.load_sound("silence.wav"))
+_G.watch_font = assert(mv.load_font {{path = "watch-font.ttf", size = 16}})
+{expected}
+local copy = mv.image_clone(_G.watch_image)
+local pixel = mv.image_get_pixel(copy, 0, 0)
+assert(pixel[1] == red and pixel[3] == blue)
+local stats = mv.debug.stats().resources
+assert(stats.window.textures >= 1 and stats.window.fonts >= 1)
+assert(stats.audio.decoded_sound_samples >= 1)
+mv.process(function()
+    while true do
+        mv.draw_image {{image = _G.watch_image, x = 20, y = 20}}
+        mv.frame()
+    end
+end)()'''
+        elif label in ("second", "asset-clean"):
             resources = '''local resources = mv.debug.stats().resources
-assert(resources.window.textures == 0)
+assert(resources.window.textures == 0 and resources.window.fonts == 0)
 assert(resources.audio == nil)'''
-        option_fields = []
+        option_fields = ["game_width = 240", "game_height = 120"]
         if lua_mode:
             option_fields.append(f'window_mode = "{lua_mode}"')
         if lua_title:
@@ -1673,8 +1699,23 @@ end{start_options})
 
     settings()
     fixtures = Path(__file__).resolve().parent / "fixtures"
-    shutil.copyfile(fixtures / "red.png", project / "red.png")
     shutil.copyfile(fixtures / "silence.wav", project / "silence.wav")
+    shutil.copyfile(fixtures / "fonts/AnonymousPro-Bold.ttf", project / "watch-font.ttf")
+
+    def replace_pixel_asset(red, blue):
+        def chunk(name, data):
+            return (struct.pack(">I", len(data)) + name + data
+                    + struct.pack(">I", zlib.crc32(name + data)))
+
+        encoded = (b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(bytes((0, red, 0, blue, 255))))
+                   + chunk(b"IEND", b""))
+        temporary = project / "red.tmp"
+        temporary.write_bytes(encoded)
+        os.replace(temporary, project / "red.png")
+
+    replace_pixel_asset(255, 0)
     write(
         entry,
         source("initial", resize=True, worker_count=18 if os.name == "nt" else 1),
@@ -1932,12 +1973,32 @@ end{start_options})
             raise RuntimeError(f"Old-generation worker PIDs survived retention: {first_workers}")
 
         settings(480)
+        if sys.platform.startswith("linux") and second_window is not None:
+            subprocess.run(
+                ["xdotool", "windowminimize", str(second_window[0])], check=True, timeout=3,
+            )
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline and native_window(second_pid) is not None:
+                time.sleep(0.03)
+            if native_window(second_pid) is not None:
+                raise RuntimeError("Window manager did not minimize the window before resizing")
         save(source("resized"))
         wait_text(events, "resized\n")
         third_window = native_window(host_pid())
         same_window(second_window, third_window)
         if third_window is not None and second_window is not None and third_window[1] == second_window[1]:
             raise RuntimeError("Changed authored dimensions did not resize the retained window")
+        # Activate the asset-driven generation, then change only the watched
+        # image. The same script checks the new pixels against the new bytes.
+        save(source("asset-replaced"))
+        wait_text(events, "asset-replaced\n")
+        replace_pixel_asset(0, 255)
+        wait_text(events, "asset-replaced\nasset-replaced\n")
+        same_window(third_window, native_window(host_pid()))
+        if host_pid() != first_pid:
+            raise RuntimeError("Asset-only edit replaced the retained host")
+        save(source("asset-clean"))
+        wait_text(events, "asset-clean\n")
 
         save(source("initializer-failure", behavior="initializer-error"))
         wait_text(events, "initializer-failure\n")
