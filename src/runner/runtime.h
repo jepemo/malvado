@@ -49,6 +49,13 @@ MvContext *malvado_debug_context(void);
  * invocation never leaks it to a later run in the same host process. */
 int malvado_lua_debug_override(uint32_t mask, uint32_t enabled);
 
+/* Private development-companion hook. Return nonzero to retire the current
+ * generation after the completed render, including while it is paused. */
+typedef int (*MalvadoWatchFrameHook)(void *user);
+void malvado_watch_set_frame_hook(MalvadoWatchFrameHook hook, void *user);
+typedef void (*MalvadoWatchCloseHook)(int failed, void *user);
+void malvado_watch_set_close_hook(MalvadoWatchCloseHook hook, void *user);
+
 int malvado_run(int argc, char **argv);
 
 #endif

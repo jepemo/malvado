@@ -15,8 +15,12 @@
 
 #ifdef MALVADO_CLI_COMPANION
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "runner/check_lua.h"
+#ifdef MALVADO_CLI_WATCH_HOST
+#include "runner/watch_host.h"
+#endif
 #endif
 #ifdef MALVADO_CLI_COMPANION_FPG
 #include "fpg_export.h"
@@ -35,6 +39,25 @@ int main(int argc, char **argv) {
         argv += 2;
         argc -= 2;
     }
+#ifdef MALVADO_CLI_WATCH_HOST
+    const char *watch_endpoint = getenv("MALVADO_INTERNAL_WATCH_CHANNEL");
+    if (watch_endpoint && *watch_endpoint) {
+        char *endpoint = strdup(watch_endpoint);
+        if (!endpoint) return 1;
+#ifdef _WIN32
+        int unset_status = _putenv_s("MALVADO_INTERNAL_WATCH_CHANNEL", "");
+#else
+        int unset_status = unsetenv("MALVADO_INTERNAL_WATCH_CHANNEL");
+#endif
+        if (unset_status != 0) {
+            free(endpoint);
+            return 1;
+        }
+        int result = malvado_watch_host_run(argc, argv, endpoint);
+        free(endpoint);
+        return result;
+    }
+#endif
     /* A watch-only gate lets the CLI attach the process to its lifetime group
        before user Lua can execute. Normal launches do not use this option. */
     for (int i = 1; i < argc; ++i) {

@@ -99,6 +99,10 @@ add_custom_target(malvado-cli-lint
 target_sources(malvado-run PRIVATE src/runner/check_lua.c)
 target_compile_definitions(malvado-run PRIVATE MALVADO_CLI_COMPANION
   MALVADO_VERSION_STRING="${MALVADO_VERSION_STRING}")
+if(MALVADO_DESKTOP_GLFW)
+  target_sources(malvado-run PRIVATE src/runner/watch_host.c)
+  target_compile_definitions(malvado-run PRIVATE MALVADO_CLI_WATCH_HOST)
+endif()
 if(MALVADO_BUILD_ASSETS)
   target_sources(malvado-run PRIVATE src/fpg_export.c)
   target_compile_definitions(malvado-run PRIVATE MALVADO_CLI_COMPANION_FPG)
