@@ -2997,6 +2997,10 @@ def check_sdk(args, work):
             from windows_graphics import deploy
 
             deploy(runner.parent)
+            # Match the Windows SDK graphics tests: keep system DLLs available
+            # without exposing authoring tools, and select the Mesa CPU driver.
+            env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
+            env["GALLIUM_DRIVER"] = "llvmpipe"
         check_graphical_asset_reload(cli, work, env, args.fpg_fixture)
         return
     project = check_scaffolding(args, work, sdk, cli, env)
