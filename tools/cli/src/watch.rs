@@ -119,28 +119,37 @@ pub(crate) fn run(
             };
             eprintln!("[watch] Changed: {}{suffix}", listed.join(", "));
             if changed_paths.iter().any(|path| {
-                !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+                !path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
             }) {
                 restart_requested = true;
             }
         }
 
-        if live_assets && !restart_requested && !changed_paths.is_empty() && changed_paths.iter().all(|path| {
-            path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
-        }) {
-            let can_reload = child.as_ref().is_some_and(|running| {
-                running.is_retained() && !running.is_idle()
-            });
+        if live_assets
+            && !restart_requested
+            && !changed_paths.is_empty()
+            && changed_paths.iter().all(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+            })
+        {
+            let can_reload = child
+                .as_ref()
+                .is_some_and(|running| running.is_retained() && !running.is_idle());
             if can_reload {
                 let paths: Vec<_> = changed_paths.iter().cloned().collect();
                 let mut completed = true;
                 for path in paths {
-                    if let Some(running) = child.as_mut() {
-                        if let Err(error) = running.request_image(&path) {
-                            eprintln!("[watch] Live image channel failed: {error}; using the restart policy.");
-                            completed = false;
-                            break;
-                        }
+                    if let Some(running) = child.as_mut()
+                        && let Err(error) = running.request_image(&path)
+                    {
+                        eprintln!(
+                            "[watch] Live image channel failed: {error}; using the restart policy."
+                        );
+                        completed = false;
+                        break;
                     }
                 }
                 if completed {
@@ -183,7 +192,9 @@ pub(crate) fn run(
             &mut changed_paths,
         ) {
             if changed_paths.iter().any(|path| {
-                !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+                !path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
             }) {
                 restart_requested = true;
             }

@@ -413,7 +413,12 @@ typedef struct {
 } LuaSelf;
 typedef struct { int x, y, width, height; } LuaRegion;
 typedef struct { float x, y; } LuaScroll;
-typedef struct { MvImage *image; MvResource *resource; double pivot_x, pivot_y; int dynamic_center; } LuaImage;
+typedef struct {
+    MvImage *image;
+    MvResource *resource;
+    double pivot_x, pivot_y;
+    int dynamic_center, reload_metadata;
+} LuaImage;
 typedef struct {
     MvCollisionShape shape;
     MvColor color;
@@ -4640,6 +4645,8 @@ static int
 image_gc(lua_State *L)
 {
     LuaImage *image = luaL_checkudata(L, 1, "malvado.image");
+    if (image->reload_metadata) malvado_image_reload_complex(image->image, 0);
+    image->reload_metadata = 0;
     if (image->resource) mv_resource_release(image->resource);
     else mv_image_destroy(image->image);
     image->resource = NULL;
@@ -4680,6 +4687,8 @@ decode_mutable_image(lua_State *L, const char *path, const char *resolved,
     MvResult result = mv_image_mutable_from_png((const uint8_t *)bytes, length, &image->image);
     if (result != MV_OK)
         return luaL_error(L, "could not load PNG image: %s (resolved to %s)", path, resolved);
+    if (!malvado_image_reload_source(image->image, resolved))
+        return luaL_error(L, "could not register PNG source: %s (resolved to %s)", path, resolved);
     manage_image(L, image);
     return 1;
 }
@@ -4734,6 +4743,8 @@ load_indexed_image(lua_State *L)
     if (result != MV_OK)
         return luaL_error(L, "cannot load indexed PNG %s (resolved to %s): %s (%d)",
             path, resolved, diagnostic[0] ? diagnostic : "invalid indexed PNG", result);
+    if (!malvado_image_reload_source(image->image, resolved))
+        return luaL_error(L, "could not register PNG source: %s (resolved to %s)", path, resolved);
     manage_image(L, image);
     return 1;
 }
@@ -6117,6 +6128,10 @@ load_asset_library(lua_State *L, MvAssetSource *source, const char *path,
                 if (mv_image_width(image->image) != sprite.width ||
                     mv_image_height(image->image) != sprite.height)
                     return luaL_error(L, "converted FPG image dimensions do not match: %d", sprite.id);
+                if (malvado_image_reload_tracking_enabled()) {
+                    malvado_image_reload_complex(image->image, 1);
+                    image->reload_metadata = 1;
+                }
                 lua_rawseti(L, images, sprite.id);
             }
         }

@@ -95,7 +95,9 @@ impl Request {
         if matches!(
             args.first().and_then(|arg| arg.to_str()),
             Some("build" | "check")
-        ) && args.iter().any(|arg| arg == "--watch" || arg == "--watch=assets")
+        ) && args
+            .iter()
+            .any(|arg| arg == "--watch" || arg == "--watch=assets")
         {
             return None;
         }
@@ -323,7 +325,13 @@ struct RunOptions<'a> {
     game_args: &'a [OsString],
 }
 
-fn run(sdk: &Sdk, path: Option<PathBuf>, watch: bool, watch_assets: bool, options: RunOptions<'_>) -> Result<i32, i32> {
+fn run(
+    sdk: &Sdk,
+    path: Option<PathBuf>,
+    watch: bool,
+    watch_assets: bool,
+    options: RunOptions<'_>,
+) -> Result<i32, i32> {
     let RunOptions {
         headless,
         window_mode,
@@ -1100,10 +1108,16 @@ mod tests {
             .get_args()
             .map(|value| value.to_string_lossy().into_owned())
             .collect();
-        let metadata = arguments.iter().position(|arg| arg.starts_with("--watch-assets-root=")).unwrap();
+        let metadata = arguments
+            .iter()
+            .position(|arg| arg.starts_with("--watch-assets-root="))
+            .unwrap();
         let separator = arguments.iter().position(|arg| arg == "--").unwrap();
         assert!(metadata < separator);
-        assert_eq!(&arguments[separator + 1..], &["--watch-assets-root=game-value", "plain-value"]);
+        assert_eq!(
+            &arguments[separator + 1..],
+            &["--watch-assets-root=game-value", "plain-value"]
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

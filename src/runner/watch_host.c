@@ -242,6 +242,16 @@ watch_expect(unsigned char expected)
 static int watch_u32(uint32_t *value);
 
 static int
+watch_path_separator(char byte)
+{
+#ifdef _WIN32
+    return byte == '/' || byte == '\\';
+#else
+    return byte == '/';
+#endif
+}
+
+static int
 watch_relative_image(char **out)
 {
     uint32_t length;
@@ -250,18 +260,19 @@ watch_relative_image(char **out)
     char relative[WATCH_PATH_BYTES + 1];
     if (!watch_read_exact(relative, length)) return 0;
     relative[length] = '\0';
-    if (relative[0] == '/' || relative[0] == '\\' ||
-        (length > 1 && relative[1] == ':')) return 0;
+    if (watch_path_separator(relative[0]) || memchr(relative, '\0', length)) return 0;
+#ifdef _WIN32
+    if (strchr(relative, ':')) return 0;
+#endif
     const char *cursor = relative;
     while (*cursor) {
         const char *end = cursor;
-        while (*end && *end != '/' && *end != '\\') ++end;
+        while (*end && !watch_path_separator(*end)) ++end;
         if ((end - cursor == 2 && !memcmp(cursor, "..", 2)) || !*cursor) return 0;
         cursor = *end ? end + 1 : end;
     }
     size_t root_length = strlen(watch_asset_root);
-    int separator = root_length && watch_asset_root[root_length - 1] != '/' &&
-        watch_asset_root[root_length - 1] != '\\';
+    int separator = root_length && !watch_path_separator(watch_asset_root[root_length - 1]);
     char *path = malloc(root_length + (size_t)separator + length + 1);
     if (!path) return 0;
     memcpy(path, watch_asset_root, root_length);

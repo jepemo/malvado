@@ -162,8 +162,9 @@ The candidate PNG is read completely, decoded, checked against device limits and
 uploaded before it replaces the live texture. Missing, partial, malformed,
 unsupported or incompatible candidates leave the prior image and game unchanged,
 with a diagnostic. Save a valid version again to recover. Atlas-backed,
-indexed, mutable, animated or otherwise complex live consumers are not supported;
-their PNG change is rejected rather than silently leaving stale metadata.
+converted FPG, indexed, mutable and animated live consumers are not supported.
+A PNG change is rejected if one of these consumers still uses the source, even
+when a standalone image also uses it.
 Sounds, music, fonts, shaders, data and scene files are not live-reloaded.
 `--watch=assets` requires an installed graphical desktop SDK and cannot be used
 with `--headless`. Plain `--watch` keeps its existing restart behavior.

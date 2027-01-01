@@ -249,9 +249,14 @@ impl ManagedChild {
     }
 
     pub(crate) fn request_image(&mut self, path: &Path) -> io::Result<bool> {
-        let host = self.host.as_mut().ok_or_else(|| io::Error::other("Not a retained watch host"))?;
+        let host = self
+            .host
+            .as_mut()
+            .ok_or_else(|| io::Error::other("Not a retained watch host"))?;
         if host.sheltered {
-            return Err(io::Error::other("Cannot reload an image without a live game"));
+            return Err(io::Error::other(
+                "Cannot reload an image without a live game",
+            ));
         }
         let bytes = path.as_os_str().as_encoded_bytes();
         if bytes.is_empty() || bytes.len() > 4096 {
@@ -263,7 +268,10 @@ impl ManagedChild {
         packet.extend(length.to_le_bytes());
         packet.extend(bytes);
         host.channel.write_all(&packet)?;
-        match host.channel.read_response(Instant::now() + RETIRE_TIMEOUT)? {
+        match host
+            .channel
+            .read_response(Instant::now() + RETIRE_TIMEOUT)?
+        {
             b'I' => Ok(true),
             b'N' => Ok(false),
             b'U' => Ok(false),

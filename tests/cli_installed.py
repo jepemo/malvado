@@ -1567,7 +1567,7 @@ end }
         raise RuntimeError(f"Relocated export did not use authored fullscreen mode: {stdout}{stderr}")
 
 
-def check_graphical_asset_reload(cli, work, env):
+def check_graphical_asset_reload(cli, work, env, fpg_fixture):
     """Exercise selective PNG replacement through the installed watch channel."""
     import struct
     import zlib
@@ -1577,8 +1577,11 @@ def check_graphical_asset_reload(cli, work, env):
     entry = project / "main.lua"
     events = work / "live image events.log"
     output = work / "live image watch.log"
+    control = work / "live image dependency.txt"
     fixtures = Path(__file__).resolve().parent / "fixtures"
     shutil.copyfile(fixtures / "silence.wav", project / "silence.wav")
+    if fpg_fixture:
+        run(cli, "fpg-export", fpg_fixture, project / "converted", cwd=work, env=env)
 
     def png(red, green, blue, width=2, height=3, name="sprite.png"):
         def chunk(name, data):
@@ -1595,6 +1598,38 @@ def check_graphical_asset_reload(cli, work, env):
 
     write(entry, '''local mv = require("malvado")
 local image
+local converted_image
+local function dependency_mode()
+    local file = io.open(os.getenv("LIVE_IMAGE_DEPENDENCY"), "r")
+    if not file then return "" end
+    local mode = file:read("*a")
+    file:close()
+    return mode
+end
+local dependency = mv.process(function(self)
+    while true do
+        local mode = dependency_mode()
+        if mode == self.kind then
+            local handle
+            if mode == "mutable" then
+                handle = mv.load_image("sprite.png", {mutable = true})
+            elseif mode == "fpg" then
+                handle = mv.load_asset("converted/manifest.json")
+            else
+                local palette = mv.palette_create({mv.rgb(255, 0, 0)})
+                handle = mv.load_indexed_image("sprite.png", palette)
+            end
+            print("dependency-ready:" .. mode)
+            while dependency_mode() == mode do
+                if mode == "fpg" then assert(handle:count() == 2)
+                else assert(mv.image_size(handle) == 2) end
+                mv.frame()
+            end
+            return
+        end
+        mv.frame()
+    end
+end)
 local second = mv.process(function(self)
     while true do
         assert(self.graph == image and self.marker == "shared")
@@ -1606,6 +1641,7 @@ local actor = mv.process(function(self)
     mv.draw_image {image = image, x = 50, y = 20, pivot = "center"}
     while true do
         ticks = ticks + 1
+        if ticks % 3 == 0 then collectgarbage("collect") end
         assert(self.graph == image and self.custom == "kept")
         if ticks % 3 == 0 then
             local width, height = mv.image_size(self.graph)
@@ -1614,6 +1650,10 @@ local actor = mv.process(function(self)
             local event = assert(io.open(os.getenv("LIVE_IMAGE_EVENTS"), "a"))
             event:write(string.format("state:%d:%d:%d:%d:%d:%d:%d:%s\\n",
                 self.id, ticks, width, height, pixel[1], pixel[2], pixel[3], self.custom))
+            if converted_image then
+                local fpg_width, fpg_height = mv.image_size(converted_image)
+                event:write(string.format("converted:%d:%d\\n", fpg_width, fpg_height))
+            end
             event:close()
         end
         mv.frame()
@@ -1621,15 +1661,22 @@ local actor = mv.process(function(self)
 end)
 mv.start(function()
     image = assert(mv.load_asset("sprite.png", {pivot = "center"}))
+    if os.getenv("LIVE_IMAGE_FPG") == "1" then
+        converted_image = mv.load_image("converted/7.png")
+        dependency {kind = "fpg"}
+    end
     _G.live_image = image
     local sound = assert(mv.load_sound("silence.wav"))
     mv.play_sound(sound)
+    dependency {kind = "mutable"}
+    dependency {kind = "indexed"}
     second {x = 20, y = 20, graph = image, marker = "shared"}
     actor {x = 100, y = 20, graph = image, custom = "kept"}
 end, {width = 160, height = 100, title = "Live image watch"})
 ''')
     png(255, 0, 0)
-    watch_env = dict(env, LIVE_IMAGE_EVENTS=str(events))
+    watch_env = dict(env, LIVE_IMAGE_EVENTS=str(events), LIVE_IMAGE_DEPENDENCY=str(control),
+                     LIVE_IMAGE_FPG="1" if fpg_fixture else "0")
     with output.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
             [cli, "run", "--watch=assets", str(project)], cwd=work, env=watch_env,
@@ -1640,10 +1687,10 @@ end, {width = 160, height = 100, title = "Live image watch"})
     def read(path):
         return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
-    def wait(path, text, timeout=15):
+    def wait(path, text, timeout=15, after=0):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if text in read(path):
+            if text in read(path)[after:]:
                 return
             if process.poll() is not None:
                 raise RuntimeError(f"Live image watch exited before {text!r}: {read(output)}")
@@ -1657,6 +1704,38 @@ end, {width = 160, height = 100, title = "Live image watch"})
     try:
         wait(events, ":2:3:255:0:0:kept\n")
         first = states()[0]
+        for kind in ("mutable", "indexed"):
+            write(control, kind)
+            wait(output, "dependency-ready:" + kind)
+            offset = len(read(output))
+            png(0, 0, 255, 5, 4)
+            wait(output, "metadata-dependent, indexed, or mutable", after=offset)
+            offset = len(read(events))
+            wait(events, ":2:3:255:0:0:kept\n", after=offset)
+            control.unlink()
+            offset = len(read(events))
+            wait(events, ":2:3:255:0:0:kept\n", after=offset)
+            offset = len(read(events))
+            png(0, 255, 0)
+            wait(events, ":2:3:0:255:0:kept\n", after=offset)
+            offset = len(read(events))
+            png(255, 0, 0)
+            wait(events, ":2:3:255:0:0:kept\n", after=offset)
+        if fpg_fixture:
+            converted = (project / "converted" / "7.png").read_bytes()
+            original_width, original_height = struct.unpack_from(">II", converted, 16)
+            original_size = f"converted:{original_width}:{original_height}\n"
+            write(control, "fpg")
+            wait(output, "dependency-ready:fpg")
+            offset = len(read(output))
+            png(0, 0, 255, 9, 6, "converted/7.png")
+            wait(output, "metadata-dependent, indexed, or mutable", after=offset)
+            wait(events, original_size, after=len(read(events)))
+            control.unlink()
+            wait(events, original_size, after=len(read(events)))
+            offset = len(read(events))
+            png(0, 255, 0, 10, 7, "converted/7.png")
+            wait(events, "converted:10:7\n", after=offset)
         png(0, 0, 255, 5, 4)
         wait(events, ":5:4:0:0:255:kept\n")
         resized = states()[-1]
@@ -1666,8 +1745,13 @@ end, {width = 160, height = 100, title = "Live image watch"})
         before = read(output).count("Image reload accepted")
         png(255, 255, 0, 5, 4)
         wait(events, ":5:4:255:255:0:kept\n")
+        yellow = states()[-1]
+        offset = len(read(events))
         png(0, 0, 255, 5, 4)
-        wait(events, ":5:4:0:0:255:kept\n")
+        wait(events, ":5:4:0:0:255:kept\n", after=offset)
+        blue = states()[-1]
+        if blue[1] != first[1] or int(blue[2]) <= int(yellow[2]):
+            raise RuntimeError(f"Second blue save did not preserve the process: {yellow} -> {blue}")
         deadline = time.monotonic() + 10
         while read(output).count("Image reload accepted") < before + 2:
             if time.monotonic() >= deadline or process.poll() is not None:
@@ -1676,8 +1760,16 @@ end, {width = 160, height = 100, title = "Live image watch"})
         (project / "sprite.png").write_bytes(b"partial PNG")
         wait(output, "Image reload rejected")
         rejected_count = read(output).count("Image reload rejected")
-        (project / "sprite.png").unlink()
-        wait(output, "cannot open the replacement PNG")
+        for remove in (False, True):
+            if remove:
+                (project / "sprite.png").unlink()
+                wait(output, "cannot open the replacement PNG")
+            offset = len(read(events))
+            wait(events, ":5:4:0:0:255:kept\n", after=offset)
+            current = states()[-1]
+            if current[1] != first[1] or int(current[2]) <= int(blue[2]):
+                raise RuntimeError(f"Rejected edit did not preserve the process: {blue} -> {current}")
+            blue = current
         png(0, 255, 0, 5, 4)
         wait(events, ":5:4:0:255:0:kept\n")
         recovered = states()[-1]
@@ -2013,11 +2105,25 @@ end{start_options})
 
     def native_window(pid, allow_absent=False):
         if sys.platform == "darwin" and swift_probe:
-            rows = subprocess.check_output([swift_probe, str(pid)], text=True).splitlines()
-            if len(rows) != 1:
-                raise RuntimeError(f"Expected one retained macOS window: {rows}")
-            values = rows[0].split()
-            return int(values[0]), tuple(map(float, values[1:]))
+            # AppKit transitions can briefly show two same-title windows,
+            # including a fading entry at the old bounds. Require a unique,
+            # stable window; never choose one from an ambiguous observation.
+            deadline = time.monotonic() + 3
+            previous = None
+            while True:
+                rows = subprocess.check_output([swift_probe, str(pid)], text=True).splitlines()
+                if not rows and allow_absent:
+                    return None
+                current = None
+                if len(rows) == 1:
+                    values = rows[0].split()
+                    current = int(values[0]), tuple(map(float, values[1:5]))
+                    if current == previous:
+                        return current
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"Expected one stable retained macOS window: {rows}")
+                previous = current
+                time.sleep(0.06)
         if os.name == "nt":
             import ctypes
             from ctypes import wintypes
@@ -2886,7 +2992,12 @@ def check_sdk(args, work):
     if args.asset_reload_only:
         if not args.graphics:
             raise RuntimeError("The live image reload fixture requires --graphics")
-        check_graphical_asset_reload(cli, work, env)
+        if os.name == "nt" and "MALVADO_MESA_DIR" in os.environ:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+            from windows_graphics import deploy
+
+            deploy(runner.parent)
+        check_graphical_asset_reload(cli, work, env, args.fpg_fixture)
         return
     project = check_scaffolding(args, work, sdk, cli, env)
     if not args.graphics:

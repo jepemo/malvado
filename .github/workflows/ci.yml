@@ -172,8 +172,8 @@ jobs:
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
       - name: Install Linux graphics dependencies
         if: runner.os == 'Linux' && matrix.sdk == 'graphical'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
-      - run: cmake -S . -B build-authoring-cli -DCMAKE_BUILD_TYPE=Debug -DMALVADO_BUILD_RAYLIB=${{ matrix.graphics }} -DMALVADO_BUILD_ASSETS=${{ matrix.graphics }}
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libgl1-mesa-dri xvfb xauth
+      - run: cmake -S . -B build-authoring-cli -DCMAKE_BUILD_TYPE=Debug -DMALVADO_BUILD_RAYLIB=${{ matrix.graphics }} -DMALVADO_BUILD_ASSETS=ON -DMALVADO_VISUAL_TESTS=${{ matrix.graphics }} -DMALVADO_TEST_NULL_AUDIO=${{ matrix.graphics }}
       - run: cmake --build build-authoring-cli --config Debug --parallel
       - name: Format and lint the authoring CLI
         if: runner.os == 'Linux' && matrix.sdk == 'headless'
@@ -181,6 +181,18 @@ jobs:
           cargo fmt --manifest-path tools/cli/Cargo.toml --check
           cmake --build build-authoring-cli --target malvado-cli-lint
       - run: mise exec -- ctest --test-dir build-authoring-cli -C Debug -R "^(cli_unit|cli_project|cli_installed|sdk_archive|storage|lua_storage.*|lua_json|lua_asset_json)$" --no-tests=error --output-on-failure
+      - name: Verify installed live image reload on Linux
+        if: runner.os == 'Linux' && matrix.sdk == 'graphical'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a mise exec -- ctest --test-dir build-authoring-cli -C Debug -R '^visual_cli_asset_reload$' --no-tests=error --output-on-failure
+      - name: Verify installed live image reload on Windows
+        if: runner.os == 'Windows' && matrix.sdk == 'graphical'
+        shell: pwsh
+        run: |
+          $env:MALVADO_MESA_DIR = python tools/windows_graphics.py prepare "$env:RUNNER_TEMP/authoring-cli-mesa"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          mise exec -- ctest --test-dir build-authoring-cli -C Debug -R '^visual_cli_asset_reload$' --no-tests=error --output-on-failure
   c-assets:
     name: C atlas without Lua or raylib
     if: github.event_name != 'pull_request'

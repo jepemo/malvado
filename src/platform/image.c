@@ -176,18 +176,23 @@ malvado_image_graph_reload(void *data, MvImage *image, int old_width, int old_he
         graphic->region.width > width - graphic->region.x ||
         graphic->region.height > height - graphic->region.y))
         return "an explicit image region is outside the replacement dimensions";
-    if (!apply) return NULL;
+    MvImageGraphic candidate = *graphic;
     if (whole) {
-        graphic->region.width = width;
-        graphic->region.height = height;
+        candidate.region.width = width;
+        candidate.region.height = height;
     }
     if (graph->dynamic_center && whole) {
-        graphic->pivot_x = width / 2.0;
-        graphic->pivot_y = height / 2.0;
+        candidate.pivot_x = width / 2.0;
+        candidate.pivot_y = height / 2.0;
     }
-    if (!mv_graphic_sprite(graphic->region.width, graphic->region.height,
-                           graphic->pivot_x, graphic->pivot_y, shape))
+    MvCollisionShape candidate_shape;
+    if (!mv_graphic_sprite(candidate.region.width, candidate.region.height,
+                           candidate.pivot_x, candidate.pivot_y, &candidate_shape))
         return "replacement image geometry is invalid";
+    if (apply) {
+        *graphic = candidate;
+        *shape = candidate_shape;
+    }
     return NULL;
 }
 
@@ -376,6 +381,12 @@ void
 malvado_image_reload_tracking(int enabled)
 {
     reload_tracking = enabled != 0;
+}
+
+int
+malvado_image_reload_tracking_enabled(void)
+{
+    return reload_tracking;
 }
 
 static int

@@ -121,8 +121,8 @@ int main(int argc, char **argv)
     assert(mv_process_set_position(game, shared, 24, 12) == MV_OK);
     assert(mv_process_image_set(game, shared, whole) == MV_OK); /* Explicit whole rectangle. */
     assert(malvado_process_draw_image_reloadable(game, shared, old,
-        (MvImageRegion){0, 0, 2, 3}, (MvImageTransform){42, 30, 0, 0, 1, 0},
-        0, 0) == MV_OK);
+        (MvImageRegion){0, 0, 2, 3}, (MvImageTransform){42, 30, 1, 1.5, 1, 0},
+        0, 1) == MV_OK);
     const char *diagnostic = NULL;
     malvado_image_reload_complex(old, 1);
     assert(!malvado_image_reload(game, argv[1], &diagnostic) && diagnostic);
@@ -144,10 +144,12 @@ int main(int argc, char **argv)
     Image changed = LoadImageFromScreen();
     assert(changed.data);
     Color blue = GetImageColor(changed, 12 * changed.width / 64, 12 * changed.height / 64);
-    Color command = GetImageColor(changed, 30 * changed.width / 64, 30 * changed.height / 64);
-    Color explicit_draw = GetImageColor(changed, 42 * changed.width / 64, 30 * changed.height / 64);
+    Color command = GetImageColor(changed, 31 * changed.width / 64, 30 * changed.height / 64);
+    Color explicit_draw = GetImageColor(changed, 41 * changed.width / 64, 30 * changed.height / 64);
+    Color outside_region = GetImageColor(changed, 40 * changed.width / 64, 30 * changed.height / 64);
     assert(blue.b > 240 && blue.r < 10 && command.b > 240 && command.r < 10);
     assert(explicit_draw.b > 240 && explicit_draw.r < 10);
+    assert(outside_region.b < 10 && outside_region.r < 10);
     UnloadImage(changed);
     mv_window_end();
     FILE *invalid = fopen(argv[1], "wb");

@@ -106,29 +106,36 @@ struct MvImage {
     struct MvImage *next;
     struct MvImage *next_live;
 };
-/* Weak index: references belong to callers, not the cache. The platform owns
- * one window; callers release all images before closing it. */
-static MvImage *image_cache;
+/* Weak index: only immutable entries are reusable by the image cache.
+ * Independently decoded file-backed entries only participate in preflight. */
+static MvImage *image_sources;
 
-static int
-image_path_equal(const char *left, const char *right)
+static char *
+image_resolve_path(const char *path)
 {
-    for (; *left && *right; ++left, ++right) {
-        char a = *left == '/' ? '\\' : *left;
-        char b = *right == '/' ? '\\' : *right;
-        if (a != b) return 0;
-    }
-    return *left == *right;
+#ifdef _WIN32
+    return _fullpath(NULL, path, 0);
+#else
+    return realpath(path, NULL);
+#endif
+}
+
+static void
+image_register_source(MvImage *image, char *path)
+{
+    image->path = path;
+    image->next = image_sources;
+    image_sources = image;
 }
 
 static int
-image_watch_path_equal(const char *left, const char *right)
+image_path_equal(const char *left, const char *right)
 {
 #ifdef _WIN32
     for (; *left && *right; ++left, ++right) {
         char a = *left == '/' ? '\\' : *left;
         char b = *right == '/' ? '\\' : *right;
-        if (tolower((unsigned char)a) != tolower((unsigned char)b)) return 0;
+        if (a != b) return 0;
     }
     return *left == *right;
 #else
@@ -3250,14 +3257,10 @@ mv_image_load(const char *path)
 {
     if (!path || !IsWindowReady() || !IsFileExtension(path, ".png"))
         return NULL;
-#ifdef _WIN32
-    char *resolved = _fullpath(NULL, path, 0);
-#else
-    char *resolved = realpath(path, NULL);
-#endif
+    char *resolved = image_resolve_path(path);
     if (!resolved) return NULL;
-    for (MvImage *cached = image_cache; cached; cached = cached->next) {
-        if (image_path_equal(cached->path, resolved)) {
+    for (MvImage *cached = image_sources; cached; cached = cached->next) {
+        if (!cached->pixels && !cached->indexed && image_path_equal(cached->path, resolved)) {
             free(resolved);
             if (cached->references == SIZE_MAX) return NULL;
             ++cached->references;
@@ -3277,9 +3280,7 @@ mv_image_load(const char *path)
     }
     image->texture = texture;
     image->references = 1;
-    image->path = resolved;
-    image->next = image_cache;
-    image_cache = image;
+    image_register_source(image, resolved);
     diagnostic_increment(&live_images);
     return image;
 }
@@ -3564,7 +3565,7 @@ mv_image_destroy(MvImage *image)
         return;
     if (--image->references) return;
     if (image->path) {
-        MvImage **link = &image_cache;
+        MvImage **link = &image_sources;
         while (*link && *link != image) link = &(*link)->next;
         if (*link) *link = image->next;
         free(image->path);
@@ -3643,6 +3644,16 @@ malvado_image_reload_complex(MvImage *image, int acquire)
 }
 
 int
+malvado_image_reload_source(MvImage *image, const char *path)
+{
+    if (!malvado_image_reload_tracking_enabled() || image->path) return 1;
+    char *resolved = image_resolve_path(path);
+    if (!resolved) return 0;
+    image_register_source(image, resolved);
+    return 1;
+}
+
+int
 malvado_image_reload(MvContext *ctx, const char *path, const char **diagnostic)
 {
     static const char *failure;
@@ -3652,15 +3663,16 @@ malvado_image_reload(MvContext *ctx, const char *path, const char **diagnostic)
         goto rejected;
     }
     MvImage *image = NULL;
-    for (MvImage *cached = image_cache; cached; cached = cached->next) {
-        if (image_watch_path_equal(cached->path, path)) { image = cached; break; }
+    for (MvImage *entry = image_sources; entry; entry = entry->next) {
+        if (!image_path_equal(entry->path, path)) continue;
+        if (entry->reload_complex || entry->indexed || entry->pixels) {
+            failure = "metadata-dependent, indexed, or mutable image consumers are not supported";
+            goto rejected;
+        }
+        image = entry;
     }
     /* A watched file without a live cached consumer needs no GPU work. */
     if (!image) return 2;
-    if (image->reload_complex || image->indexed || image->pixels) {
-        failure = "atlas, indexed, or mutable image consumers are not supported";
-        goto rejected;
-    }
     FILE *file = fopen(path, "rb");
     if (!file) {
         failure = "cannot open the replacement PNG; keeping the previous image";
@@ -3690,19 +3702,16 @@ malvado_image_reload(MvContext *ctx, const char *path, const char **diagnostic)
     const char *invalid = png_pixel_count(bytes, length, &pixels);
     (void)pixels;
     if (!invalid) {
-        Image header = LoadImageFromMemory(".png", bytes, (int)length);
-        if (!IsImageValid(header)) invalid = "replacement PNG decode failed";
+        Image source = LoadImageFromMemory(".png", bytes, (int)length);
+        if (!IsImageValid(source)) invalid = "replacement PNG decode failed";
         else {
-            int width = header.width, height = header.height;
-            UnloadImage(header);
+            int width = source.width, height = source.height;
             if (check_new_image_size(width, height) != MV_OK)
                 invalid = "replacement PNG exceeds the graphics device texture limit";
             else {
-                Image source = LoadImageFromMemory(".png", bytes, (int)length);
                 if (!prepare_png_upload(&source)) invalid = "replacement PNG decode failed";
                 else {
                     Texture2D texture = LoadTextureFromImage(source);
-                    UnloadImage(source);
                     if (!IsTextureValid(texture)) invalid = "cannot create the replacement GPU texture";
                     else {
                         const char *consumer = malvado_image_consumers_reload(ctx, image,
@@ -3719,6 +3728,7 @@ malvado_image_reload(MvContext *ctx, const char *path, const char **diagnostic)
                                 old.width, old.height, width, height, 1);
                             mv_window_flush();
                             UnloadTexture(old);
+                            UnloadImage(source);
                             free(bytes);
                             return 1;
                         }
@@ -3726,6 +3736,7 @@ malvado_image_reload(MvContext *ctx, const char *path, const char **diagnostic)
                 }
             }
         }
+        UnloadImage(source);
     }
     free(bytes);
     failure = invalid ? invalid : "invalid replacement PNG";
