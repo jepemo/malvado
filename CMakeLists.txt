@@ -2101,5 +2101,9 @@ if(TARGET malvado AND Python3_Interpreter_FOUND)
     add_test(NAME visual_cli_installed COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_installed.py" ${cli_test_args} --graphics)
     set_tests_properties(visual_cli_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+    add_test(NAME visual_cli_asset_reload COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_installed.py" ${cli_test_args}
+      --graphics --asset-reload-only)
+    set_tests_properties(visual_cli_asset_reload PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   endif()
 endif()

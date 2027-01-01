@@ -16,6 +16,25 @@
 #ifndef MALVADO_RENDER_INTERNAL_H
 #define MALVADO_RENDER_INTERNAL_H
 #include "malvado/malvado.h"
+#include "malvado/platform.h"
+/* Private development-watch image replacement. The native image identity and
+ * all compatible references stay live. A rejected candidate changes nothing. */
+int malvado_image_reload(MvContext *ctx, const char *path, const char **diagnostic);
+void malvado_image_reload_tracking(int enabled);
+int malvado_image_reload_tracking_enabled(void);
+const char *malvado_image_consumers_reload(MvContext *ctx, MvImage *image,
+    int old_width, int old_height, int width, int height, int apply);
+/* Live atlas descriptors are deliberately outside the initial reload scope. */
+void malvado_image_reload_complex(MvImage *image, int acquire);
+/* Record file provenance for an independently decoded image during watch. */
+int malvado_image_reload_source(MvImage *image, const char *path);
+/* Lua preserves whole-image and symbolic-center intent across a reload. */
+MvResult malvado_process_image_set_reloadable(MvContext *ctx, MvProcessRef process,
+    MvImageGraphic graphic, int dynamic_center);
+int malvado_process_image_reload_dynamic(MvContext *ctx, MvProcessRef process, int *dynamic_center);
+MvResult malvado_process_draw_image_reloadable(MvContext *ctx, MvProcessRef process,
+    MvImage *image, MvImageRegion region, MvImageTransform transform,
+    int whole, int dynamic_center);
 /* Binding-only preparation before native graph/command collection. Return 0
  * to suppress only the graph, nonzero to include it. Commands remain visible.
  * IDs/order are snapshotted; native values are read after preparation. The host

@@ -22,5 +22,10 @@ for window in raw {
           let y = bounds["Y"] as? NSNumber,
           let width = bounds["Width"] as? NSNumber,
           let height = bounds["Height"] as? NSNumber else { continue }
-    print("\(number.uint64Value) \(x.doubleValue) \(y.doubleValue) \(width.doubleValue) \(height.doubleValue)")
+    let layer = window[kCGWindowLayer as String] as? NSNumber
+    let alpha = window[kCGWindowAlpha as String] as? NSNumber
+    let title = window[kCGWindowName as String] as? String
+    print("\(number.uint64Value) \(x.doubleValue) \(y.doubleValue) \(width.doubleValue) \(height.doubleValue)"
+        + " layer=\(layer?.stringValue ?? "?") alpha=\(alpha?.stringValue ?? "?")"
+        + " title=\(String(reflecting: title ?? ""))")
 }

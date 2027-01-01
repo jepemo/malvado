@@ -17,7 +17,6 @@ const POLL: Duration = Duration::from_millis(100);
 const DEBOUNCE: Duration = Duration::from_millis(200);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CHANGED_PATHS: usize = 8;
-const MAX_PENDING_PATHS: usize = 64;
 
 type Snapshot = BTreeMap<PathBuf, FileStamp>;
 
@@ -40,6 +39,7 @@ pub(crate) fn run(
     root: &Path,
     script: &Path,
     project_mode: bool,
+    live_assets: bool,
     options: RunOptions<'_>,
 ) -> Result<i32, i32> {
     let root = sdk::canonical_path(root).map_err(|error| fail(2, error))?;
@@ -61,6 +61,7 @@ pub(crate) fn run(
     let mut policy = policy_for(&root, &default_entry, None);
     let mut previous = snapshot(&root, &policy);
     let mut child: Option<ManagedChild> = None;
+    let mut restart_requested = false;
     let mut pending = Some(Instant::now());
     let mut changed_paths = std::collections::BTreeSet::new();
     let mut ever_started = false;
@@ -111,16 +112,59 @@ pub(crate) fn run(
                 .map(|path| path.display().to_string())
                 .collect();
             let omitted = changed_paths.len().saturating_sub(listed.len());
-            let suffix = if changed_paths.len() == MAX_PENDING_PATHS {
-                " (+more paths omitted)".to_owned()
-            } else if omitted > 0 {
+            let suffix = if omitted > 0 {
                 format!(" (+{omitted} more)")
             } else {
                 String::new()
             };
             eprintln!("[watch] Changed: {}{suffix}", listed.join(", "));
-            changed_paths.clear();
+            if changed_paths.iter().any(|path| {
+                !path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+            }) {
+                restart_requested = true;
+            }
         }
+
+        if live_assets
+            && !restart_requested
+            && !changed_paths.is_empty()
+            && changed_paths.iter().all(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+            })
+        {
+            let can_reload = child
+                .as_ref()
+                .is_some_and(|running| running.is_retained() && !running.is_idle());
+            if can_reload {
+                let paths: Vec<_> = changed_paths.iter().cloned().collect();
+                let mut completed = true;
+                for path in paths {
+                    if let Some(running) = child.as_mut()
+                        && let Err(error) = running.request_image(&path)
+                    {
+                        eprintln!(
+                            "[watch] Live image channel failed: {error}; using the restart policy."
+                        );
+                        completed = false;
+                        break;
+                    }
+                }
+                if completed {
+                    changed_paths.clear();
+                    note_snapshot(
+                        &mut previous,
+                        snapshot(&root, &policy),
+                        &mut pending,
+                        &mut changed_paths,
+                    );
+                    continue;
+                }
+            }
+        }
+        changed_paths.clear();
 
         let resolved = resolve_generation(&root, &default_entry, project_mode);
         let (loaded, entry, launch_root) = match resolved {
@@ -147,6 +191,13 @@ pub(crate) fn run(
             &mut pending,
             &mut changed_paths,
         ) {
+            if changed_paths.iter().any(|path| {
+                !path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+            }) {
+                restart_requested = true;
+            }
             continue;
         }
 
@@ -178,6 +229,11 @@ pub(crate) fn run(
         // Build before stopping the current game. If the source changed during
         // validation, keep the old game and debounce the newer snapshot instead.
         let retain = retained_window(loaded.as_ref(), &options);
+        if live_assets && !retain {
+            eprintln!(
+                "[watch] Asset reload is unavailable for this window mode; PNG changes use full game restarts."
+            );
+        }
         let mut command = match lua_launch_command(
             sdk,
             LaunchOptions {
@@ -191,6 +247,7 @@ pub(crate) fn run(
                 log_level: options.log_level,
                 game_args: options.game_args,
                 watch_gate: !retain,
+                watch_asset_root: (live_assets && retain).then_some(root.as_path()),
             },
         ) {
             Ok(command) => command,
@@ -268,6 +325,8 @@ pub(crate) fn run(
                         // failure is known to precede authorization and is safe
                         // to retry after the old host's containment is confirmed.
                         reused_host = may_have_executed;
+                    } else {
+                        restart_requested = false;
                     }
                 }
                 Ok(false) => {
@@ -329,6 +388,7 @@ pub(crate) fn run(
             match spawned {
                 Ok(running) => {
                     child = Some(running);
+                    restart_requested = false;
                 }
                 Err(error @ watch_child::SpawnError::CleanupUnconfirmed(_)) => {
                     eprintln!("[watch] Cannot spawn game process: {error}. Stopping watcher.");
@@ -533,7 +593,7 @@ fn note_snapshot(
         return false;
     }
     for path in previous.keys().chain(current.keys()) {
-        if previous.get(path) != current.get(path) && changed_paths.len() < MAX_PENDING_PATHS {
+        if previous.get(path) != current.get(path) {
             changed_paths.insert(path.clone());
         }
     }

@@ -24,6 +24,22 @@
 #include <windows.h>
 #endif
 
+void
+malvado_image_reload_complex(MvImage *image, int acquire)
+{
+    /* Headless sessions have no live texture replacement. */
+    (void)image;
+    (void)acquire;
+}
+
+int
+malvado_image_reload_source(MvImage *image, const char *path)
+{
+    (void)image;
+    (void)path;
+    return 1;
+}
+
 int mv_window_open(int width, int height, const char *title)
 {
     (void)width; (void)height; (void)title;

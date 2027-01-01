@@ -16,6 +16,7 @@
 /* Private retained-window host for the installed graphical watch companion. */
 #include "runner/watch_host.h"
 #include "runner/runtime.h"
+#include "platform/render_internal.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,8 +38,10 @@
 #define WATCH_ARG_LIMIT 1024u
 #define WATCH_ARGS_BYTES (16u * 1024u * 1024u)
 #define WATCH_START_TIMEOUT_MS 5000u
+#define WATCH_PATH_BYTES 4096u
 
 static int reload_requested;
+static char *watch_asset_root;
 static int transport_failed;
 static int retained_before_close;
 
@@ -236,6 +239,49 @@ watch_expect(unsigned char expected)
     return watch_read_exact(&actual, 1) && actual == expected;
 }
 
+static int watch_u32(uint32_t *value);
+
+static int
+watch_path_separator(char byte)
+{
+#ifdef _WIN32
+    return byte == '/' || byte == '\\';
+#else
+    return byte == '/';
+#endif
+}
+
+static int
+watch_relative_image(char **out)
+{
+    uint32_t length;
+    if (!watch_u32(&length) || !length || length > WATCH_PATH_BYTES || !watch_asset_root)
+        return 0;
+    char relative[WATCH_PATH_BYTES + 1];
+    if (!watch_read_exact(relative, length)) return 0;
+    relative[length] = '\0';
+    if (watch_path_separator(relative[0]) || memchr(relative, '\0', length)) return 0;
+#ifdef _WIN32
+    if (strchr(relative, ':')) return 0;
+#endif
+    const char *cursor = relative;
+    while (*cursor) {
+        const char *end = cursor;
+        while (*end && !watch_path_separator(*end)) ++end;
+        if ((end - cursor == 2 && !memcmp(cursor, "..", 2)) || !*cursor) return 0;
+        cursor = *end ? end + 1 : end;
+    }
+    size_t root_length = strlen(watch_asset_root);
+    int separator = root_length && !watch_path_separator(watch_asset_root[root_length - 1]);
+    char *path = malloc(root_length + (size_t)separator + length + 1);
+    if (!path) return 0;
+    memcpy(path, watch_asset_root, root_length);
+    if (separator) path[root_length] = '/';
+    memcpy(path + root_length + separator, relative, length + 1);
+    *out = path;
+    return 1;
+}
+
 static int
 watch_frame(void *user)
 {
@@ -245,6 +291,24 @@ watch_frame(void *user)
     if (!watch_read_exact(&request, 1)) {
         transport_failed = 1;
         return 1;
+    }
+    if (request == 'I') {
+        char *path = NULL;
+        if (!watch_relative_image(&path)) {
+            transport_failed = 1;
+            return 1;
+        }
+        const char *diagnostic = NULL;
+        int accepted = malvado_image_reload(malvado_debug_context(), path, &diagnostic);
+        const char *result = accepted == 2 ? "no live consumer" :
+            accepted ? "accepted" : "rejected";
+        fprintf(stderr, "[watch] Image reload %s: %s%s%s\n", result,
+            path, diagnostic ? ": " : "", diagnostic ? diagnostic : "");
+        fflush(stderr);
+        free(path);
+        unsigned char response = accepted == 2 ? 'U' : accepted ? 'I' : 'N';
+        if (!watch_write(&response, 1)) transport_failed = 1;
+        return transport_failed;
     }
     if (request != 'R') {
         transport_failed = 1;
@@ -317,6 +381,26 @@ watch_retire(int result, int retain)
     return watch_write(retired, sizeof(retired));
 }
 
+static void
+watch_take_asset_root(int *argc, char **argv, int owned)
+{
+    static const char prefix[] = "--watch-assets-root=";
+    for (int i = 1; i < *argc; ++i) {
+        if (strcmp(argv[i], "--") == 0) break;
+        if (strncmp(argv[i], prefix, sizeof(prefix) - 1)) continue;
+        const char *value = argv[i] + sizeof(prefix) - 1;
+        char *copy = malloc(strlen(value) + 1);
+        if (!copy) continue;
+        strcpy(copy, value);
+        free(watch_asset_root);
+        watch_asset_root = copy;
+        if (owned) free(argv[i]);
+        memmove(&argv[i], &argv[i + 1], (size_t)(*argc - i) * sizeof(*argv));
+        --*argc;
+        --i;
+    }
+}
+
 int
 malvado_watch_host_run(int argc, char **argv, const char *endpoint)
 {
@@ -336,13 +420,17 @@ malvado_watch_host_run(int argc, char **argv, const char *endpoint)
     char **owned_arguments = NULL;
     int owned_argc = 0;
     for (;;) {
+        watch_take_asset_root(&argc, argv, argv == owned_arguments);
+        if (argv == owned_arguments) owned_argc = argc;
         reload_requested = 0;
         retained_before_close = retained;
+        malvado_image_reload_tracking(watch_asset_root != NULL);
         malvado_watch_set_frame_hook(watch_frame, NULL);
         malvado_watch_set_close_hook(watch_generation_close, NULL);
         int result = malvado_run(argc, argv);
         malvado_watch_set_close_hook(NULL, NULL);
         malvado_watch_set_frame_hook(NULL, NULL);
+        malvado_image_reload_tracking(0);
         /* A failed replacement keeps the retained window responsive and neutral.
          * Natural close/completion and supervisor loss close it permanently. */
         retained = (reload_requested || (retained && result != 0)) && !transport_failed;
@@ -395,6 +483,8 @@ malvado_watch_host_run(int argc, char **argv, const char *endpoint)
     malvado_watch_set_frame_hook(NULL, NULL);
     malvado_watch_window_finish(0);
     watch_free_arguments(owned_arguments, owned_argc);
+    free(watch_asset_root);
+    watch_asset_root = NULL;
     watch_close();
     return status;
 }

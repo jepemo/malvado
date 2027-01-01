@@ -380,6 +380,23 @@ malvado_graphics_advance(MvProcessGraphics *service, MvContext *ctx, uint64_t ti
     return result;
 }
 
+const char *
+malvado_graphics_visual_visit(MvContext *ctx,
+    MalvadoGraphicsVisualVisitor visitor, void *user)
+{
+    MvProcessGraphics **slot = malvado_process_graphics_slot(ctx);
+    if (!slot || !*slot) return NULL;
+    for (size_t i = 0; i < (*slot)->count; ++i) {
+        GraphicsState *state = (*slot)->nodes[i];
+        if (!state->visual.data) continue;
+        MvCollisionShape shape = state->graphic.shape;
+        const char *error = visitor(state->visual.data, &shape, user);
+        if (error) return error;
+        state->graphic.shape = shape;
+    }
+    return NULL;
+}
+
 typedef struct {
     int present;
     MvCollisionShape shape;

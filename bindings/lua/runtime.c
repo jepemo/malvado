@@ -413,7 +413,12 @@ typedef struct {
 } LuaSelf;
 typedef struct { int x, y, width, height; } LuaRegion;
 typedef struct { float x, y; } LuaScroll;
-typedef struct { MvImage *image; MvResource *resource; double pivot_x, pivot_y; } LuaImage;
+typedef struct {
+    MvImage *image;
+    MvResource *resource;
+    double pivot_x, pivot_y;
+    int dynamic_center, reload_metadata;
+} LuaImage;
 typedef struct {
     MvCollisionShape shape;
     MvColor color;
@@ -1433,8 +1438,20 @@ typedef struct {
     size_t count;
     MvImageGraphic image;
     MvGraphic graphic;
-    int primitive, native_sprite;
+    int primitive, native_sprite, dynamic_center;
 } ProcessGraph;
+
+static double
+image_pivot_x(const LuaImage *image)
+{
+    return image->dynamic_center ? mv_image_width(image->image) / 2.0 : image->pivot_x;
+}
+
+static double
+image_pivot_y(const LuaImage *image)
+{
+    return image->dynamic_center ? mv_image_height(image->image) / 2.0 : image->pivot_y;
+}
 
 /* Leave the frame buffer on the Lua stack until native binding copies it. */
 static void
@@ -1479,7 +1496,8 @@ read_process_graph(lua_State *L, int value, ProcessGraph *graph)
         LuaImage *image = lua_touserdata(L, value);
         graph->image = (MvImageGraphic){image->image,
                 {0, 0, mv_image_width(image->image), mv_image_height(image->image)},
-                image->pivot_x, image->pivot_y};
+                image_pivot_x(image), image_pivot_y(image)};
+        graph->dynamic_center = image->dynamic_center;
         graph->native_sprite = 1;
     } else if (graphic) {
         graph->graphic = (MvGraphic){graphic->shape, graphic->color};
@@ -1493,7 +1511,12 @@ apply_process_graph(MvContext *ctx, MvProcessRef ref, const ProcessGraph *graph,
     if (graph->frames)
         return mv_process_image_animation_bind_owned(ctx, ref, graph->animation,
             graph->frames, graph->count, 60, NULL, NULL);
-    MvResult result = graph->native_sprite ? mv_process_image_set(ctx, ref, graph->image) :
+    MvResult result = graph->native_sprite ?
+        (graph->image.image && graph->image.region.x == 0 && graph->image.region.y == 0 &&
+         graph->image.region.width == mv_image_width(graph->image.image) &&
+         graph->image.region.height == mv_image_height(graph->image.image) ?
+            malvado_process_image_set_reloadable(ctx, ref, graph->image, graph->dynamic_center) :
+            mv_process_image_set(ctx, ref, graph->image)) :
         graph->primitive ? mv_process_graphic_set(ctx, ref, graph->graphic) :
         mv_process_graphic_clear(ctx, ref);
     if (result != MV_OK) return result;
@@ -1546,6 +1569,12 @@ refresh_process_sprite(lua_State *L, LuaSelf *self, int fields)
     }
     LuaGraphic *old = luaL_testudata(L, -1, "malvado.graphic");
     LuaImage *whole = luaL_testudata(L, -1, "malvado.image");
+    int dynamic_center = 0;
+    if (whole && malvado_process_image_reload_dynamic(engine.context, self->reference, &dynamic_center) &&
+        dynamic_center && whole->dynamic_center) {
+        whole->pivot_x = native.pivot_x;
+        whole->pivot_y = native.pivot_y;
+    }
     int same_image = whole && whole->image == native.image && native.region.x == 0 &&
         native.region.y == 0 && native.region.width == mv_image_width(native.image) &&
         native.region.height == mv_image_height(native.image) &&
@@ -1953,8 +1982,8 @@ read_process_collider(lua_State *L, int fields, int pending, int legacy,
                 int width = mv_image_width(image->image), height = mv_image_height(image->image);
                 if (width > 0 && height > 0) {
                     shape = (MvCollisionShape){.kind = MV_COLLISION_RECT, .width = width, .height = height,
-                        .offset_x = legacy ? 0 : width / 2.0 - image->pivot_x,
-                        .offset_y = legacy ? 0 : height / 2.0 - image->pivot_y};
+                        .offset_x = legacy ? 0 : width / 2.0 - image_pivot_x(image),
+                        .offset_y = legacy ? 0 : height / 2.0 - image_pivot_y(image)};
                     present = 1;
                     bound = native_sprite && !legacy;
                 } else invalid = 1;
@@ -4616,6 +4645,8 @@ static int
 image_gc(lua_State *L)
 {
     LuaImage *image = luaL_checkudata(L, 1, "malvado.image");
+    if (image->reload_metadata) malvado_image_reload_complex(image->image, 0);
+    image->reload_metadata = 0;
     if (image->resource) mv_resource_release(image->resource);
     else mv_image_destroy(image->image);
     image->resource = NULL;
@@ -4656,6 +4687,8 @@ decode_mutable_image(lua_State *L, const char *path, const char *resolved,
     MvResult result = mv_image_mutable_from_png((const uint8_t *)bytes, length, &image->image);
     if (result != MV_OK)
         return luaL_error(L, "could not load PNG image: %s (resolved to %s)", path, resolved);
+    if (!malvado_image_reload_source(image->image, resolved))
+        return luaL_error(L, "could not register PNG source: %s (resolved to %s)", path, resolved);
     manage_image(L, image);
     return 1;
 }
@@ -4710,6 +4743,8 @@ load_indexed_image(lua_State *L)
     if (result != MV_OK)
         return luaL_error(L, "cannot load indexed PNG %s (resolved to %s): %s (%d)",
             path, resolved, diagnostic[0] ? diagnostic : "invalid indexed PNG", result);
+    if (!malvado_image_reload_source(image->image, resolved))
+        return luaL_error(L, "could not register PNG source: %s (resolved to %s)", path, resolved);
     manage_image(L, image);
     return 1;
 }
@@ -4999,7 +5034,7 @@ image_save(lua_State *L)
 /* Keep the Lua resource alive until the process clears its native commands. */
 static int
 submit_image_command(lua_State *L, int owner, LuaImage *image,
-                     MvImageRegion region, MvImageTransform transform)
+                     MvImageRegion region, MvImageTransform transform, int whole, int dynamic_center)
 {
     if (!mv_image_region_valid(image->image, region, transform))
         return luaL_error(L, "invalid image region or transform");
@@ -5010,8 +5045,8 @@ submit_image_command(lua_State *L, int owner, LuaImage *image,
     lua_Integer slot = (lua_Integer)lua_rawlen(L, -1) + 1;
     lua_pushvalue(L, owner);
     lua_rawseti(L, -2, slot);
-    if (mv_process_draw_image_region(engine.context, reference, image->image,
-                                     region, transform) != MV_OK) {
+    if (malvado_process_draw_image_reloadable(engine.context, reference, image->image,
+            region, transform, whole, dynamic_center) != MV_OK) {
         lua_pushnil(L);
         lua_rawseti(L, -2, slot);
         return luaL_error(L, "cannot append image command");
@@ -5100,7 +5135,15 @@ draw_image(lua_State *L)
     MvImageTransform transform = image_draw_transform(L);
     MvImageRegion region = image_draw_source(L, image);
     image_draw_pivot(L, region, &transform);
-    return submit_image_command(L, -1, image, region, transform);
+    raw_option(L, 1, "source");
+    int whole = lua_isnil(L, -1);
+    lua_pop(L, 1);
+    raw_option(L, 1, "pivot");
+    size_t pivot_length = 0;
+    const char *pivot = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &pivot_length) : NULL;
+    int dynamic_center = pivot && pivot_length == 6 && !memcmp(pivot, "center", 6);
+    lua_pop(L, 1);
+    return submit_image_command(L, -1, image, region, transform, whole, dynamic_center);
 }
 
 #ifndef _WIN32
@@ -5320,7 +5363,7 @@ legacy_frame(lua_State *L)
         x, y, sheet_image ? 0 : region_width / 2.0f,
         sheet_image ? 0 : region_height / 2.0f, (float)scale, (float)angle
     };
-    submit_image_command(L, -1, image, region, transform);
+    submit_image_command(L, -1, image, region, transform, 0, 0);
     lua_settop(L, 0);
     return lua_yield(L, 0);
 }
@@ -5684,6 +5727,10 @@ atlas_gc(lua_State *L)
     LuaAtlas *atlas = luaL_checkudata(L, 1, "malvado.atlas");
     if (atlas->resource) mv_resource_release(atlas->resource);
     else mv_atlas_destroy(atlas->atlas);
+    lua_getiuservalue(L, 1, 1);
+    LuaImage *image = luaL_testudata(L, -1, "malvado.image");
+    if (image && image->image) malvado_image_reload_complex(image->image, 0);
+    lua_pop(L, 1);
     atlas->resource = NULL;
     atlas->atlas = NULL;
     return 0;
@@ -5714,6 +5761,7 @@ parse_atlas_format(lua_State *L, int aseprite)
     atlas->atlas = native;
     lua_pushvalue(L, 1);
     lua_setiuservalue(L, -2, 1);
+    malvado_image_reload_complex(image->image, 1);
     return 1;
 }
 
@@ -5913,7 +5961,7 @@ draw_sprite(lua_State *L)
     LuaImage *image = luaL_testudata(L, -1, "malvado.image");
     if (!image || !image->image)
         return luaL_error(L, "atlas has no visual image");
-    return submit_image_command(L, owner, image, sprite.region, transform);
+    return submit_image_command(L, owner, image, sprite.region, transform, 0, 0);
 }
 #endif
 
@@ -6025,6 +6073,7 @@ load_asset_atlas(lua_State *L, MvAssetSource *source, const char *path, MvAssetM
         if (!mv_atlas_validate_image(atlas->atlas, mv_image_width(image->image), mv_image_height(image->image)))
             return luaL_error(L, "%s: invalid atlas: image dimensions do not match metadata", path);
         lua_setiuservalue(L, index, 1);
+        malvado_image_reload_complex(image->image, 1);
     }
     MvAtlas *native = atlas->atlas;
     atlas->atlas = NULL;
@@ -6079,6 +6128,10 @@ load_asset_library(lua_State *L, MvAssetSource *source, const char *path,
                 if (mv_image_width(image->image) != sprite.width ||
                     mv_image_height(image->image) != sprite.height)
                     return luaL_error(L, "converted FPG image dimensions do not match: %d", sprite.id);
+                if (malvado_image_reload_tracking_enabled()) {
+                    malvado_image_reload_complex(image->image, 1);
+                    image->reload_metadata = 1;
+                }
                 lua_rawseti(L, images, sprite.id);
             }
         }
@@ -6151,6 +6204,7 @@ load_asset(lua_State *L)
             LuaImage *image = lua_touserdata(L, -1);
             image->pivot_x = mv_image_width(image->image) / 2.0;
             image->pivot_y = mv_image_height(image->image) / 2.0;
+            image->dynamic_center = 1;
         }
         return 1;
     }
@@ -8685,8 +8739,9 @@ process_collider(lua_State *L, int fields, int legacy, MvCollisionShape *shape)
             if (width <= 0 || height <= 0)
                 return luaL_error(L, "invalid image for automatic collider");
             *shape = (MvCollisionShape){.kind = MV_COLLISION_RECT,
-                .width = width, .height = height, .offset_x = legacy ? 0 : width / 2.0 - image->pivot_x,
-                .offset_y = legacy ? 0 : height / 2.0 - image->pivot_y};
+                .width = width, .height = height,
+                .offset_x = legacy ? 0 : width / 2.0 - image_pivot_x(image),
+                .offset_y = legacy ? 0 : height / 2.0 - image_pivot_y(image)};
         } else {
             return luaL_error(L, "unsupported graphic for automatic collider");
         }

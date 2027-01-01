@@ -10,11 +10,12 @@ inventory. Live editing can reuse the local opt-in [DBG3 protocol](runtime-proto
 through [DBG6 GUI integration](diagnostics.md#dbg6--gui-integration). The DBG3
 CLI console does not depend on these editing milestones.
 
-Status: planning. E0's standalone CLI watcher and E0.1 compatible graphical
-retained-window workflow are implemented and verified with installed SDKs on
+Status: planning. E0's standalone CLI watcher, E0.1 compatible graphical
+retained-window workflow, and the bounded E2 simple file-backed PNG reload
+subset are implemented on this branch. E0 and E0.1 were verified with installed SDKs on
 macOS, Linux/X11 under Xvfb, and a Windows runner with software OpenGL. The
 Linux and Windows runs do not establish physical display or focus behavior.
-This is not a runtime editing service. E1–E7 below remain future milestones.
+This is not a runtime editing service. E1 and E3–E7 below remain future milestones.
 Milestones are dependency units, not assigned releases, alphas or gates. Apply the
 [roadmap reevaluation rule](../README.md#promotion-into-a-release) before
 promoting each unit. The first 2.0 release gates remain unchanged.
@@ -374,28 +375,39 @@ subsequent game writes may overwrite them. Show that result in malvado-gui rathe
 silently freezing or replacing game logic. Persistent editor overrides need a
 separate explicit rule. Never access Lua or process memory from a UI/watch thread.
 
-## E2: graphical asset hot reload
+## E2: graphical asset hot reload — bounded PNG subset implemented
 
-- **Goal:** save a sprite image and see referencing actors update without restart.
-- **Scope:** start with a narrowly selected image path and explicit reload;
-  evaluate watching/debouncing as a convenience over the same operation. Keep
-  code reload independent. Add atlas/animation or other asset families separately.
-- **Dependencies:** development asset provenance, current immutable image/graph
-  ownership, renderer-safe replacement and diagnostics from E1 where useful.
-- **Behavior:** load and validate a candidate before replacing references. If
-  loading or validation fails, keep the existing resource and all its references
-  unchanged. Prefer
-  stable logical asset identity while native backing objects may change. Current
-  immutable resources must not silently acquire incompatible mutation semantics.
-- **Acceptance:** multiple processes see a valid replacement and keep their PIDs;
-  a malformed/partially written file leaves the previous asset visible. Test
-  queued drawing, shared graphs, changed dimensions, repeated reload, final
-  release, kill and context/window shutdown without stale references or leaks.
-- **Non-goals:** all asset types, process recreation, code reload or a new generic
-  resource framework merely to support one image case.
-- **Open questions:** explicit reference rebinding versus a logical asset slot,
-  normalized paths, packaged assets, update fan-out, removed files and animation
-  clock preservation when metadata changes.
+The opt-in desktop Lua command `malvado run --watch=assets` reloads standalone
+file-backed PNGs in place. It uses the existing private retained-host channel
+and applies work on the owner thread after rendering and before the next
+simulation step, including while paused. A complete candidate is decoded and
+its replacement texture is staged before the current image object is updated.
+The stable image-cache identity is preserved. Invalid, missing, partial and
+unsupported live consumers produce diagnostics and keep the game and old image
+live. A PNG rejected for consumer incompatibility does not trigger a restart.
+Mixed edits and source changes use E0/E0.1's existing validated restart policy.
+
+Whole-image graphs and retained whole-image draws follow new dimensions.
+Explicit regions stay fixed if valid. Symbolic center pivots follow whole-image
+resizes; numeric pivots remain fixed. Graph-derived colliders use the updated
+geometry, while explicit and disabled colliders remain selected as before.
+Animation graphs, atlas-backed or indexed/mutable images, and other complex
+consumers are rejected. Sound, music, font, shader, data and scene files are
+not live-reloaded. This does not provide E4 scene reconciliation or selective
+code reload. See the [CLI reference](../../development/cli.md#command-name)
+for the user-facing contract.
+
+- **Delivered scope:** one simple resolved PNG path, a bounded private host
+  notification, staged texture replacement and supported whole-image consumers.
+- **Deferred scope:** atlas/animation metadata, sounds/music, fonts, shaders,
+  data and scenes. These need separate validation, ownership and acceptance
+  work. The initial workflow does not support them.
+- **Acceptance:** installed desktop testing must cover multiple live references,
+  identity/state continuation, queued drawing, changed dimensions, invalid and
+  missing candidates, recovery, release, process kill and context/window
+  shutdown. Keep this bounded subset separate from future broader asset work.
+- **Non-goals:** process recreation, code reload, scene reconciliation or a new
+  general-purpose resource framework.
 
 Review [graph collider rules](../../api/collision.md) during implementation. Proposed
 behavior: regenerate graph-derived geometry from the accepted visual, including

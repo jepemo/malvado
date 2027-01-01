@@ -50,6 +50,7 @@
 #endif
 #include "rlgl.h"
 #include <math.h>
+#include <ctype.h>
 #include <float.h>
 #include <limits.h>
 #include <inttypes.h>
@@ -101,12 +102,46 @@ struct MvImage {
      * differ from the texture until the next draw uploads them. */
     uint8_t *pixels;
     int dirty;
+    size_t reload_complex;
     struct MvImage *next;
     struct MvImage *next_live;
 };
-/* Weak index: references belong to callers, not the cache. The platform owns
- * one window; callers release all images before closing it. */
-static MvImage *image_cache;
+/* Weak index: only immutable entries are reusable by the image cache.
+ * Independently decoded file-backed entries only participate in preflight. */
+static MvImage *image_sources;
+
+static char *
+image_resolve_path(const char *path)
+{
+#ifdef _WIN32
+    return _fullpath(NULL, path, 0);
+#else
+    return realpath(path, NULL);
+#endif
+}
+
+static void
+image_register_source(MvImage *image, char *path)
+{
+    image->path = path;
+    image->next = image_sources;
+    image_sources = image;
+}
+
+static int
+image_path_equal(const char *left, const char *right)
+{
+#ifdef _WIN32
+    for (; *left && *right; ++left, ++right) {
+        char a = *left == '/' ? '\\' : *left;
+        char b = *right == '/' ? '\\' : *right;
+        if (a != b) return 0;
+    }
+    return *left == *right;
+#else
+    return strcmp(left, right) == 0;
+#endif
+}
 static MvImage *live_image_list;
 static uint64_t image_render_frame;
 
@@ -3222,14 +3257,10 @@ mv_image_load(const char *path)
 {
     if (!path || !IsWindowReady() || !IsFileExtension(path, ".png"))
         return NULL;
-#ifdef _WIN32
-    char *resolved = _fullpath(NULL, path, 0);
-#else
-    char *resolved = realpath(path, NULL);
-#endif
+    char *resolved = image_resolve_path(path);
     if (!resolved) return NULL;
-    for (MvImage *cached = image_cache; cached; cached = cached->next) {
-        if (!strcmp(cached->path, resolved)) {
+    for (MvImage *cached = image_sources; cached; cached = cached->next) {
+        if (!cached->pixels && !cached->indexed && image_path_equal(cached->path, resolved)) {
             free(resolved);
             if (cached->references == SIZE_MAX) return NULL;
             ++cached->references;
@@ -3249,9 +3280,7 @@ mv_image_load(const char *path)
     }
     image->texture = texture;
     image->references = 1;
-    image->path = resolved;
-    image->next = image_cache;
-    image_cache = image;
+    image_register_source(image, resolved);
     diagnostic_increment(&live_images);
     return image;
 }
@@ -3536,7 +3565,7 @@ mv_image_destroy(MvImage *image)
         return;
     if (--image->references) return;
     if (image->path) {
-        MvImage **link = &image_cache;
+        MvImage **link = &image_sources;
         while (*link && *link != image) link = &(*link)->next;
         if (*link) *link = image->next;
         free(image->path);
@@ -3601,6 +3630,119 @@ check_new_image_size(int width, int height)
     if (!malvado_pixels_size(width, height)) return MV_INVALID_ARGUMENT;
     int side = device_texture_side();
     return width > side || height > side ? MV_IO_ERROR : MV_OK;
+}
+
+void
+malvado_image_reload_complex(MvImage *image, int acquire)
+{
+    if (!image) return;
+    if (acquire) {
+        if (image->reload_complex != SIZE_MAX) ++image->reload_complex;
+    } else if (image->reload_complex) {
+        --image->reload_complex;
+    }
+}
+
+int
+malvado_image_reload_source(MvImage *image, const char *path)
+{
+    if (!malvado_image_reload_tracking_enabled() || image->path) return 1;
+    char *resolved = image_resolve_path(path);
+    if (!resolved) return 0;
+    image_register_source(image, resolved);
+    return 1;
+}
+
+int
+malvado_image_reload(MvContext *ctx, const char *path, const char **diagnostic)
+{
+    static const char *failure;
+    if (diagnostic) *diagnostic = NULL;
+    if (!ctx || !path || !IsWindowReady()) {
+        failure = "live image reload requires a graphical game context";
+        goto rejected;
+    }
+    MvImage *image = NULL;
+    for (MvImage *entry = image_sources; entry; entry = entry->next) {
+        if (!image_path_equal(entry->path, path)) continue;
+        if (entry->reload_complex || entry->indexed || entry->pixels) {
+            failure = "metadata-dependent, indexed, or mutable image consumers are not supported";
+            goto rejected;
+        }
+        image = entry;
+    }
+    /* A watched file without a live cached consumer needs no GPU work. */
+    if (!image) return 2;
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        failure = "cannot open the replacement PNG; keeping the previous image";
+        goto rejected;
+    }
+    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); failure = "cannot inspect the replacement PNG"; goto rejected; }
+    long measured = ftell(file);
+    if (measured < 0 || (unsigned long)measured > 64u * 1024u * 1024u ||
+        fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        failure = "replacement PNG exceeds the 64 MiB input limit";
+        goto rejected;
+    }
+    size_t length = (size_t)measured;
+    uint8_t *bytes = malloc(length ? length : 1);
+    if (!bytes) { fclose(file); failure = "out of memory reading the replacement PNG"; goto rejected; }
+    size_t count = length ? fread(bytes, 1, length, file) : 0;
+    int extra = fgetc(file);
+    int failed = ferror(file);
+    int close_failed = fclose(file) != 0;
+    if (count != length || extra != EOF || failed || close_failed) {
+        free(bytes);
+        failure = "replacement PNG changed or could not be read completely";
+        goto rejected;
+    }
+    size_t pixels;
+    const char *invalid = png_pixel_count(bytes, length, &pixels);
+    (void)pixels;
+    if (!invalid) {
+        Image source = LoadImageFromMemory(".png", bytes, (int)length);
+        if (!IsImageValid(source)) invalid = "replacement PNG decode failed";
+        else {
+            int width = source.width, height = source.height;
+            if (check_new_image_size(width, height) != MV_OK)
+                invalid = "replacement PNG exceeds the graphics device texture limit";
+            else {
+                if (!prepare_png_upload(&source)) invalid = "replacement PNG decode failed";
+                else {
+                    Texture2D texture = LoadTextureFromImage(source);
+                    if (!IsTextureValid(texture)) invalid = "cannot create the replacement GPU texture";
+                    else {
+                        const char *consumer = malvado_image_consumers_reload(ctx, image,
+                            image->texture.width, image->texture.height, width, height, 0);
+                        if (consumer) {
+                            UnloadTexture(texture);
+                            invalid = consumer;
+                        } else {
+                            /* Publish only after the candidate texture and every
+                             * consumer have passed validation. */
+                            Texture2D old = image->texture;
+                            image->texture = texture;
+                            (void)malvado_image_consumers_reload(ctx, image,
+                                old.width, old.height, width, height, 1);
+                            mv_window_flush();
+                            UnloadTexture(old);
+                            UnloadImage(source);
+                            free(bytes);
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+        UnloadImage(source);
+    }
+    free(bytes);
+    failure = invalid ? invalid : "invalid replacement PNG";
+rejected:
+    if (diagnostic) *diagnostic = failure;
+    return 0;
 }
 
 /* Take the RL_MALLOC pixels in all cases, and free them on failure. */
